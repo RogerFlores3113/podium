@@ -96,6 +96,14 @@ def test_a_folder_that_is_gone_is_named(home):
         program(cwd="~/notes")
 
 
+def test_an_argument_that_windows_would_tear_apart_is_refused(home):
+    batch = install(home / "npx.cmd")
+    Program(batch, ["mcp-remote", "https://a.example/?a=1"], {}, None, Log())
+    for argument in ("https://a.example/?a=1&b=2", "%PATH%"):
+        with pytest.raises(Unusable, match="npx.cmd with"):
+            Program(batch, ["mcp-remote", argument], {}, None, Log())
+
+
 def test_the_home_folder_is_filled_in_where_a_shell_would_do_it(home):
     filled = program("~/a/", "${userHome}/b", "--root=$HOME/c", "a~/b", env={"X": "${HOME}"})
     assert filled.args[-4:] == [f"{home}/a/", f"{home}/b", f"--root={home}/c", "a~/b"]

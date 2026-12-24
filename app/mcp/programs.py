@@ -112,6 +112,7 @@ class Program:
             raise Unusable(f"The folder {self.cwd} does not exist. Choose another one for this server.")
         self.command = find(command, self.cwd)
         self.args = [_with_home(arg) for arg in args]
+        _refuse_what_cmd_would_change(self.command, self.args)
         self.env = {"PATH": search_path()} | {name: _with_home(value) for name, value in env.items()}
         if os.name == "posix":
             self._announce_group()
@@ -190,6 +191,15 @@ def find(command: str, folder: str) -> str:
         source = _COMES_WITH.get(command)
         raise Unusable(f"Command not found: {command}." + (f" Install {source} to get it." if source else ""))
     return str(found)
+
+
+def _refuse_what_cmd_would_change(command: str, args: list[str]) -> None:
+    """Windows gives batch files, such as npx.cmd, to cmd.exe. That one ends an argument at & and fills in %names%."""
+    if not command.lower().endswith((".cmd", ".bat")):
+        return
+    for arg in args:
+        if sign := next((sign for sign in '&|<>^%"' if sign in arg), None):
+            raise Unusable(f"Windows cannot start {Path(command).name} with {arg}, because of the {sign} in it.")
 
 
 def search_path() -> str:
