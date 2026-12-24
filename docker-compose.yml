@@ -1,62 +1,36 @@
+# Podium in a container: PODIUM_PASSWORD=... docker compose up
+# On your own computer it also runs without one, see README.md.
+
 services:
-  app:
+  podium:
     build: .
+    init: true
+    restart: unless-stopped
     ports:
-      - "8000:8000"
+      - "127.0.0.1:7635:7635"
     environment:
-      - DATABASE_URL=postgresql+asyncpg://assistant:assistant_dev@db:5432/assistant
-      - REDIS_URL=redis://redis:6379
+      PODIUM_PASSWORD: ${PODIUM_PASSWORD:?Choose a password for Podium, for example in the file .env}
     env_file:
-      - .env
-    depends_on:
-      db:
-        condition: service_healthy
-      redis:
-        condition: service_started
+      - path: .env
+        required: false
     volumes:
-      - uploads:/app/uploads
+      - podium:/data
     extra_hosts:
-      - "host.docker.internal:host-gateway"
+      - "host.docker.internal:host-gateway" # where Ollama and other runtimes on this computer answer
 
-  worker:
-    build: .
-    command: uv run arq app.services.worker.WorkerSettings
-    environment:
-      - DATABASE_URL=postgresql+asyncpg://assistant:assistant_dev@db:5432/assistant
-      - REDIS_URL=redis://redis:6379
-    env_file:
-      - .env
-    depends_on:
-      db:
-        condition: service_healthy
-      redis:
-        condition: service_started
-    volumes:
-      - uploads:/app/uploads
-    extra_hosts:
-      - "host.docker.internal:host-gateway"
-
+  # For the tests, and for trying the hosted mode: docker compose up db
   db:
     image: pgvector/pgvector:pg16
+    profiles: ["postgres"]
     environment:
       POSTGRES_USER: assistant
       POSTGRES_PASSWORD: assistant_dev
       POSTGRES_DB: assistant
     ports:
-      - "5432:5432"
+      - "127.0.0.1:5432:5432"
     volumes:
       - pgdata:/var/lib/postgresql/data
-    healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U assistant"]
-      interval: 5s
-      timeout: 5s
-      retries: 10
-
-  redis:
-    image: redis:7-alpine
-    ports:
-      - "6379:6379"
 
 volumes:
+  podium:
   pgdata:
-  uploads:

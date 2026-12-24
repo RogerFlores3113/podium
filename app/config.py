@@ -37,7 +37,6 @@ class Settings(BaseSettings):
     kms_key_id: str = ""
 
     # --- Hosted Podium: people ---
-    clerk_secret_key: str = ""
     clerk_jwks_url: str = ""
     guest_jwt_secret: str = ""  # openssl rand -hex 32
     guest_session_duration_hours: int = 24
