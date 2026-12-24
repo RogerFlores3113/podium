@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { pieceOf } from '../../chat/message-box'
 import { current } from '../../chat/open'
+import { makeRoom } from '../../core/layout'
 import { Button } from '../../ui/button'
 import { place } from '../../ui/place'
 
@@ -25,6 +26,7 @@ export function selected(): Selected | null {
 
 export function quote(text: string): void {
   const { composer } = current.get()!
+  makeRoom()
   composer.add(pieceOf({ type: 'quote', text, message_id: null }))
   getSelection()?.removeAllRanges()
   composer.focus()

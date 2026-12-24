@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { current } from '../../chat/open'
 import { many } from '../../core/format'
+import { makeRoom } from '../../core/layout'
 import { createOwn } from '../../core/me'
 import { useStore } from '../../core/store'
 import { Button } from '../../ui/button'
@@ -32,6 +33,7 @@ export function RunningPage({ title, html }: { title: string; html: string }) {
   }
   const askForFix = () => {
     const { composer } = chat!
+    makeRoom()
     composer.write(`The page has an error: ${problem}\nPlease fix it.`, composer.state.get().blank ? 'all' : 'cursor')
     composer.focus()
   }

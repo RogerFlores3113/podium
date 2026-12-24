@@ -71,7 +71,7 @@ function Viewer({ file }: { file: FileOut }) {
             ]}
           />
         )}
-        {file.kind === 'image' ? <PictureActions id={file.id} name={file.name} /> : <IconButton icon="download" label="Download" onClick={() => download(file)} />}
+        {file.kind === 'image' ? <PictureActions id={file.id} name={file.name} file={file} /> : <IconButton icon="download" label="Download" onClick={() => download(file)} />}
       </PanelHead>
       {file.error && <p className="file-remark muted">{file.error}</p>}
       <Contents file={file} look={look} />

@@ -167,6 +167,8 @@ export interface SlashItem {
 export interface Picture {
   id: string
   name: string
+  /** Not known of one in a message, which belongs to the chat on the page. */
+  file?: FileOut
 }
 
 export interface Code {

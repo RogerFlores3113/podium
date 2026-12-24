@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from 'react'
+import { flushSync } from 'react-dom'
 import { createOwn } from './me'
 import { subscribe } from './router'
 import { createKept } from './store'
@@ -52,4 +53,9 @@ export function leavePanel(): void {
 
 export function closePanel(): void {
   panel.set(null)
+}
+
+/** For what goes on in the message box, which the panel covers in a narrow window. At once, or the box could not have the focus. */
+export function makeRoom(): void {
+  if (isNarrow()) flushSync(closePanel)
 }

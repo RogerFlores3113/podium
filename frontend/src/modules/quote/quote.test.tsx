@@ -1,9 +1,12 @@
 import { act, fireEvent, screen } from '@testing-library/react'
-import { expect, test } from 'vitest'
+import { afterEach, expect, test, vi } from 'vitest'
+import { NARROW, openPanel } from '../../core/layout'
+import { fileOut } from '../../testing/files'
 import { Talk, words } from '../../testing/talk'
 import { withWindow } from '../../testing/window'
 
 const window = withWindow()
+afterEach(() => void vi.unstubAllGlobals())
 
 function select(element: Element, from: number, to: number) {
   const text = element.firstChild!
@@ -39,6 +42,19 @@ test('a selected sentence goes along with the next message', async () => {
     { type: 'quote', text: 'Sow the beans in May', message_id: null },
     { type: 'text', text: 'Why?', step: 0 },
   ])
+})
+
+test('in a narrow window the panel makes room for the message that the words go into', async () => {
+  const { user } = await withReply()
+  vi.stubGlobal('matchMedia', (media: string) => Object.assign(new EventTarget(), { matches: media === NARROW }))
+  window.server.on('GET /files/{file_id}', fileOut({ name: 'beans.txt', kind: 'text' })).on('GET /files/{file_id}/text', { text: 'Water the beans in the morning.', pages: null })
+  act(() => openPanel('file', 'f1'))
+  select(await screen.findByText(/Water the beans/), 0, 15)
+  await letGo()
+  await user.click(screen.getByRole('button', { name: 'Quote' }))
+  expect(screen.queryByRole('complementary')).toBeNull()
+  expect(screen.getByRole('list', { name: 'Goes along with the message' }).textContent).toContain('Water the beans')
+  expect(document.activeElement).toBe(screen.getByRole('textbox', { name: 'Message' }))
 })
 
 test('the button leaves with the selection', async () => {

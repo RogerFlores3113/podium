@@ -1,7 +1,7 @@
 import { act, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { signInAs } from '../testing/people'
-import { closePanel, drawer, openPanel, panel, sidebar, toggleSidebar, useNarrow } from './layout'
+import { closePanel, drawer, makeRoom, openPanel, panel, sidebar, toggleSidebar, useNarrow } from './layout'
 import { me } from './me'
 import { navigate } from './router'
 
@@ -53,5 +53,14 @@ test('there is one panel, and it is empty for the next person', () => {
   openPanel('file', 'secret')
   me.set(null)
   signInAs()
+  expect(panel.get()).toBeNull()
+})
+
+test('the panel makes room for the message box only where it covers it', () => {
+  openPanel('file', 'a')
+  makeRoom()
+  expect(panel.get()).toEqual({ id: 'file', value: 'a' })
+  become(true)
+  makeRoom()
   expect(panel.get()).toBeNull()
 })

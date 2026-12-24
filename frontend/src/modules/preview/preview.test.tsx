@@ -1,11 +1,13 @@
 import { screen, within } from '@testing-library/react'
-import { expect, test } from 'vitest'
+import { afterEach, expect, test, vi } from 'vitest'
+import { NARROW } from '../../core/layout'
 import { fireNews, frameIn } from '../../testing/frames'
 import { someone } from '../../testing/people'
 import { Talk, words } from '../../testing/talk'
 import { withWindow } from '../../testing/window'
 
 const window = withWindow()
+afterEach(() => void vi.unstubAllGlobals())
 const page = (name: string) => words(`Here it is:\n\n\`\`\`html\n<title>${name}</title><p>${name}</p>\n\`\`\``)
 const panel = () => within(screen.getByRole('complementary', { name: /./ }))
 const ask = async (user: Awaited<ReturnType<typeof window.visit>>, text: string) => user.type(screen.getByRole('textbox', { name: 'Message' }), `${text}{Enter}`)
@@ -67,6 +69,15 @@ test('an error on the page can be handed to the model', async () => {
   fireNews(frameIn(document), { problem: 'and another' })
   await user.click(screen.getByRole('button', { name: 'Ask for a fix' }))
   expect(screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Message' }).value).toBe('The page has an error: x is not defined\nPlease fix it.')
+})
+
+test('in a narrow window the page makes room for the message that asks for a fix', async () => {
+  const { user } = await withPage()
+  vi.stubGlobal('matchMedia', (media: string) => Object.assign(new EventTarget(), { matches: media === NARROW }))
+  fireNews(frameIn(document), { problem: 'x is not defined' })
+  await user.click(screen.getByRole('button', { name: 'Ask for a fix' }))
+  expect(screen.queryByRole('complementary')).toBeNull()
+  expect(document.activeElement).toBe(screen.getByRole('textbox', { name: 'Message' }))
 })
 
 test('short code stays in the chat, long code can be opened beside it', async () => {
