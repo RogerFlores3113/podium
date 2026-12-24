@@ -30,7 +30,11 @@ afterEach(() => void vi.useRealTimers())
 
 function box(settings?: Record<string, unknown>): MessageBox {
   const known = settings && chat('c1', { settings })
-  return new MessageBox({ id: 'c1', state: createStore({ chat: known ?? null, phase: known ? 'ready' : 'new' }), send } as unknown as OpenChat)
+  return boxOf({ chat: known ?? null, phase: known ? 'ready' : 'new' })
+}
+function boxOf(state: object): MessageBox {
+  const start = { project_id: null, temporary: false }
+  return new MessageBox({ id: 'c1', state: createStore({ start, ...state }), send } as unknown as OpenChat)
 }
 function mounted(settings?: Record<string, unknown>) {
   const made = box(settings)
@@ -50,6 +54,32 @@ test('what was typed is there again in the next new chat', () => {
   vi.advanceTimersByTime(250)
   expect(box().text()).toBe('Half a thought')
   expect(box({}).text()).toBe('') // a chat has its own draft
+})
+
+test('a new chat in a project has a draft of its own', () => {
+  vi.useFakeTimers()
+  const inProject = () => boxOf({ chat: null, phase: 'new', start: { project_id: 'p1', temporary: false } })
+  const { made, field } = mounted()
+  type(made, field, 'For anywhere')
+  const garden = inProject()
+  garden.write('For the garden')
+  vi.advanceTimersByTime(250)
+  expect([box().text(), inProject().text()]).toEqual(['For anywhere', 'For the garden'])
+})
+
+test('what is written for the person does not go into another field that has the focus', () => {
+  const { made, field } = mounted()
+  const other = document.body.appendChild(document.createElement('input'))
+  document.execCommand = () => {
+    other.value = 'wrong'
+    return true
+  }
+  vi.spyOn(field, 'focus').mockImplementation(() => {}) // an open dialog keeps the focus
+  other.focus()
+  made.write('Hello')
+  Reflect.deleteProperty(document, 'execCommand')
+  other.remove()
+  expect([made.text(), field.value, other.value]).toEqual(['Hello', 'Hello', ''])
 })
 
 test('leaving the page keeps the last letters too', () => {

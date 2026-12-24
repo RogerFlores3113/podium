@@ -50,9 +50,10 @@ export class MessageBox implements Composer {
     return this.chat.state.get().phase === 'new'
   }
 
-  /** New chats share one draft: it is there again whenever a new chat is opened. */
+  /** New chats share a draft, those in a project another one: it is there again whenever a new chat is opened there. */
   get #key(): string {
-    return `draft.${this.#isNew ? NEW : this.chat.id}`
+    const { project_id } = this.chat.state.get().start
+    return ['draft', ...(this.#isNew ? [NEW, project_id] : [this.chat.id])].filter(Boolean).join('.')
   }
 
   /** Takes over how the chat was set, once, and lets go of models that are not there any more. */
@@ -118,8 +119,9 @@ export class MessageBox implements Composer {
     if (field) {
       field.focus()
       if (where === 'all') field.select()
-      // The old way of typing for someone is the only one that can be undone.
-      if (!document.execCommand?.(text ? 'insertText' : 'delete', false, text)) {
+      // The old way of typing for someone is the only one that can be undone. It types into whatever has the focus.
+      const isTyped = document.activeElement === field && document.execCommand?.(text ? 'insertText' : 'delete', false, text)
+      if (!isTyped) {
         field.setRangeText(text, where === 'all' ? 0 : field.selectionStart, where === 'all' ? field.value.length : field.selectionEnd, 'end')
         field.dispatchEvent(new Event('input', { bubbles: true }))
       }
