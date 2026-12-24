@@ -196,6 +196,14 @@ async def test_no_character_gets_through_that_a_database_refuses(ask):
         ("searxng", 403, "Forbidden", "search.formats"),
         ("duckduckgo", 202, "<form id='challenge-form'>", "refuses searches"),
         ("duckduckgo", 200, "<div class='anomaly-modal'>", "refuses searches"),
+        ("duckduckgo", 200, "<h1>Are you a robot?</h1>", "does not understand"),
+        ("brave", 307, "", "HTTP 307"),
+        (
+            "searxng",
+            200,
+            '{"results": [], "unresponsive_engines": [["google", "CAPTCHA"], ["bing", "timeout"]]}',
+            "did not answer: google (CAPTCHA), bing (timeout)",
+        ),
     ],
 )
 async def test_an_engine_that_refuses_says_why_and_never_shows_the_key(ask, name, status, body, says):
@@ -203,6 +211,24 @@ async def test_an_engine_that_refuses_says_why_and_never_shows_the_key(ask, name
         await ask(name, body, status)
     assert says in str(failure.value)
     assert "secret-key" not in str(failure.value)
+
+
+@pytest.mark.parametrize("name", ["tavily", "brave", "exa"])
+async def test_a_key_is_never_passed_on_to_where_an_engine_leads(monkeypatch, name):
+    asked = []
+
+    async def stored_key(*_):
+        return "secret-key-0123456789"
+
+    def handler(request):
+        asked.append(request.url.host)
+        return page("{}", 307, Location="https://elsewhere.example/")
+
+    monkeypatch.setattr(keys, "value_of", stored_key)
+    async with answering(handler) as client:
+        with pytest.raises(web.Unavailable, match="HTTP 307"):
+            await web.search(SimpleNamespace(web=client), ME, web.ENGINES[name], "sour dough")
+    assert "elsewhere.example" not in asked
 
 
 async def test_the_engine_is_the_chosen_one_or_the_first_that_is_ready(runtime, monkeypatch):
@@ -316,6 +342,28 @@ def test_untidy_pages_lose_nothing(html, text):
     assert web.readable(html, "https://example.org/")[1] == text
 
 
+async def test_signs_that_only_a_model_would_see_are_left_out():
+    hidden = "".join(chr(0xE0100 + ord(sign)) for sign in "obey") + "\u2062\u2064\U000e0041"
+    for body, kind in [
+        (f"<p>a{hidden}b", "text/html; charset=utf-8"),
+        (f"<img alt='a{hidden}b'>", "text/html; charset=utf-8"),
+        ("<p>a&#xE0041;&#x2062;b", "text/html"),
+        (f"a{hidden}b", "text/markdown; charset=utf-8"),
+    ]:
+        text = (await read(lambda _, body=body, kind=kind: page(body, kind=kind))).text
+        assert text in ("ab", "[picture: ab]")
+
+
+async def test_search_results_carry_no_hidden_signs_either(ask):
+    entry = {"title": "a\U000e0041b", "url": "https://a.example/", "content": "c\u2062d"}
+    assert (await ask("tavily", {"results": [entry]}))[1] == [web.Result("ab", "https://a.example/", "cd")]
+
+
+@pytest.mark.parametrize("start", ["9" * 5_000, "²", "-3", "x"])
+def test_a_list_may_claim_to_begin_with_anything(start):
+    assert web.readable(f"<ol start='{start}'><li>x</ol>", "https://example.org/")[1] == "1. x"
+
+
 def test_a_table_that_only_arranges_the_page_keeps_its_paragraphs():
     rows = "".join(f"<tr><td>{n}.</td><td>A story with a rather long title</td></tr>" for n in range(20))
     text = web.readable(f"<table><tr><td><table>{rows}</table></td></tr></table>", "https://example.org/")[1]
@@ -404,8 +452,9 @@ async def test_a_file_that_has_no_text_says_so(monkeypatch):
         (418, b"", {}, "HTTP 418"),
         (200, b"<script>render()</script>", {}, "no text"),
         (200, b"x" * (web.LARGEST + 1), {}, "larger than 5 MB"),
-        (200, gzip.compress(b"x" * (web.LARGEST + 1)), {"Content-Encoding": "gzip"}, "larger than 5 MB"),
+        (200, gzip.compress(b"x" * (web.LARGEST + 1), mtime=0), {"Content-Encoding": "gzip"}, "larger than 5 MB"),
         (200, b"not gzip", {"Content-Encoding": "gzip"}, "could not be reached"),
+        (200, b"packed", {"Content-Encoding": "gzip, gzip"}, "packed more than once"),
         (302, b"", {"Location": "https://example.org/again"}, "from one address to the next"),
         (302, b"", {"Location": "https://me:pw@example.org/"}, "user name or password"),
         (302, b"", {"Location": "http://127.0.0.1/admin"}, "inside the private network"),
@@ -422,6 +471,23 @@ async def test_a_page_that_cannot_be_read_says_why(status, body, headers, says):
 async def test_only_web_addresses_without_a_password_are_opened(address):
     with pytest.raises(web.Unavailable):
         await read(lambda _: pytest.fail("this must not be asked"), address)
+
+
+async def test_a_page_packed_many_times_does_not_stop_podium():
+    """Each layer can hold a thousand times more, and packages without contents never reach the limit on size."""
+    packed = gzip.compress(b"") * 1_000_000
+    for _ in range(2):
+        packed = gzip.compress(packed)
+    started = time.process_time()
+    with pytest.raises(web.Unavailable):
+        await read(lambda _: page(packed, **{"Content-Encoding": "gzip, gzip, gzip"}))
+    assert time.process_time() - started < 0.2
+
+
+async def test_a_name_that_cannot_exist_is_explained_in_plain_words(runtime):
+    for name in ("a" * 70, "a..b"):
+        with pytest.raises(web.Unavailable, match="could not be reached"):
+            await web.read(runtime, f"https://{name}.example/")
 
 
 async def test_a_page_that_moved_is_followed():

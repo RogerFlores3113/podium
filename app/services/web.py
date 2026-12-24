@@ -34,8 +34,10 @@ class Unavailable(Exception):
 # ---- asking ----
 
 
-async def _fetch(client: httpx2.AsyncClient, request: httpx2.Request) -> tuple[httpx2.Response, bytes]:
-    """The answer and its body.
+async def _fetch(
+    client: httpx2.AsyncClient, request: httpx2.Request, *, follow: bool = True
+) -> tuple[httpx2.Response, bytes]:
+    """The answer and its body. Without `follow` a redirect is an answer like any other.
 
     Redirects are followed here and not by the client, which would read the body of each one,
     however long it is, and pass on the cookies that sites set for other readers.
@@ -47,22 +49,28 @@ async def _fetch(client: httpx2.AsyncClient, request: httpx2.Request) -> tuple[h
                 request.headers.pop("Cookie", None)
                 response = await client.send(request, stream=True, follow_redirects=False)
                 try:
-                    if response.next_request is None:
+                    if response.next_request is None or not follow:
                         return response, await _body(response)
                 finally:
                     await response.aclose()
                 request = response.next_request
                 keys.web_address(str(request.url))
-    except (PrivateAddress, ValueError) as error:
+    except PrivateAddress as error:
         raise Unavailable(str(error)) from error
     except (TimeoutError, httpx2.TimeoutException) as error:
         raise Unavailable(f"{host} did not answer within {SECONDS} seconds.") from error
-    except httpx2.HTTPError as error:
+    except (httpx2.HTTPError, UnicodeError) as error:  # the second is for names that cannot exist
         raise Unavailable(f"{host} could not be reached.") from error
+    except ValueError as error:
+        raise Unavailable(str(error)) from error
     raise Unavailable(f"{host} only leads from one address to the next, never to a page.")
 
 
 async def _body(response: httpx2.Response) -> bytes:
+    # A few bytes packed several times over can keep the computer busy for minutes and still hold nothing,
+    # so that neither the limit on size nor the one on time ends it. No honest site does this.
+    if len(response.headers.get_list("content-encoding", split_commas=True)) > 1:
+        raise Unavailable("This page is packed more than once, which Podium does not open.")
     body = bytearray()
     async for piece in response.aiter_bytes():
         body += piece
@@ -116,13 +124,19 @@ async def search(runtime: Runtime, me: Identity, engine: Engine, question: str) 
     key = await keys.value_of(runtime, me, engine.name) if engine.needs else ""
     # Only a server of the person's own may stand in their network, and only while Podium does, too.
     client = runtime.http if engine.needs == "address" else runtime.web
-    response, body = await _fetch(client, client.build_request(**engine.request(question, key)))
+    # A key belongs to the engine alone, and would travel along to wherever a redirect leads.
+    request = client.build_request(**engine.request(question, key))
+    response, body = await _fetch(client, request, follow=engine.needs != "key")
     if response.status_code != 200:
         raise Unavailable(_refusal_of(engine, response.status_code, body))
     try:
-        return [Result(*map(_storable, astuple(result))) for result in engine.results(body)[:RESULTS]]
+        return [Result(*map(_visible, astuple(result))) for result in engine.results(body)[:RESULTS]]
     except (ValueError, TypeError, AttributeError) as error:
-        raise Unavailable(f"{engine.title} gave an answer that Podium does not understand.") from error
+        raise Unavailable(_strange(engine.title)) from error
+
+
+def _strange(title: str) -> str:
+    return f"{title} gave an answer that Podium does not understand."
 
 
 def _refusal_of(engine: Engine, status: int, body: bytes) -> str:
@@ -160,6 +174,15 @@ def _storable(text: str) -> str:
     return text.replace("\0", "").encode(errors="replace").decode()
 
 
+# Soft hyphens would break words apart. The others show nothing at all, and could carry a message that
+# only a model reads.
+_INVISIBLE = dict.fromkeys([0xAD, 0x200B, *range(0x2060, 0x2065), 0xFEFF, *range(0xE0000, 0xE1000)])
+
+
+def _visible(text: str) -> str:
+    return _storable(text).translate(_INVISIBLE)
+
+
 def _shortened(text: str) -> str:
     return text if len(text) <= SNIPPET else text[:SNIPPET].rstrip() + "…"
 
@@ -188,7 +211,12 @@ def _exa(body: bytes) -> list[Result]:
 
 
 def _searxng(body: bytes) -> list[Result]:
-    return _found(json.loads(body).get("results") or [], snippet="content", date="publishedDate")
+    answer = json.loads(body)
+    found = _found(answer.get("results") or [], snippet="content", date="publishedDate")
+    if not found and (silent := answer.get("unresponsive_engines")):
+        names = ", ".join(f"{name} ({reason})" for name, reason in silent)
+        raise Unavailable(f"SearXNG found nothing, but some of its engines did not answer: {names}.")
+    return found
 
 
 def _duckduckgo(body: bytes) -> list[Result]:
@@ -197,7 +225,12 @@ def _duckduckgo(body: bytes) -> list[Result]:
     page.close()
     if not page.found and b"anomaly" in body:
         raise Unavailable(DUCKDUCKGO_REFUSES)
+    if not page.found and not _NO_RESULTS.search(body):
+        raise Unavailable(_strange("DuckDuckGo"))
     return _found([entry | {"url": _behind(entry["url"])} for entry in page.found], snippet="snippet", date="date")
+
+
+_NO_RESULTS = re.compile(rb"no[\s-]+(more[\s-]+)?results", re.IGNORECASE)  # it says so when there are none
 
 
 def _behind(link: str) -> str:
@@ -332,7 +365,7 @@ async def read(runtime: Runtime, address: str) -> Page:
     response, body = await _fetch(runtime.web, runtime.web.build_request("GET", url, headers=wanted))
     if not response.is_success:
         raise Unavailable(_refusal(response.status_code))
-    title, text = await _as_text(response, body)
+    title, text = map(_visible, await _as_text(response, body))
     if not text.strip():
         raise Unavailable("This page has no text to read. It may need a browser that runs its scripts.")
     return Page(str(response.url), title, text)
@@ -414,9 +447,6 @@ def _decoded(body: bytes, declared: str | None) -> str:
 # ---- HTML as text ----
 
 _SPACES = re.compile(r"\s+")
-# Soft hyphens would break words apart. The others show nothing at all, and could carry a message that
-# only a model reads.
-_INVISIBLE = dict.fromkeys([0xAD, 0x200B, 0x2060, 0xFEFF, *range(0xE0000, 0xE0080)])
 _HIDDEN_STYLE = re.compile(r"display\s*:\s*none|visibility\s*:\s*hidden", re.IGNORECASE)
 _SILENT = frozenset("script style template noscript svg nav select datalist iframe object canvas audio video".split())
 _VOID = frozenset("area base br col embed hr img input link meta source track wbr".split())
@@ -607,7 +637,8 @@ class _Reader(HTMLParser):
                 element.hidden = True  # the same again, sign by sign
             case "ul" | "ol" | "menu":
                 first = attributes.get("start", "")
-                here.lists.append(None if tag != "ol" else int(first) if first.isdecimal() else 1)
+                is_number = first.isdecimal() and len(first) < 10  # Python refuses to read endless ones
+                here.lists.append(None if tag != "ol" else int(first) if is_number else 1)
             case "li":
                 here.begin_item()
             case "pre":

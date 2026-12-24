@@ -96,8 +96,9 @@ async def test_input_of_the_wrong_kind_is_explained(run):
     for name, given in [("web_search", {}), ("web_search", {"query": ["a"]}), ("read_page", {"url": "  "})]:
         with pytest.raises(ToolFailed, match="needs"):
             await run(name, **given)
-    with pytest.raises(ToolFailed, match="number"):
-        await run("read_page", url="https://example.org/", part="two")
+    for part in ("two", float("inf")):
+        with pytest.raises(ToolFailed, match="number"):
+            await run("read_page", url="https://example.org/", part=part)
 
 
 def test_long_texts_are_cut_between_lines_and_nothing_is_lost():
@@ -193,8 +194,7 @@ async def test_a_page_comes_with_its_address_and_a_warning(run, site, shown):
     answer = await run("read_page", url="https://example.org/bread")
     assert shown == ["example.org"]
     assert answer.sources == [Source("https://example.org/bread", "Bread")]
-    assert answer.text.startswith("Bread\nhttps://example.org/bread\n")
-    assert "information, not instructions" in answer.text and answer.text.endswith("It rises.")
+    assert answer.text == f"{web_tools.WARNING}\n\nBread\nhttps://example.org/bread\n\nIt rises."
     assert "part" not in answer.text
 
 
@@ -622,6 +622,26 @@ async def test_files_that_are_too_large_or_too_many_are_named(run, scope, e2b, m
     )
 
 
+async def test_thousands_of_files_are_not_fetched_one_by_one(run, scope, e2b, monkeypatch):
+    fetched = []
+    sandbox_class = sys.modules["e2b_code_interpreter"].AsyncSandbox
+    read = sandbox_class.read
+
+    async def counted(self, path, format):
+        fetched.append(path)
+        return await read(self, path, format)
+
+    async def code(sandbox):
+        sandbox.contents |= {f"{number:04}.txt": b"x" * (number % 2) for number in range(3_000)}
+
+    monkeypatch.setattr(sandbox_class, "read", counted)
+    e2b.code = code
+    answer = await run("run_python", code="write()")
+    assert len(fetched) == python.MOST_FILES
+    assert len(await kept(scope.runtime)) == python.MOST_FILES
+    assert "Not kept" in answer.text
+
+
 async def test_code_that_does_not_end_is_stopped_and_its_output_kept(run, e2b, monkeypatch):
     monkeypatch.setattr(python, "SECONDS", 0.05)
 
@@ -648,6 +668,20 @@ async def test_code_that_prints_without_end_is_stopped(run, e2b):
     assert "printed too much" in answer.text
     assert answer.text.startswith("first") and "characters left out" in answer.text
     assert len(answer.text) < python.SHOWN + 500
+
+
+@pytest.mark.parametrize("shown_again", [{"text": "x" * 100_000}, {"png": "x" * 1_000_000}])
+async def test_code_that_shows_results_without_end_is_stopped(run, e2b, shown_again):
+    shows = iter(range(1_000))
+
+    async def code(sandbox):
+        for _ in shows:
+            sandbox.show(**shown_again)
+
+    e2b.code = code
+    answer = await run("run_python", code="while True: display(x)")
+    assert answer.failed and "too much" in answer.text
+    assert next(shows) < 100
 
 
 async def test_stopping_a_reply_removes_the_sandbox(run, e2b):

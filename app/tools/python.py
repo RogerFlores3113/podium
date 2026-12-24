@@ -30,6 +30,7 @@ FOLDER = "/home/user"  # where the code starts
 MOST_FILES = 10
 MOST_BYTES = 25_000_000  # of all files of one call together, since they pass through memory
 MOST_PRINTED = 1_000_000  # characters, after which the code is stopped
+MOST_DRAWN = 2 * MOST_BYTES  # characters of pictures in base64, also more than can be kept
 SHOWN = 20_000  # characters of them the model reads
 
 _COLOURS = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")
@@ -149,25 +150,32 @@ class _Ran:
     """What the code did, also when it had to be stopped."""
 
     printed: list[str] = field(default_factory=list)
-    size: int = 0  # characters of it
+    size: int = 0  # characters of it and of the values
     values: list[str] = field(default_factory=list)  # what it showed that is not a picture
     pictures: list[str] = field(default_factory=list)  # in base64
+    drawn: int = 0  # characters of them
     trouble: str = ""
 
     def on_print(self, message: Any) -> None:
         self.printed.append(message.line)
-        self.size += len(message.line)
-        if self.size > MOST_PRINTED:
-            raise _PrintsTooMuch
+        self._count(printed=len(message.line))
 
     def on_result(self, result: Any) -> None:
         if picture := result.png or result.jpeg:
             self.pictures.append(picture)
+            self._count(drawn=len(picture))
         elif result.text:
             self.values.append(f"Result: {result.text}")
+            self._count(printed=len(result.text))
+
+    def _count(self, printed: int = 0, drawn: int = 0) -> None:
+        self.size += printed
+        self.drawn += drawn
+        if self.size > MOST_PRINTED or self.drawn > MOST_DRAWN:
+            raise _ShowsTooMuch
 
 
-class _PrintsTooMuch(Exception):
+class _ShowsTooMuch(Exception):
     pass
 
 
@@ -179,8 +187,8 @@ async def _execute(sandbox: Any, code: str) -> _Ran:
             execution = await sandbox.run_code(code, timeout=0, **watching)
     except TimeoutError:
         ran.trouble = f"The code was stopped after {SECONDS} seconds."
-    except _PrintsTooMuch:
-        ran.trouble = "The code was stopped because it printed too much."
+    except _ShowsTooMuch:
+        ran.trouble = "The code was stopped because it printed too much, or drew too many pictures."
     else:
         if error := execution.error:
             ran.trouble = error.traceback or f"{error.name}: {error.value}"
@@ -229,7 +237,7 @@ async def _take_files(sandbox: Any, before: set[str], harvest: _Harvest) -> None
 async def _download(sandbox: Any, entry: Any, room: int) -> bytes:
     """The contents, or nothing when they are too large. A file can still grow after it was listed."""
     data = bytearray()
-    if entry.size <= room:
+    if 0 < entry.size <= room:
         async with aclosing(await sandbox.files.read(entry.path, format="stream")) as pieces:
             async for piece in pieces:
                 data += piece

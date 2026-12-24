@@ -84,7 +84,7 @@ async def _read(context: ToolContext, given: dict) -> ToolResult:
         raise ToolFailed(str(problem)) from problem
     text = one_part(page.text, number)
     about = "\n".join(filter(None, (page.title, page.address)))
-    return ToolResult(f"{about}\n{WARNING}\n\n{text}", sources=[Source(page.address, page.title)])
+    return ToolResult(f"{WARNING}\n\n{about}\n\n{text}", sources=[Source(page.address, page.title)])
 
 
 # ---- for every built-in tool ----
@@ -115,7 +115,7 @@ def number_of(given: dict, name: str, otherwise: int) -> int:
         return otherwise
     try:
         return int(value)
-    except (TypeError, ValueError) as error:
+    except (TypeError, ValueError, OverflowError) as error:
         raise ToolFailed(f"{name} has to be a whole number.") from error
 
 
