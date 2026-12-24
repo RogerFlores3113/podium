@@ -100,10 +100,51 @@ test.each([
   ['a table is a table from its first cell on', '| Name | Va', '| Name | Va\n| --- | --- |'],
   ['a snake_case word opens nothing', 'the my_var is', 'the my_var is'],
   ['two times two is not emphasis', '2 * 3 is', '2 * 3 is'],
+  ['half maths inside a line waits', 'So $$x + ', 'So '],
+  ['a mark of maths that never ends does not hide the rest', `The pid is $$ ${'and more '.repeat(30)}`, `The pid is $$ ${'and more '.repeat(30)}`],
+  ['neither does the other one', `A group \\( ${'and more '.repeat(30)}`, `A group \\( ${'and more '.repeat(30)}`],
+  ['a name with a dollar is not maths', 'Set $HOME to', 'Set $HOME to'],
+  ['a smaller sign with words after it hides nothing', 'If a <b then more', 'If a <b then more'],
+  ['the end of code inside of code is not yet the end', '````md\n```js\na\n```', '````md\n```js\na'],
   ['finished text stays as it is', 'All **done** here.', 'All **done** here.'],
 ])('%s', (_, written, healed) => expect(heal(written)).toBe(healed))
 
 test('marks without end are noise and are left alone', () => {
   const noise = '**a '.repeat(9)
   expect(closeInline(`${noise}b`)).toBe(`${noise}b`)
+})
+
+test('lines that end as Windows ends them are read once', () => {
+  const list = Array.from({ length: 12 }, (_, at) => `- item ${at}`).join('\r\n')
+  const text = `${list}\r\n\r\nAfter.\r\n\r\nLast.`
+  const parser = new Parser()
+  parser.read(text, false)
+  expect(parser.read(`${text}.`, false).map(block => block.token.raw.trim())).toEqual([list.replaceAll('\r\n', '\n'), 'After.', 'Last..'])
+})
+
+const inside = (text: string) => (shown(text, true)[0] as unknown as { tokens: { type: string; text: string }[] }).tokens
+
+test.each([
+  ['中文**重点：**后面', '重点：'],
+  ['中文**（注）**后面', '（注）'],
+  ['그는 **"네"**라고 했다', '"네"'],
+])('bold text next to letters without spaces between words: %s', (text, bold) => {
+  expect(inside(text).find(token => token.type === 'strong')?.text).toBe(bold)
+})
+
+test('stars around numbers stay', () => {
+  expect(inside('2**(3)**4 and a ** b **').filter(token => token.type !== 'text')).toEqual([])
+})
+
+test('a dollar behind a number is money', () => {
+  expect(inside('It costs 5$, 10$ or 5$/10$.').every(token => token.type === 'text')).toBe(true)
+})
+
+test('a very long paragraph keeps its formatting', () => {
+  const tokens = inside('Some **bold** words and `code` here. '.repeat(400))
+  expect(tokens.filter(token => token.type === 'strong')).toHaveLength(400)
+})
+
+test('a line that only looks like the address of a link is not lost', () => {
+  expect(shown('[Status]: done\n\n[1]: https://example.com\n\nText', true).map(token => token.raw.trim())).toEqual(['[Status]: done', 'Text'])
 })

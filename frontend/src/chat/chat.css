@@ -121,6 +121,7 @@
 .bubble-text {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
+  unicode-bidi: plaintext; /* every line in the direction of its own first word */
 }
 .bubble-text.folded {
   max-height: 14.4em;
@@ -295,6 +296,7 @@ button.fold:hover {
   color: var(--muted);
   font-size: var(--fs-sm);
   white-space: pre-wrap;
+  unicode-bidi: plaintext;
 }
 
 /* ---- pieces: files, quotes, skills ---- */
@@ -403,6 +405,7 @@ button.chip:hover {
   line-height: 1.55;
   resize: none;
   field-sizing: content;
+  unicode-bidi: plaintext;
 }
 .composer-text:focus {
   outline: none;

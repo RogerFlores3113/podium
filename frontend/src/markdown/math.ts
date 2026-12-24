@@ -41,7 +41,8 @@ const inlineMath: TokenizerAndRendererExtension = {
     const at = source.search(/\$|\\\(/)
     return at === -1 ? undefined : at
   },
-  tokenizer(source): MathToken | undefined {
+  tokenizer(source, before): MathToken | undefined {
+    if (/^\$(?!\$)/.test(source) && /\d$/.test(before.at(-1)?.raw ?? '')) return // "5$, 10$"
     for (const pattern of IN_LINE) {
       const found = pattern.exec(source)
       if (found) return { type: 'inlineMath', raw: found[0], text: found[1]!.trim() }
@@ -50,5 +51,26 @@ const inlineMath: TokenizerAndRendererExtension = {
   },
 }
 
+const CJK = /[\u3000-\u303f\uff00-\uffef\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/u
+
+/**
+ * Bold text next to Chinese, Japanese or Korean, where no spaces stand between words. The rules of Markdown
+ * want one between a sign and a letter, so the stars of "**重点：**后面" would stay.
+ */
+const tightBold: TokenizerAndRendererExtension = {
+  name: 'tightBold',
+  level: 'inline',
+  start(source) {
+    const at = source.indexOf('**')
+    return at === -1 ? undefined : at
+  },
+  tokenizer(source): Tokens.Strong | undefined {
+    const [raw, text] = /^\*\*(?![\s*])((?:\\.|`[^`\n]*`|\*(?!\*)|[^*\\`\n])+)(?<!\s)\*\*(?!\*)/.exec(source) ?? []
+    if (!raw || !text) return
+    const isTight = /^[\p{P}\p{S}]|[\p{P}\p{S}]$/u.test(text) && CJK.test(text + (source[raw.length] ?? ''))
+    return isTight ? { type: 'strong', raw, text, tokens: this.lexer.inlineTokens(text) } : undefined
+  },
+}
+
 /** What the lexer of marked needs to know. */
-export const options: MarkedOptions = new Marked({ gfm: true }).use({ extensions: [blockMath, inlineMath] }).defaults
+export const options: MarkedOptions = new Marked({ gfm: true }).use({ extensions: [blockMath, inlineMath, tightBold] }).defaults

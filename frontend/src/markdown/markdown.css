@@ -3,6 +3,18 @@
   line-height: 1.65;
   overflow-wrap: anywhere;
 }
+/* Every paragraph is set in the direction of its own first word. */
+.prose :is(p, li, h3, h4, h5, h6) {
+  unicode-bidi: plaintext;
+  text-align: start;
+}
+.code,
+.math {
+  direction: ltr;
+}
+.prose :is(code, .math) {
+  unicode-bidi: isolate;
+}
 .prose > *,
 .prose blockquote > *,
 .prose li > :is(p, ul, ol, .code, blockquote, .table, .math.block) {
@@ -33,7 +45,7 @@
   margin-top: 0;
 }
 .prose :is(ul, ol) {
-  padding-left: 1.6em;
+  padding-inline-start: 1.6em;
 }
 .prose li {
   margin: 0.3em 0;
@@ -50,14 +62,21 @@
 .prose li.task {
   list-style: none;
 }
-.prose li.task > input {
-  margin: 0 0.55em 0 -1.5em;
+/* The box stands beside the words, so they keep the side of the whole list. */
+.prose li.task,
+.prose li.task > p {
+  unicode-bidi: normal;
+}
+.prose li.task > input,
+.prose li.task > p > input {
+  margin-block: 0;
+  margin-inline: -1.5em 0.55em;
   accent-color: var(--accent);
   vertical-align: -0.1em;
 }
 .prose blockquote {
-  padding-left: 1em;
-  border-left: 3px solid var(--line);
+  padding-inline-start: 1em;
+  border-inline-start: 3px solid var(--line);
   color: var(--muted);
 }
 .prose hr {
@@ -101,27 +120,36 @@
   overflow-wrap: normal;
 }
 .prose th {
-  padding: 0.55em 1.3em 0.55em 0;
+  padding-block: 0.55em;
+  padding-inline-end: 1.3em;
   border-bottom: 1px solid var(--input-line);
   color: var(--muted);
   font-weight: 600;
-  text-align: left;
+  text-align: start;
   vertical-align: bottom;
 }
 .prose td {
-  padding: 0.6em 1.3em 0.6em 0;
+  padding-block: 0.6em;
+  padding-inline-end: 1.3em;
   border-bottom: 1px solid var(--line);
   font-variant-numeric: tabular-nums;
   vertical-align: top;
 }
 .prose :is(th, td):last-child {
-  padding-right: 0;
+  padding-inline-end: 0;
 }
 
 .math.block {
   display: block;
   overflow: auto hidden;
   padding: 0.2em 0;
+}
+/* What is copied and quoted, out of sight. */
+.math-text {
+  font-size: 0;
+}
+.math-drawn {
+  user-select: none;
 }
 .math .katex {
   font-size: 1.12em;
@@ -157,6 +185,7 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
+  user-select: none;
   min-height: calc(var(--control-h-sm) + 8px);
   padding: 0 6px 0 14px;
   background: var(--surface);

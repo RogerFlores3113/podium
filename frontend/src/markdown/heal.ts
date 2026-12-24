@@ -45,8 +45,8 @@ function healCode(source: string, fence: Fence): string {
   const lastLine = source.lastIndexOf('\n')
   // "```py": the language may still grow, so it waits for the end of the line.
   if (lastLine < fence.start) return `${source.slice(0, fence.start)}${fence.mark}\n`
-  const isHalfAnEnd = /^[ \t>]*(`{1,2}|~{1,2})$/.test(source.slice(lastLine + 1))
-  return isHalfAnEnd ? source.slice(0, lastLine) : source
+  const half = /^[ \t>]*(`+|~+)$/.exec(source.slice(lastLine + 1))?.[1]
+  return half && fence.mark.startsWith(half) ? source.slice(0, lastLine) : source
 }
 
 /** True inside of a $$ or \[ block that has not ended. */
@@ -95,8 +95,8 @@ export function closeInline(text: string): string {
       if (at + 1 === text.length) return finish(rest)
       if (text[at + 1] === '(') {
         const end = text.indexOf('\\)', at + 2)
-        if (end === -1) return finish(rest)
-        at = end
+        if (end === -1 && mayBecomeMaths(text, at)) return finish(rest)
+        if (end !== -1) at = end
       }
       at += 2
     } else if (sign === '$') {
@@ -138,7 +138,7 @@ export function closeInline(text: string): string {
   if (link !== -1 && !text.slice(link).includes('\n')) {
     text = text[link - 1] === '!' ? text.slice(0, link - 1) : text.slice(0, link) + text.slice(link + 1)
   }
-  return finish(text.replace(/<[a-z/][^<>\n]*$|&#?\w{0,8}$/i, ''))
+  return finish(text.replace(/<[a-z/][^<>\s]*$|<br[ \t]*\/?$|&#?\w{0,8}$/i, ''))
 }
 
 /** Where to go on after a dollar sign, or null when half an expression has to be hidden. */
@@ -147,14 +147,19 @@ function afterDollar(text: string, at: number): number | null {
   if (next === undefined) return null
   if (next === '$') {
     const end = text.indexOf('$$', at + 2)
-    return end === -1 ? null : end + 2
+    if (end !== -1) return end + 2
+    return mayBecomeMaths(text, at) ? null : at + 2
   }
-  if (/[\s\d]/.test(next)) return at + 1 // money
+  if (/[\s\d]/.test(next) || /\d/.test(text[at - 1] ?? '')) return at + 1 // money
   const rest = text.slice(at)
   const whole = /^\$(?:\\.|[^\\$\n])*?(?:\\.|[^\s\\$])\$(?!\d)/.exec(rest)
   if (whole) return at + whole[0].length
-  return !rest.includes('\n') && rest.length < 200 ? null : at + 1
+  const isName = /^\$[a-z]{2}[a-z_]*[^\w$]/i.test(rest) // $HOME
+  return !isName && !rest.includes('\n') && mayBecomeMaths(text, at) ? null : at + 1
 }
+
+/** Maths inside a line is short. After that the mark means something else, and what follows must not stay hidden. */
+const mayBecomeMaths = (text: string, from: number) => text.length - from < 200
 
 function toggle(open: string[], mark: string, before: string, after: string): void {
   if (open.at(-1) === mark && !/\s/.test(before)) {

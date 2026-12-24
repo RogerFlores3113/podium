@@ -9,8 +9,10 @@ export interface Block {
   token: Token
 }
 
-/** Longest run of text that is searched for emphasis and links. For some patterns marked needs seconds beyond this. */
+/** Longest run of text that is searched for emphasis and links in one go. For some patterns marked needs seconds beyond this. */
 const MAX_INLINE = 6000
+/** Longer runs are searched in pieces of about this size. */
+const PIECE = 1500
 
 export class Parser {
   #blocks: Block[] = []
@@ -21,6 +23,7 @@ export class Parser {
 
   /** `done` reads the whole text once more without any healing, so what stays is exact. */
   read(text: string, done: boolean): Block[] {
+    text = text.replace(/\r\n?/g, '\n') // before any place in it is counted
     if (done || !text.startsWith(this.#text)) this.#startOver()
     this.#text = text
     const rest = text.slice(this.#open)
@@ -43,7 +46,7 @@ export class Parser {
       if (token.type === 'def') {
         const { tag, href, title } = token as Tokens.Def
         if (!isOpen) this.#links[tag] ??= { href, title }
-        return
+        if (/^([a-z][a-z\d+.-]*:|[/#.])/i.test(href)) return // "[Status]: done" leads nowhere, so it is text
       }
       const key = next.length
       const old = this.#blocks[key]
@@ -64,15 +67,16 @@ export class Parser {
   }
 }
 
-/** What `lexer.lex` does, but a huge run stays plain text, and what cannot be read at all is one plain paragraph. */
+/** Every block of a finished text, with what is in it. */
+export const lex = (text: string): Token[] => lexSafely(new Lexer(options), text.replace(/\r\n?/g, '\n'))
+
+/** What `lexer.lex` does, but a huge run is read in pieces, and what cannot be read at all is one plain paragraph. */
 function lexSafely(lexer: Lexer, source: string): Token[] {
-  source = source.replace(/\r\n|\r/g, '\n')
   try {
     lexer.blockTokens(source, lexer.tokens)
     for (const { src, tokens } of lexer.inlineQueue) {
       lexer.state.inRawBlock = false
-      if (src.length > MAX_INLINE) tokens.push(plain(src))
-      else lexer.inlineTokens(src, tokens)
+      for (const piece of inPieces(src)) lexer.inlineTokens(piece, tokens)
     }
     lexer.inlineQueue = []
     return lexer.tokens
@@ -80,6 +84,21 @@ function lexSafely(lexer: Lexer, source: string): Token[] {
     // Thousands of nested quotes from a stuck model overflow the stack.
     return [{ type: 'paragraph', raw: source, text: source, tokens: [plain(source)] } as Token]
   }
+}
+
+/** Cut where a line or a word ends. */
+function inPieces(text: string): string[] {
+  if (text.length <= MAX_INLINE) return [text]
+  const pieces: string[] = []
+  let from = 0
+  while (from < text.length) {
+    const end = from + PIECE
+    const cut = end >= text.length ? text.length : Math.max(text.lastIndexOf('\n', end), text.lastIndexOf(' ', end)) + 1
+    const to = cut > from ? cut : end
+    pieces.push(text.slice(from, to))
+    from = to
+  }
+  return pieces
 }
 
 const plain = (text: string): Token => ({ type: 'text', raw: text, text, escaped: false }) as Token

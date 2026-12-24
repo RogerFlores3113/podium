@@ -40,11 +40,15 @@ function drawBlock(token: Token, depth = 0, key?: number): ReactNode {
     case 'text': // in a list without empty lines
       return <span key={key}>{token.tokens ? drawInline(token.tokens) : decode(token.text)}</span>
     case 'code':
-      return <CodeBlock key={key} text={token.text} language={languageOf(token.lang)} ended={/\n[ \t>]*(`{3,}|~{3,})[ \t]*\n*$/.test(token.raw)} />
+      return <CodeBlock key={key} text={token.text} language={languageOf(token.lang)} ended={isClosed(token.raw)} />
     case 'math':
       return <MathView key={key} block source={(token as MathToken).text} ended={/(\$\$|\\\])\s*$/.test(token.raw)} />
     case 'blockquote':
-      return <blockquote key={key}>{drawBlocks(token.tokens, depth + 1)}</blockquote>
+      return (
+        <blockquote key={key} dir="auto">
+          {drawBlocks(token.tokens, depth + 1)}
+        </blockquote>
+      )
     case 'list':
       return <List key={key} token={token as Tokens.List} depth={depth} />
     case 'table':
@@ -52,7 +56,6 @@ function drawBlock(token: Token, depth = 0, key?: number): ReactNode {
     case 'hr':
       return <hr key={key} />
     case 'space':
-    case 'def':
       return null
     default: // HTML is shown as it was written
       return <p key={key}>{token.raw}</p>
@@ -61,25 +64,38 @@ function drawBlock(token: Token, depth = 0, key?: number): ReactNode {
 
 const drawBlocks = (tokens: Token[] | undefined, depth: number) => tokens?.map((token, index) => drawBlock(token, depth, index))
 
+/** Whether the last line ends the code. A shorter fence belongs to code inside of the code. */
+function isClosed(raw: string): boolean {
+  const open = /^[ \t]*(`{3,}|~{3,})/.exec(raw)?.[1]
+  const last = /\n[ \t>]*(`{3,}|~{3,})[ \t]*\n*$/.exec(raw)?.[1]
+  return !!open && !!last && last.startsWith(open)
+}
+
 /** The page has its own title, and the message has one, so a reply begins two levels further down. */
 function Heading({ level, children }: { level: number; children: ReactNode }) {
   const Tag = `h${Math.min(6, level + 2)}` as 'h3'
   return <Tag className={`h${level}`}>{children}</Tag>
 }
 
+function Tick({ token: { checked } }: { token: Tokens.Checkbox }) {
+  return <input type="checkbox" checked={checked} readOnly disabled aria-label={checked ? 'Done' : 'Open'} />
+}
+
 function List({ token, depth }: { token: Tokens.List; depth: number }) {
   const items = token.items.map((item, index) => (
     <li key={index} className={item.task ? 'task' : undefined}>
       {item.tokens.map((part, at) =>
-        part.type === 'checkbox' ? (
-          <input key={at} type="checkbox" checked={(part as Tokens.Checkbox).checked} readOnly disabled aria-label={item.checked ? 'Done' : 'Open'} />
-        ) : (
-          drawBlock(part, depth + 1, at)
-        ),
+        part.type === 'checkbox' ? <Tick key={at} token={part as Tokens.Checkbox} /> : drawBlock(part, depth + 1, at),
       )}
     </li>
   ))
-  return token.ordered ? <ol start={token.start === 1 ? undefined : Number(token.start)}>{items}</ol> : <ul>{items}</ul>
+  return token.ordered ? (
+    <ol dir="auto" start={token.start === 1 ? undefined : Number(token.start)}>
+      {items}
+    </ol>
+  ) : (
+    <ul dir="auto">{items}</ul>
+  )
 }
 
 function Table({ token: { header, rows, align } }: { token: Tokens.Table }) {
@@ -88,7 +104,7 @@ function Table({ token: { header, rows, align } }: { token: Tokens.Table }) {
     // Wide tables scroll inside of their own box, with the keyboard too.
     // oxlint-disable-next-line jsx-a11y/no-noninteractive-tabindex
     <div className="table" tabIndex={0}>
-      <table>
+      <table dir="auto">
         <thead>
           <tr>
             {header.map((cell, index) => (
@@ -134,14 +150,16 @@ function drawInline(tokens: Token[] | undefined, depth = 0): ReactNode {
         return <MathView key={key} source={token.text} />
       case 'br':
         return <br key={key} />
+      case 'checkbox': // in a list with empty lines
+        return <Tick key={key} token={token as Tokens.Checkbox} />
       case 'link':
         return (
-          <Anchor key={key} href={token.href} text={token.text}>
+          <Anchor key={key} href={decode(token.href)} text={token.text}>
             {drawInline(token.tokens, depth + 1)}
           </Anchor>
         )
       case 'image':
-        return <Picture key={key} address={token.href} name={token.text} />
+        return <Picture key={key} address={decode(token.href)} name={decode(token.text)} />
       default: // HTML is shown as it was written, but many models use <br> in tables
         return /^<br\s*\/?>$/i.test(token.raw) ? <br key={key} /> : token.raw
     }

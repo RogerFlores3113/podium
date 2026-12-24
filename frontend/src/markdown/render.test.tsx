@@ -122,3 +122,40 @@ test('places are read from the HTML of the library, entities count as one letter
   ])
   expect(coloursOf('plain')).toEqual([])
 })
+
+test('tasks with empty lines between them have their boxes too', () => {
+  const { container } = render(<Markdown text={'- [x] done\n\n- [ ] open'} />)
+  expect(screen.getAllByRole<HTMLInputElement>('checkbox').map(box => box.checked)).toEqual([true, false])
+  expect(container.textContent).toBe('doneopen')
+})
+
+test('an address with &amp; in it leads where it should, and an unknown entity stays', () => {
+  render(<Markdown text={'[a](https://example.com/?a=1&amp;b=2) &constructor; [b](javascript&colon;alert(1))'} />)
+  expect(screen.getAllByRole('link').map(link => link.getAttribute('href'))).toEqual(['https://example.com/?a=1&b=2'])
+  expect(screen.getByText(/&constructor;/)).toBeTruthy()
+})
+
+test('lists, quotes and tables take the direction of their words', () => {
+  const { container } = render(<Markdown text={'- واحد\n\n> اقتباس\n\n| اسم |\n|---|\n| واحد |'} />)
+  expect([...container.querySelectorAll('ul, blockquote, table')].map(element => element.getAttribute('dir'))).toEqual(['auto', 'auto', 'auto'])
+})
+
+test('maths that overflows the stack is shown as its source', async () => {
+  const { container } = render(<Markdown text={`$x$ and $${'{'.repeat(2400)}y${'}'.repeat(2400)}$`} />)
+  await waitFor(() => expect(container.querySelector('.katex')).toBeTruthy())
+  expect(container.querySelector('.prose')!.textContent).toContain('{{{y}}}')
+})
+
+test('the source of maths is there to be selected and copied', async () => {
+  const { container } = render(<Markdown text={'So $\\frac{a}{b}$.'} />)
+  await waitFor(() => expect(container.querySelector('.katex')).toBeTruthy())
+  expect(container.querySelector('.math-text')!.textContent).toBe('$\\frac{a}{b}$')
+})
+
+test('code inside of code does not end it while it is written', () => {
+  act(() => register({ id: 'm', name: 'M', about: '', fills: { codeAction: [{ id: 'run', name: 'Run', icon: 'play', when: code => !code.open, run: () => {} }] } }))
+  const { rerender } = render(<Markdown live text={'````md\n```js\na\n```\n'} />)
+  expect(screen.queryByRole('button', { name: 'Run' })).toBeNull()
+  rerender(<Markdown live text={'````md\n```js\na\n```\n````\n'} />)
+  expect(screen.getByRole('button', { name: 'Run' })).toBeTruthy()
+})

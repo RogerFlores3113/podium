@@ -9,13 +9,20 @@ async function load(): Promise<Library> {
   return (library = katex.default)
 }
 
-/** Maths as people write it by hand. Its source stands there until the library is loaded, and while it is written. */
+/** Longer maths comes from a stuck model, and drawing it would hold up the page. */
+const LONGEST = 5000
+
+/**
+ * Maths as people write it by hand. Its source stands there until the library is loaded, and while it is written.
+ * The source is also what gets selected: the drawing holds everything twice, in the order it is drawn.
+ */
 export function MathView({ source, block = false, ended = true }: { source: string; block?: boolean; ended?: boolean }) {
-  const open = use(Live) && !ended
+  const live = use(Live)
+  const isPlain = (live && !ended) || source.length > LONGEST
   const place = useRef<HTMLSpanElement>(null)
   const [katex, setKatex] = useState(() => library)
   useLayoutEffect(() => {
-    if (open) return
+    if (isPlain) return
     if (!katex) {
       load().then(
         loaded => setKatex(() => loaded),
@@ -23,10 +30,21 @@ export function MathView({ source, block = false, ended = true }: { source: stri
       )
       return
     }
-    katex.render(source, place.current!, { displayMode: block, throwOnError: false, errorColor: 'currentcolor', strict: 'ignore', maxSize: 20, maxExpand: 500 })
-  }, [katex, source, block, open])
+    try {
+      katex.render(source, place.current!, { displayMode: block, throwOnError: false, errorColor: 'currentcolor', strict: 'ignore', maxSize: 20, maxExpand: 500 })
+    } catch {
+      place.current!.textContent = source // thousands of nested brackets overflow the stack
+    }
+  }, [katex, source, block, isPlain])
 
   const className = block ? 'math block' : 'math'
-  if (open || !katex) return <code className={`${className} source`}>{source}</code>
-  return <span ref={place} className={className} />
+  if (isPlain || !katex) return <code className={`${className} source`}>{source}</code>
+  return (
+    <span className={className}>
+      <span className="math-text" aria-hidden>
+        {block ? `$$${source}$$` : `$${source}$`}
+      </span>
+      <span ref={place} className="math-drawn" />
+    </span>
+  )
 }

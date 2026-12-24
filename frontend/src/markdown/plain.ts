@@ -1,11 +1,11 @@
 // What a text in Markdown says, without its signs: to be read aloud, or for one line in a message.
-import { Lexer, type Token, type Tokens } from 'marked'
+import type { Token, Tokens } from 'marked'
 import { decode } from './decode'
-import { options } from './math'
+import { lex } from './parser'
 
 /** One entry for every paragraph, heading, line of a list and row of a table. Code and maths are left out. */
 export function plainBlocks(markdown: string): string[] {
-  return new Lexer(options).lex(markdown).flatMap(blocksOf).map(tidy).filter(Boolean)
+  return lex(markdown).flatMap(blocksOf).map(tidy).filter(Boolean)
 }
 
 function blocksOf(token: Token): string[] {
@@ -30,8 +30,8 @@ function blocksOf(token: Token): string[] {
 function inline(tokens: readonly Token[]): string {
   return tokens
     .map(token => {
-      if (token.type === 'inlineMath' || token.type === 'html') return ''
-      if (token.type === 'br') return ' '
+      if (token.type === 'br' || /^<br\s*\/?>$/i.test(token.raw)) return ' '
+      if (token.type === 'inlineMath' || token.type === 'html' || token.type === 'checkbox') return ''
       if (token.type === 'codespan') return token.text
       return 'tokens' in token && token.tokens ? inline(token.tokens) : decode('text' in token ? token.text : token.raw)
     })
