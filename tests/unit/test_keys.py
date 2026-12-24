@@ -53,7 +53,7 @@ async def test_a_key_from_the_environment_counts_until_there_is_an_own_one(runti
     assert await available(runtime) == {"exa": keys.Key("exa", "environment", "1234")}
     await keys.store(runtime, ME, "exa", "entered-by-hand-5678")
     assert await keys.value_of(runtime, ME, "exa") == "entered-by-hand-5678"
-    assert await available(runtime) == {"exa": keys.Key("exa", "own", "5678")}
+    assert await available(runtime) == {"exa": keys.Key("exa", "saved", "5678")}
     await keys.forget(runtime, ME, "exa")
     assert await keys.value_of(runtime, ME, "exa") == "from-the-shell-1234"
 

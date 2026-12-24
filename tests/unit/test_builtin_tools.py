@@ -1,8 +1,15 @@
 """The built-in tools as a reply gets them: when they are offered, what they answer, and how they fail."""
 
+import asyncio
+import base64
+import sys
 import uuid
-from dataclasses import replace
+from collections.abc import AsyncIterator, Awaitable, Callable
+from dataclasses import dataclass, field, replace
 from datetime import timedelta
+from enum import Enum
+from importlib.machinery import ModuleSpec
+from types import ModuleType, SimpleNamespace
 
 import httpx2
 import pytest
@@ -10,11 +17,11 @@ from sqlalchemy import select, update
 
 from app.auth import Identity
 from app.db import new_id, now
-from app.models import Conversation, Message, Secret, Skill
-from app.providers.base import Source
+from app.models import Conversation, File, Message, Secret, Skill
+from app.providers.base import Image, Source
 from app.services import keys, memories, skills, user_settings, web
 from app.services.user_settings import UserSettings
-from app.tools import base, tools_for
+from app.tools import base, python, tools_for
 from app.tools import web as web_tools
 from app.tools.base import ToolContext, ToolFailed, ToolScope
 
@@ -42,7 +49,8 @@ def run(scope, shown):
 
     async def run(name: str, /, scope: ToolScope = scope, **given) -> base.ToolResult:
         tool = next(tool for tool in await tools_for(scope) if tool.name == name)
-        context = ToolContext(scope.runtime, scope.me.user_id, scope.chat.id, uuid.uuid4(), "call", shown.append)
+        ids = scope.me.user_id, scope.chat.id, uuid.uuid4(), "call"
+        context = ToolContext(scope.runtime, *ids, progress=shown.append, ask_for=None)
         return await tool.run(context, given)
 
     return run
@@ -421,3 +429,266 @@ async def test_only_the_version_of_a_chat_that_shows_is_read(run, scope, write):
 async def test_a_chat_without_any_text_is_explained(run, write):
     with pytest.raises(ToolFailed, match="no text"):
         await run("read_chat", chat_id=str((await write("Weekend", "")).id))
+
+
+# ---- Python ----
+
+PNG = b"\x89PNG\r\n\x1a\n" + b"0" * 20
+
+
+class E2BRefusesKey(Exception):
+    pass
+
+
+class E2BIsBusy(Exception):
+    pass
+
+
+class Kind(Enum):
+    FILE = "file"
+    DIR = "dir"
+
+
+@dataclass
+class Sandboxes:
+    """What stands in for E2B: what the code does there, and what Podium asked for."""
+
+    code: Callable[["FakeSandbox"], Awaitable[None]] | None = None
+    refusal: Exception | None = None
+    asked: list[dict] = field(default_factory=list)
+    ran: list[str] = field(default_factory=list)
+    killed: int = 0
+
+
+class FakeSandbox:
+    """Behaves like AsyncSandbox of e2b_code_interpreter 2.6 and 2.11, as far as Podium uses it."""
+
+    e2b: Sandboxes
+
+    def __init__(self):
+        self.contents = {"already-there.txt": b"from the template"}
+        self.folders = ["data"]
+        self.claimed: dict[str, int] = {}  # sizes that are not true
+        self.execution = SimpleNamespace(error=None)
+        self.files = self
+
+    @classmethod
+    async def create(cls, **options) -> "FakeSandbox":
+        if cls.e2b.refusal:
+            raise cls.e2b.refusal
+        cls.e2b.asked.append(options)
+        return cls()
+
+    async def run_code(self, code, *, on_stdout, on_stderr, on_result, **limits):
+        assert limits == {"timeout": 0}
+        self.e2b.ran.append(code)
+        self.print = lambda line: on_stdout(SimpleNamespace(line=line))
+        self.complain = lambda line: on_stderr(SimpleNamespace(line=line))
+        self.show = lambda **formats: on_result(SimpleNamespace(**{"text": None, "png": None, "jpeg": None} | formats))
+        if self.e2b.code:
+            await self.e2b.code(self)
+        return self.execution
+
+    async def list(self, path):
+        assert path == "/home/user"
+        found = [(name, Kind.FILE, self.claimed.get(name, len(data))) for name, data in self.contents.items()]
+        found += [(name, Kind.DIR, 0) for name in self.folders]
+        return [SimpleNamespace(name=name, path=f"{path}/{name}", type=kind, size=size) for name, kind, size in found]
+
+    async def read(self, path, format) -> AsyncIterator[bytes]:
+        assert format == "stream"
+
+        async def pieces():
+            yield self.contents[path.removeprefix("/home/user/")]
+
+        return pieces()
+
+    async def kill(self):
+        self.e2b.killed += 1
+
+
+@pytest.fixture
+def e2b(monkeypatch) -> Sandboxes:
+    """The package is installed, and E2B answers."""
+    module = ModuleType("e2b_code_interpreter")
+    module.__spec__ = ModuleSpec("e2b_code_interpreter", None)
+    sandboxes = Sandboxes()
+    module.AsyncSandbox = type("AsyncSandbox", (FakeSandbox,), {"e2b": sandboxes})
+    module.AuthenticationException = E2BRefusesKey
+    module.RateLimitException = E2BIsBusy
+    monkeypatch.setitem(sys.modules, "e2b_code_interpreter", module)
+    monkeypatch.setenv("E2B_API_KEY", "e2b_from-the-shell")
+    return sandboxes
+
+
+async def kept(runtime) -> dict[str, File]:
+    async with runtime.db.read() as session:
+        return {file.name: file for file in await session.scalars(select(File))}
+
+
+async def test_python_is_offered_only_with_the_package_and_a_key(scope, e2b, monkeypatch):
+    assert "run_python" in await offered(scope)
+    assert await python.missing(scope.runtime, ME) is None
+    monkeypatch.delenv("E2B_API_KEY")
+    assert "run_python" not in await offered(scope)
+    assert "key for E2B" in await python.missing(scope.runtime, ME)
+    await keys.store(scope.runtime, ME, "e2b", "e2b_entered-by-hand")
+    assert "run_python" in await offered(scope)
+    monkeypatch.setattr(python, "PACKAGE", "a_package_that_nobody_has")
+    assert "run_python" not in await offered(scope)
+    assert "podium[python]" in await python.missing(scope.runtime, ME)
+
+
+async def test_code_runs_as_it_was_written_in_a_sandbox_without_a_network(run, runtime, e2b, shown):
+    async def code(sandbox):
+        sandbox.print("1\n")
+        sandbox.complain("a warning\n")
+        sandbox.print("2\n")
+        sandbox.show(text="42")
+
+    e2b.code = code
+    written = "  print(1)\n  print(2)\n  42\n"
+    answer = await run("run_python", code=written)
+    assert e2b.ran == [written]
+    assert (answer.text, answer.failed, answer.files) == ("1\na warning\n2\n\nResult: 42", False, [])
+    (asked,) = e2b.asked
+    assert asked["api_key"] == "e2b_from-the-shell"
+    assert asked["allow_internet_access"] is False
+    assert asked["timeout"] > python.SECONDS
+    assert shown[0] == "Starting a sandbox"
+    await asyncio.sleep(0)
+    assert e2b.killed == 1
+
+
+async def test_code_that_says_nothing_is_told_to_print(run, e2b):
+    assert (await run("run_python", code="x = 1")).text == "The code ran and printed nothing. Use print to see values."
+
+
+async def test_an_error_in_the_code_comes_after_what_was_printed(run, e2b):
+    async def code(sandbox):
+        sandbox.print("so far\n")
+        trace = "\x1b[0;31mZeroDivisionError\x1b[0m: division by zero\0\ud800"
+        sandbox.execution.error = SimpleNamespace(name="ZeroDivisionError", value="division by zero", traceback=trace)
+
+    e2b.code = code
+    answer = await run("run_python", code="1 / 0")
+    assert answer.failed
+    assert answer.text == "so far\n\nZeroDivisionError: division by zero?"
+
+
+async def test_files_and_charts_are_kept_with_the_chat(run, scope, e2b):
+    async def code(sandbox):
+        sandbox.contents |= {"table.csv": b"a,b\n1,2\n", ".cache": b"x"}
+        sandbox.show(text="<Figure size 640x480 with 1 Axes>", png=base64.b64encode(PNG).decode())
+
+    e2b.code = code
+    answer = await run("run_python", code="plot()")
+    found = await kept(scope.runtime)
+    assert set(found) == {"chart-1.png", "table.csv"}
+    assert {file.conversation_id for file in found.values()} == {scope.chat.id}
+    assert (found["chart-1.png"].kind, found["table.csv"].mime) == ("image", "text/csv")
+    assert await scope.runtime.storage.get(found["table.csv"].storage_path) == b"a,b\n1,2\n"
+    assert [file.id for file in answer.files] == [found["chart-1.png"].id, found["table.csv"].id]
+    assert answer.images == [Image(PNG, "image/png")]
+    assert "Shown to the person and kept with this chat: chart-1.png, table.csv" in answer.text
+    assert "Figure size" not in answer.text
+
+
+async def test_a_chart_that_is_no_picture_is_left_out(run, scope, e2b):
+    async def code(sandbox):
+        sandbox.show(png="###")
+        sandbox.show(png=base64.b64encode(b"not a picture").decode())
+
+    e2b.code = code
+    answer = await run("run_python", code="display(...)")
+    assert (answer.images, answer.files, await kept(scope.runtime)) == ([], [], {})
+
+
+async def test_files_that_are_too_large_or_too_many_are_named(run, scope, e2b, monkeypatch):
+    monkeypatch.setattr(python, "MOST_BYTES", 100)
+    monkeypatch.setattr(python, "MOST_FILES", 2)
+
+    async def code(sandbox):
+        sandbox.contents |= {"0-huge.bin": b"x" * 101, "0-empty.txt": b"", "0-grows.bin": b"x" * 101}
+        sandbox.claimed = {"0-grows.bin": 5}
+        sandbox.contents |= {f"{number}.txt": b"some text" for number in (1, 2, 3)}
+
+    e2b.code = code
+    answer = await run("run_python", code="write()")
+    assert set(await kept(scope.runtime)) == {"1.txt", "2.txt"}
+    assert (
+        "Not kept, because they are empty, too large or too many: 0-empty.txt, 0-grows.bin, 0-huge.bin, 3.txt"
+        in answer.text
+    )
+
+
+async def test_code_that_does_not_end_is_stopped_and_its_output_kept(run, e2b, monkeypatch):
+    monkeypatch.setattr(python, "SECONDS", 0.05)
+
+    async def code(sandbox):
+        sandbox.print("step 1\n")
+        await asyncio.sleep(30)
+
+    e2b.code = code
+    answer = await run("run_python", code="while True: pass")
+    assert answer.failed
+    assert answer.text.startswith("step 1\n") and "was stopped after 0.05 seconds" in answer.text
+    await asyncio.sleep(0)
+    assert e2b.killed == 1
+
+
+async def test_code_that_prints_without_end_is_stopped(run, e2b):
+    async def code(sandbox):
+        while True:
+            sandbox.print("first " + "x" * 9_000 + " last\n")
+
+    e2b.code = code
+    answer = await run("run_python", code="while True: print(x)")
+    assert answer.failed
+    assert "printed too much" in answer.text
+    assert answer.text.startswith("first") and "characters left out" in answer.text
+    assert len(answer.text) < python.SHOWN + 500
+
+
+async def test_stopping_a_reply_removes_the_sandbox(run, e2b):
+    begun = asyncio.Event()
+
+    async def code(sandbox):
+        begun.set()
+        await asyncio.sleep(30)
+
+    e2b.code = code
+    call = asyncio.create_task(run("run_python", code="while True: pass"))
+    await begun.wait()
+    call.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await call
+    await asyncio.sleep(0)
+    assert e2b.killed == 1
+
+
+@pytest.mark.parametrize(
+    "refusal, told",
+    [
+        (E2BRefusesKey("401"), "did not accept the key"),
+        (E2BIsBusy("429"), "too many requests"),
+        (RuntimeError("secret detail"), "could not run the code to its end"),
+    ],
+)
+async def test_a_sandbox_that_fails_tells_the_model_why(run, e2b, refusal, told):
+    e2b.refusal = refusal
+    with pytest.raises(ToolFailed, match=told) as failure:
+        await run("run_python", code="1")
+    assert "secret detail" not in str(failure.value)
+
+
+async def test_a_sandbox_that_dies_on_the_way_is_explained(run, scope, e2b):
+    async def code(sandbox):
+        raise RuntimeError("502")
+
+    e2b.code = code
+    with pytest.raises(ToolFailed, match="too much memory"):
+        await run("run_python", code="x = [0] * 10**12")
+    assert await kept(scope.runtime) == {}
+    with pytest.raises(ToolFailed, match="needs code"):
+        await run("run_python")

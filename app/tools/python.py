@@ -1,7 +1,247 @@
-"""Running Python in a sandbox on another computer."""
+"""Running Python at E2B, in a small computer of its own that exists for one call."""
 
-from app.tools.base import Tool, ToolScope
+import asyncio
+import importlib
+import logging
+import re
+from base64 import b64decode
+from collections.abc import AsyncIterator
+from contextlib import aclosing, asynccontextmanager
+from dataclasses import dataclass, field
+from functools import partial
+from importlib.util import find_spec
+from typing import Any
+
+from app.auth import Identity
+from app.errors import Problem
+from app.models import File
+from app.providers.base import Image
+from app.runtime import Runtime
+from app.services import extract, files, keys
+from app.tools.base import Tool, ToolContext, ToolFailed, ToolResult, ToolScope
+from app.tools.web import ruled, text_of
+
+logger = logging.getLogger(__name__)
+
+PACKAGE = "e2b_code_interpreter"
+SECONDS = 120  # for the code
+LIFETIME = 300  # seconds after which E2B removes a sandbox that Podium could not remove
+FOLDER = "/home/user"  # where the code starts
+MOST_FILES = 10
+MOST_BYTES = 25_000_000  # of all files of one call together, since they pass through memory
+MOST_PRINTED = 1_000_000  # characters, after which the code is stopped
+SHOWN = 20_000  # characters of them the model reads
+
+_COLOURS = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")
 
 
 async def offer(scope: ToolScope) -> list[Tool]:
-    return []
+    if await missing(scope.runtime, scope.me):
+        return []
+    return [ruled(scope, _runner(scope.me))]
+
+
+async def missing(runtime: Runtime, me: Identity) -> str | None:
+    """What this person needs before Python can run."""
+    if find_spec(PACKAGE) is None:
+        return "Python runs at E2B, and the package for that is not installed. Install podium[python] first."
+    async with runtime.db.read() as session:
+        if "e2b" in await keys.available(session, me):
+            return None
+    return "Python runs at E2B, not on this computer. Add a key for E2B first. You get one at e2b.dev."
+
+
+def _runner(me: Identity) -> Tool:
+    return Tool(
+        name="run_python",
+        title="Running Python",
+        description="Run Python code in a sandbox. Use it to calculate, to work with data, to draw charts and to make "
+        "files. Returns what the code prints, the value of its last line, and errors. numpy, pandas, matplotlib and "
+        "scipy are there. There is no network, and nothing of the person's: put the data into the code. Every call "
+        "starts from nothing, without the variables and files of earlier ones. Charts shown with plt.show() and files "
+        "saved in the current folder, not in folders inside it, are given to the person.",
+        schema={
+            "type": "object",
+            "properties": {"code": {"type": "string", "description": f"May take {SECONDS} seconds."}},
+            "required": ["code"],
+        },
+        run=partial(_run, me),
+    )
+
+
+async def _run(me: Identity, context: ToolContext, given: dict) -> ToolResult:
+    text_of(given, "code")
+    context.progress("Starting a sandbox")
+    harvest = _Harvest()
+    async with _sandbox(context.runtime, me) as sandbox:
+        before = {entry.path for entry in await sandbox.files.list(FOLDER)}
+        context.progress("Running the code")
+        ran = await _execute(sandbox, given["code"])
+        _take_charts(ran, harvest)
+        images = [Image(data, _mime_of(name, data)) for name, data in harvest.made]
+        await _take_files(sandbox, before, harvest)
+    kept = [await _keep(context, name, data) for name, data in harvest.made]
+    return ToolResult(
+        _report(ran, kept, harvest.left_out),
+        images=images,
+        files=kept,
+        failed=bool(ran.trouble),
+    )
+
+
+def _report(ran: "_Ran", kept: list[File], left_out: list[str]) -> str:
+    pieces = [
+        _shortened("\n\n".join(filter(None, ["".join(ran.printed).rstrip(), *ran.values]))),
+        _shortened(ran.trouble),
+        f"Shown to the person and kept with this chat: {', '.join(file.name for file in kept)}" if kept else "",
+        _shortened(f"Not kept, because they are empty, too large or too many: {', '.join(left_out)}")
+        if left_out
+        else "",
+    ]
+    text = _storable("\n\n".join(filter(None, pieces)))
+    return text or "The code ran and printed nothing. Use print to see values."
+
+
+def _shortened(text: str) -> str:
+    """Without its middle when it is long: what went wrong stands at the end."""
+    if len(text) <= SHOWN:
+        return text
+    half = SHOWN // 2
+    return f"{text[:half]}\n[{len(text) - SHOWN} characters left out]\n{text[-half:]}"
+
+
+def _storable(text: str) -> str:
+    """Without colours, and without what no database keeps: zero bytes, and halves of characters."""
+    return _COLOURS.sub("", text).replace("\0", "").encode(errors="replace").decode()
+
+
+# ---- the sandbox ----
+
+
+@asynccontextmanager
+async def _sandbox(runtime: Runtime, me: Identity) -> AsyncIterator[Any]:
+    """An AsyncSandbox that is removed afterwards. Whatever fails inside is told as a failure of E2B."""
+    e2b = await asyncio.to_thread(importlib.import_module, PACKAGE)
+    try:
+        key = await keys.value_of(runtime, me, "e2b")
+    except Problem as problem:
+        raise ToolFailed(problem.message) from problem
+    try:
+        # Without a network, code that a web page talked the model into cannot send anything away.
+        sandbox = await e2b.AsyncSandbox.create(api_key=key, timeout=LIFETIME, allow_internet_access=False)
+        try:
+            yield sandbox
+        finally:
+            runtime.jobs.soon(sandbox.kill())
+    except e2b.AuthenticationException as error:
+        raise ToolFailed("E2B did not accept the key. It has to be entered again in the settings.") from error
+    except e2b.RateLimitException as error:
+        raise ToolFailed("E2B gets too many requests at the moment. Try again in a minute.") from error
+    except Exception as error:
+        logger.warning("A sandbox at E2B failed", exc_info=error)
+        raise ToolFailed(
+            "E2B could not run the code to its end. It may be out of reach, or the code used too much memory."
+        ) from error
+
+
+@dataclass(slots=True)
+class _Ran:
+    """What the code did, also when it had to be stopped."""
+
+    printed: list[str] = field(default_factory=list)
+    size: int = 0  # characters of it
+    values: list[str] = field(default_factory=list)  # what it showed that is not a picture
+    pictures: list[str] = field(default_factory=list)  # in base64
+    trouble: str = ""
+
+    def on_print(self, message: Any) -> None:
+        self.printed.append(message.line)
+        self.size += len(message.line)
+        if self.size > MOST_PRINTED:
+            raise _PrintsTooMuch
+
+    def on_result(self, result: Any) -> None:
+        if picture := result.png or result.jpeg:
+            self.pictures.append(picture)
+        elif result.text:
+            self.values.append(f"Result: {result.text}")
+
+
+class _PrintsTooMuch(Exception):
+    pass
+
+
+async def _execute(sandbox: Any, code: str) -> _Ran:
+    ran = _Ran()
+    watching = {"on_stdout": ran.on_print, "on_stderr": ran.on_print, "on_result": ran.on_result}
+    try:
+        async with asyncio.timeout(SECONDS):  # that of E2B only begins again with every line that is printed
+            execution = await sandbox.run_code(code, timeout=0, **watching)
+    except TimeoutError:
+        ran.trouble = f"The code was stopped after {SECONDS} seconds."
+    except _PrintsTooMuch:
+        ran.trouble = "The code was stopped because it printed too much."
+    else:
+        if error := execution.error:
+            ran.trouble = error.traceback or f"{error.name}: {error.value}"
+    return ran
+
+
+# ---- what the code made ----
+
+
+@dataclass(slots=True)
+class _Harvest:
+    made: list[tuple[str, bytes]] = field(default_factory=list)  # names and contents
+    left_out: list[str] = field(default_factory=list)
+
+    def room(self) -> int:
+        """Bytes the next file may have."""
+        return MOST_BYTES - sum(len(data) for _, data in self.made) if len(self.made) < MOST_FILES else 0
+
+    def add(self, name: str, data: bytes) -> None:
+        if 0 < len(data) <= self.room():
+            self.made.append((name, data))
+        else:
+            self.left_out.append(name)
+
+
+def _take_charts(ran: _Ran, harvest: _Harvest) -> None:
+    number = 0
+    for picture in ran.pictures:
+        try:
+            data = b64decode(picture)
+        except ValueError:
+            continue
+        kind, mime = extract.recognise(data, "")
+        if kind == "image":  # a provider refuses the whole chat when something else is sent as one
+            number += 1
+            harvest.add(f"chart-{number}.{mime.removeprefix('image/')}", data)
+
+
+async def _take_files(sandbox: Any, before: set[str], harvest: _Harvest) -> None:
+    for entry in sorted(await sandbox.files.list(FOLDER), key=lambda entry: entry.name):
+        is_file = entry.type is not None and entry.type.value == "file"
+        if is_file and entry.path not in before and not entry.name.startswith("."):
+            harvest.add(entry.name, await _download(sandbox, entry, harvest.room()))
+
+
+async def _download(sandbox: Any, entry: Any, room: int) -> bytes:
+    """The contents, or nothing when they are too large. A file can still grow after it was listed."""
+    data = bytearray()
+    if entry.size <= room:
+        async with aclosing(await sandbox.files.read(entry.path, format="stream")) as pieces:
+            async for piece in pieces:
+                data += piece
+                if len(data) > room:
+                    return b""
+    return bytes(data)
+
+
+def _mime_of(name: str, data: bytes) -> str:
+    return extract.recognise(data, name)[1]
+
+
+async def _keep(context: ToolContext, name: str, data: bytes) -> File:
+    name = files.tidy_name(name) or "file"
+    return await files.keep(context.runtime, context.user_id, context.chat_id, name, _mime_of(name, data), data)

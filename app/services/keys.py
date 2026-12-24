@@ -23,12 +23,13 @@ class Service:
     variable: str = ""  # counts as well, where it is set
     lent: bool = False  # hosted Podium lets everybody use its own
     is_address: bool = False  # it needs to know where a server is, not a key
+    page: str | None = None  # where a person gets a key
 
 
 SERVICES = {
-    "tavily": Service("Tavily", "TAVILY_API_KEY", lent=True),
-    "brave": Service("Brave", "BRAVE_API_KEY"),
-    "exa": Service("Exa", "EXA_API_KEY"),
+    "tavily": Service("Tavily", "TAVILY_API_KEY", lent=True, page="https://app.tavily.com/home"),
+    "brave": Service("Brave", "BRAVE_API_KEY", page="https://api-dashboard.search.brave.com/app/keys"),
+    "exa": Service("Exa", "EXA_API_KEY", page="https://dashboard.exa.ai/api-keys"),
     "searxng": Service("SearXNG", is_address=True),
     "e2b": Service("E2B", "E2B_API_KEY", lent=True),
 }
@@ -39,7 +40,7 @@ class Key:
     """What may be told about a key. Never the key."""
 
     name: str
-    source: Literal["own", "environment"]
+    source: Literal["saved", "environment"]
     hint: str
 
 
@@ -50,7 +51,7 @@ async def available(session: AsyncSession, me: Identity) -> dict[str, Key]:
         name: Key(name, "environment", "" if settings.hosted else hint(value)) for name, value in lent.items() if value
     }
     own = await session.execute(select(Secret.name, Secret.hint).where(Secret.user_id == me.user_id))
-    return keys | {name: Key(name, "own", shown) for name, shown in own if name in SERVICES}
+    return keys | {name: Key(name, "saved", shown) for name, shown in own if name in SERVICES}
 
 
 async def value_of(runtime: Runtime, me: Identity, name: str) -> str:
@@ -80,7 +81,7 @@ async def store(runtime: Runtime, me: Identity, name: str, typed: str) -> Key:
         await session.execute(
             row.on_conflict_do_update(index_elements=["user_id", "name"], set_={"cipher": cipher, "hint": shown})
         )
-    return Key(name, "own", shown)
+    return Key(name, "saved", shown)
 
 
 async def forget(runtime: Runtime, me: Identity, name: str) -> None:
