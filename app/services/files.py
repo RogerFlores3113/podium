@@ -179,7 +179,7 @@ async def delete_with_contents(runtime: Runtime, which: ColumnElement[bool]) -> 
         async with runtime.db.write() as session:
             path = await session.scalar(select(File.storage_path).where(File.id == file_id, which))
             if path is not None:
-                await _claim(session, path)
+                await claim(session, path)
                 await session.execute(delete(File).where(File.id == file_id))
                 await _delete_if_unused(runtime, session, path)
 
@@ -192,7 +192,7 @@ async def delete_lost_contents(runtime: Runtime) -> None:
             named = set(await session.scalars(select(File.storage_path).where(File.storage_path.in_(paths))))
         for path in set(paths) - named:
             async with runtime.db.write() as session:
-                await _claim(session, path)
+                await claim(session, path)
                 await _delete_if_unused(runtime, session, path)
 
 
@@ -230,13 +230,13 @@ async def _store(
                 await _open_chat(session, user_id, file.conversation_id)
             if file.project_id:
                 await _check_project(session, user_id, file.project_id)
-            await _claim(session, path)
+            await claim(session, path)
             if not await runtime.storage.holds(path):  # the last file that shared them was deleted a moment ago
                 await runtime.storage.put(user_id, data)
             session.add(file)
     except Exception:
         async with runtime.db.write() as session:
-            await _claim(session, path)
+            await claim(session, path)
             await _delete_if_unused(runtime, session, path)
         raise
     if file.status == "processing":
@@ -244,7 +244,7 @@ async def _store(
     return file
 
 
-async def _claim(session: AsyncSession, path: str) -> None:
+async def claim(session: AsyncSession, path: str) -> None:
     """Until this transaction ends, no other one adds or deletes a file with these contents."""
     await session.connection()  # begins it now and not with the first change. SQLite has only one writer at a time
     if session.get_bind().dialect.name == "postgresql":

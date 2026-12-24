@@ -634,7 +634,7 @@ class _Writer:
 
     async def _insert_files(self, session: AsyncSession, stored: list[tuple[FileRecord, dict]]) -> None:
         for file, row in sorted(stored, key=lambda pair: pair[1]["storage_path"]):  # two imports never wait in a circle
-            await files._claim(session, row["storage_path"])
+            await files.claim(session, row["storage_path"])
             if not await self._runtime.storage.holds(row["storage_path"]):  # the last file with it was just deleted
                 data, *_ = await asyncio.to_thread(self._look_at, file)
                 await self._runtime.storage.put(self._me.user_id, data)
