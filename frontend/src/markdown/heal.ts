@@ -152,7 +152,7 @@ function afterDollar(text: string, at: number): number | null {
   }
   if (/[\s\d]/.test(next) || /\d/.test(text[at - 1] ?? '')) return at + 1 // money
   const rest = text.slice(at)
-  const whole = /^\$(?:\\.|[^\\$\n])*?(?:\\.|[^\s\\$])\$(?!\d)/.exec(rest)
+  const whole = /^\$(?:\\.|[^\\$\n])*?(?:\\.|[^\s\\$])\$(?![\dA-Z{])/.exec(rest)
   if (whole) return at + whole[0].length
   const isName = /^\$[a-z]{2}[a-z_]*[^\w$]/i.test(rest) // $HOME
   return !isName && !rest.includes('\n') && mayBecomeMaths(text, at) ? null : at + 1

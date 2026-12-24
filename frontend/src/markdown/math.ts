@@ -30,9 +30,13 @@ const blockMath: TokenizerAndRendererExtension = {
   },
 }
 
-// A single dollar opens maths only without a space after it, and closes only after a non-space and
-// before a non-digit. So "$5 to $10" stays text.
-const IN_LINE = [/^\\\(([\s\S]+?)\\\)/, /^\$\$([^$]+?)\$\$/, /^\$(?![\s$])((?:\\.|[^\\$\n])*?(?:\\.|[^\s\\$]))\$(?!\d)/]
+// A single dollar opens maths only without a space after it, and closes only after a non-space and before
+// nothing that begins a price or a name of a shell. So "$5 to $10" and "$HOME/$USER" stay text.
+const IN_LINE = [
+  /^\\\(([\s\S]+?)\\\)/,
+  /^\$\$([^$]+?)\$\$/,
+  /^\$(?![\s$])((?:\\.|[^\\$\n])*?(?:\\.|[^\s\\$]))\$(?![\dA-Z{])/,
+]
 
 const inlineMath: TokenizerAndRendererExtension = {
   name: 'inlineMath',

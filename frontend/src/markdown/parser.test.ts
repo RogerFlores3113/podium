@@ -140,6 +140,19 @@ test('a dollar behind a number is money', () => {
   expect(inside('It costs 5$, 10$ or 5$/10$.').every(token => token.type === 'text')).toBe(true)
 })
 
+test.each(['Copy it to $HOME/$USER now.', 'It is $PATH:$HOME/bin.', 'Use ${HOME}/${USER}.'])(
+  'names of a shell are no formulas: %s',
+  text => {
+    expect(inside(text).every(token => token.type === 'text')).toBe(true)
+  },
+)
+
+test('a formula can have an ending', () => {
+  const formulas = inside('The $n$th row, the $k$-th one and $x$为.').filter(token => token.type === 'inlineMath')
+  expect(formulas.map(token => token.text)).toEqual(['n', 'k', 'x'])
+  expect(inside('_where $x$ is $y$_')[0]).toMatchObject({ type: 'em', tokens: [{}, { text: 'x' }, {}, { text: 'y' }] })
+})
+
 test('a very long paragraph keeps its formatting', () => {
   const tokens = inside('Some **bold** words and `code` here. '.repeat(400))
   expect(tokens.filter(token => token.type === 'strong')).toHaveLength(400)
