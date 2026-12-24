@@ -54,6 +54,7 @@ async def test_every_route_needs_a_session(visitor):
         ("GET", chat),
         ("PATCH", chat),
         ("POST", "/api/chats/delete"),
+        ("DELETE", "/api/chats"),
         ("POST", "/api/chats/change"),
         ("POST", f"{chat}/copy"),
         ("GET", "/api/search?q=x"),
@@ -216,6 +217,25 @@ async def test_deleting_takes_messages_and_files_along_but_not_shared_contents(c
     assert await runtime.storage.get(shared) == b"shared"
     with pytest.raises(FileNotFoundError):
         await runtime.storage.get(alone)
+
+
+async def test_all_chats_can_go_at_once_but_only_ones_own(client, write, runtime):
+    await write("in a project", project_id=None)
+    await write("archived", archived_at=now())
+    await write("temporary", temporary=True)
+    await write("theirs", user="someone")
+    path = await runtime.storage.put("local", b"x")
+    async with runtime.db.write() as session:
+        chat = await session.scalar(select(Conversation).where(Conversation.title == "archived"))
+        session.add(File(user_id="local", conversation_id=chat.id, name="in the chat", storage_path=path))
+        session.add(File(user_id="local", name="in the library", storage_path="other"))
+    assert (await client.delete("/api/chats")).status_code == 204
+    async with runtime.db.read() as session:
+        assert list(await session.scalars(select(Conversation.title))) == ["theirs"]
+        assert list(await session.scalars(select(File.name))) == ["in the library"]
+        assert set(await session.scalars(select(Message.user_id))) == {"someone"}
+    with pytest.raises(FileNotFoundError):
+        await runtime.storage.get(path)
 
 
 async def test_a_copy_holds_the_branch_up_to_the_message_and_its_own_files(client, write, runtime):

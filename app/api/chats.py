@@ -5,7 +5,7 @@ from datetime import datetime
 
 from fastapi import APIRouter, Query
 from pydantic import BaseModel, Field
-from sqlalchemy import and_, delete, select, update
+from sqlalchemy import ColumnElement, and_, delete, select, true, update
 
 from app.api.deps import App, Me
 from app.db import now
@@ -176,17 +176,27 @@ async def _check_project(session, me: Me, project_id: uuid.UUID | None) -> None:
 @router.post("/chats/delete", status_code=204)
 async def delete_chats(body: ChatIds, app: App, me: Me) -> None:
     """One or many. Ids that are not there are ignored, so a repeated request is fine."""
-    _stop_runs(app, me, body.ids)
-    await files.delete_with_contents(app, and_(File.user_id == me.user_id, File.conversation_id.in_(body.ids)))
+    await _delete(app, me, Conversation.id.in_(body.ids), set(body.ids))
+
+
+@router.delete("/chats", status_code=204)
+async def delete_all_chats(app: App, me: Me) -> None:
+    """Also those in projects and in the archive, and temporary ones."""
+    await _delete(app, me, true())
+
+
+async def _delete(app: App, me: Me, which: ColumnElement[bool], ids: set[uuid.UUID] | None = None) -> None:
+    theirs = and_(Conversation.user_id == me.user_id, which)
+    _stop_runs(app, me, ids)
+    await files.delete_with_contents(app, File.conversation_id.in_(select(Conversation.id).where(theirs)))
     async with app.db.write() as session:
-        mine = Conversation.user_id == me.user_id
-        await session.execute(delete(Conversation).where(mine, Conversation.id.in_(body.ids)))
-    _stop_runs(app, me, body.ids)  # also one that was just beginning
+        await session.execute(delete(Conversation).where(theirs))
+    _stop_runs(app, me, ids)  # also one that was just beginning
 
 
-def _stop_runs(app: App, me: Me, chat_ids: list[uuid.UUID]) -> None:
+def _stop_runs(app: App, me: Me, chat_ids: set[uuid.UUID] | None) -> None:
     for run in app.runs.active(me):
-        if run.chat.id in chat_ids:
+        if chat_ids is None or run.chat.id in chat_ids:
             run.stop()
 
 
