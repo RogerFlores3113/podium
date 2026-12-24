@@ -374,9 +374,12 @@ button.chip:hover {
 }
 .picture img {
   display: block;
+  min-width: 64px;
   max-width: min(100%, 420px);
+  min-height: 48px;
   max-height: 320px;
   border-radius: var(--radius);
+  object-fit: cover; /* a very long one is cut, instead of becoming a line */
 }
 
 /* ---- the message box ---- */

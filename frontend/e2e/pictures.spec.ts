@@ -27,3 +27,17 @@ test('a picture that the provider refuses is told, and the chat goes on', async 
   await expect(replies(page)).toContainText('The playground was told not to draw this.')
   await expect(page.getByRole('img')).toHaveCount(0)
 })
+
+for (const [shape, width, height] of [['tall', 90, 6000], ['flat', 6000, 30]] as const) {
+  test(`a very ${shape} picture is large enough to be seen and opened`, async ({ page }) => {
+    const body = `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}"><rect width="100%" height="100%" fill="green"/></svg>`
+    await page.route('**/api/files/*/content*', route => route.fulfill({ contentType: 'image/svg+xml', body }))
+    await page.goto('/')
+    await send(page, wish({ prompt: 'Something long', name: shape }))
+    const picture = page.getByRole('img', { name: `${shape}.png` })
+    await expect.poll(() => picture.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBe(width)
+    const box = (await picture.boundingBox())!
+    expect(Math.min(box.width, box.height)).toBeGreaterThanOrEqual(40)
+    expect(Math.max(box.width, box.height)).toBeLessThanOrEqual(420)
+  })
+}
