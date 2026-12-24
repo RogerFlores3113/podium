@@ -455,13 +455,27 @@ async def test_typing_an_id_asks_nobody_and_taking_it_back_removes_it(client, ad
 
 
 async def test_a_typed_model_can_be_chosen_even_where_it_seems_to_be_for_something_else(client, add, provider):
-    provider.answer = [ModelInfo(id="gpt-audio"), ModelInfo(id="whisper-1")]
+    provider.answer = [ModelInfo(id="gpt-audio"), ModelInfo(id="gpt-realtime-2")]
     added = await add(options={"extra_models": ["gpt-audio", "gpt-5-search-api"]})
     assert [(model["id"], model["kind"]) for model in added["models"]] == [
         ("gpt-audio", "chat"),
         ("gpt-5-search-api", "chat"),
-        ("whisper-1", "other"),
+        ("gpt-realtime-2", "other"),
     ]
+
+
+@one_database
+async def test_a_typed_model_whose_name_says_what_it_is_for_is_not_offered_for_chats(add, provider):
+    """A server at home seldom lists its whisper, so people type the name."""
+    provider.answer = [ModelInfo(id="llama-3.3-70b")]
+    typed = ["whisper-small", "flux-dev", "my-own-model"]
+    added = await add(preset="custom", base_url="http://127.0.0.1:8000/v1", options={"extra_models": typed})
+    assert {model["id"]: model["kind"] for model in added["models"]} == {
+        "whisper-small": "transcription",
+        "flux-dev": "image",
+        "my-own-model": "chat",
+        "llama-3.3-70b": "chat",
+    }
 
 
 @one_database
@@ -470,6 +484,73 @@ async def test_typed_ids_have_to_be_a_list_of_texts(client, provider, typed):
     body = {"preset": "openai", "key": KEY, "options": {"extra_models": typed}}
     assert (await refusal(client.post("/api/connections", json=body)))["kind"] == "invalid"
     assert provider.asked == []
+
+
+# ---- pictures and dictation ----
+
+PICTURES = [ModelInfo(id="gpt-image-2"), ModelInfo(id="gpt-image-2.6-flare"), ModelInfo(id="gpt-6.2-sol")]
+WHISPER = ModelInfo(id="whisper-1", kind="transcription")
+
+
+async def stored(client) -> dict:
+    return (await client.get("/api/me")).json()["settings"]
+
+
+async def chosen(client) -> dict:
+    settings = await stored(client)
+    return {name: settings[name] and settings[name]["model_id"] for name in ("image_model", "transcription_model")}
+
+
+async def test_the_first_provider_that_can_make_pictures_or_listen_is_used_for_it(client, add, provider):
+    assert await chosen(client) == {"image_model": None, "transcription_model": None}
+    await add()
+    assert await chosen(client) == {"image_model": None, "transcription_model": None}, "it only chats"
+    provider.answer = [*PICTURES, WHISPER, ModelInfo(id="gpt-transcribe")]
+    added = await add(name="second")
+    assert await chosen(client) == {"image_model": "gpt-image-2.6-flare", "transcription_model": "gpt-transcribe"}
+    assert (await stored(client))["image_model"]["connection_id"] == added["id"]
+
+
+async def test_a_provider_without_the_suggested_model_is_used_with_another_one(client, add, provider):
+    provider.answer = [ModelInfo(id="flux-dev", kind="image"), ModelInfo(id="gemma4", transcribes=True)]
+    await add(preset="custom", base_url="http://127.0.0.1:8000/v1")
+    assert await chosen(client) == {"image_model": "flux-dev", "transcription_model": "gemma4"}
+
+
+async def test_who_switched_pictures_off_is_left_alone_by_the_next_provider(client, add, provider):
+    provider.answer = PICTURES
+    added = await add()
+    await client.patch("/api/settings", json={"image_model": None})
+    await add(name="second")
+    await client.post(f"/api/connections/{added['id']}/refresh")
+    await client.patch(f"/api/connections/{added['id']}", json={"key": OTHER_KEY})
+    assert (await chosen(client))["image_model"] is None
+
+
+@one_database
+async def test_a_provider_that_learns_to_make_pictures_is_used_for_them(client, add, provider):
+    added = await add()
+    provider.answer = PICTURES
+    await client.post(f"/api/connections/{added['id']}/refresh")
+    assert (await chosen(client))["image_model"] == "gpt-image-2.6-flare"
+
+
+@one_database
+async def test_a_typed_model_for_recordings_is_used_for_dictation(client, add):
+    added = await add()
+    await client.patch(f"/api/connections/{added['id']}", json={"options": {"extra_models": ["whisper-small"]}})
+    assert (await chosen(client))["transcription_model"] == "whisper-small"
+
+
+async def test_what_a_provider_was_chosen_for_goes_with_it(client, add, provider):
+    provider.answer = [*PICTURES, WHISPER]
+    first, second = await add(), await add(name="second")
+    helper = {"connection_id": second["id"], "model_id": "gpt-6.2-sol"}
+    await client.patch("/api/settings", json={"helper_model": helper, "about": "A baker"})
+    await client.delete(f"/api/connections/{first['id']}")
+    left = await stored(client)
+    assert await chosen(client) == {"image_model": None, "transcription_model": None}
+    assert (left["helper_model"], left["about"]) == (helper, "A baker")
 
 
 # ---- changing ----

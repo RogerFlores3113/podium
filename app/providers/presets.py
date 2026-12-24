@@ -26,7 +26,8 @@ class Preset:
     catalog: str = ""  # its folder on models.dev, where its models are described
     # Which of its models to begin with, as of 2026-12-24. Empty for places that serve models of many makers.
     first_model: str = ""
-    small_model: str = ""  # quick and cheap, for names of chats and memories
+    image_model: str = ""  # for pictures. Empty: the newest one
+    transcription_model: str = ""  # for dictation. Empty: the newest one
 
 
 # The ones most people have come first.
@@ -41,7 +42,8 @@ _ALL = (
         key_env=("OPENAI_API_KEY",),
         catalog="openai",
         first_model="gpt-6.2-sol",
-        small_model="gpt-6-luna",
+        image_model="gpt-image-2.6-flare",
+        transcription_model="gpt-transcribe",
     ),
     Preset(
         "anthropic",
@@ -53,7 +55,6 @@ _ALL = (
         key_env=("ANTHROPIC_API_KEY",),
         catalog="anthropic",
         first_model="claude-opus-5-6",
-        small_model="claude-haiku-5-5",
     ),
     Preset(
         "google",
@@ -65,7 +66,8 @@ _ALL = (
         key_env=("GEMINI_API_KEY", "GOOGLE_API_KEY"),
         catalog="google",
         first_model="gemini-helium",
-        small_model="gemini-3.5-flash-lite",
+        image_model="gemini-nano-banana-3",
+        transcription_model="gemini-3.5-transcribe",
     ),
     Preset(
         "openrouter",
@@ -76,6 +78,8 @@ _ALL = (
         key_prefixes=("sk-or-",),
         key_env=("OPENROUTER_API_KEY",),
         catalog="openrouter",
+        image_model="google/gemini-nano-banana-3",
+        transcription_model="openai/gpt-transcribe",
     ),
     Preset("ollama", "Ollama", "ollama", "http://127.0.0.1:11434", local=True, key="optional"),
     Preset("lmstudio", "LM Studio", "openai-chat", "http://127.0.0.1:1234/v1", local=True, key="optional"),
@@ -89,7 +93,8 @@ _ALL = (
         key_env=("XAI_API_KEY",),
         catalog="xai",
         first_model="grok-4.7",
-        small_model="grok-4.3",
+        image_model="grok-imagine-image-2.0",
+        transcription_model="grok-voice-transcribe-2.0",
     ),
     Preset(
         "deepseek",
@@ -100,7 +105,6 @@ _ALL = (
         key_env=("DEEPSEEK_API_KEY",),
         catalog="deepseek",
         first_model="deepseek-flash",
-        small_model="deepseek-flash",
     ),
     Preset(
         "mistral",
@@ -111,7 +115,7 @@ _ALL = (
         key_env=("MISTRAL_API_KEY",),
         catalog="mistral",
         first_model="mistral-large-latest",
-        small_model="mistral-small-latest",
+        transcription_model="voxtral-mini-transcribe-3-1",
     ),
     Preset(
         "groq",
@@ -122,6 +126,7 @@ _ALL = (
         key_prefixes=("gsk_",),
         key_env=("GROQ_API_KEY",),
         catalog="groq",
+        transcription_model="whisper-large-v3-turbo",
     ),
     Preset(
         "perplexity",
@@ -181,7 +186,7 @@ _ALL = (
         key_env=("COHERE_API_KEY",),
         catalog="cohere",
         first_model="command-a-plus-05-2026",
-        small_model="command-r7b-12-2024",
+        transcription_model="cohere-transcribe-2.0",
     ),
     Preset(
         "moonshot",
@@ -191,7 +196,6 @@ _ALL = (
         key_env=("MOONSHOT_API_KEY",),
         catalog="moonshotai",
         first_model="kimi-k3.1-pro",
-        small_model="kimi-k2.6",
     ),
     Preset(
         "zai",
@@ -201,7 +205,6 @@ _ALL = (
         key_env=("ZAI_API_KEY", "ZHIPU_API_KEY"),
         catalog="zai",
         first_model="glm-5.4",
-        small_model="glm-5.3-flash",
     ),
     Preset(
         "nvidia",

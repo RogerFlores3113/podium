@@ -293,7 +293,7 @@ export interface MessageOut {
 export interface ModelInfo {
   id: string
   name: string
-  kind: "chat" | "embedding" | "image" | "other"
+  kind: "chat" | "embedding" | "image" | "transcription" | "other"
   context?: number | null
   max_output?: number | null
   images?: boolean | null
@@ -301,6 +301,7 @@ export interface ModelInfo {
   tools?: boolean | null
   reasoning?: Reasoning | null
   web_search: boolean
+  transcribes?: boolean | null
   price?: Price | null
   released?: string | null
   ends?: string | null
@@ -819,6 +820,8 @@ export interface UserSettings {
   default_model: ModelRef | null
   helper_model: ModelRef | null
   embedding_model: ModelRef | null
+  image_model: ModelRef | null
+  transcription_model: ModelRef | null
   name_chats: "model" | "first_words"
   memory: boolean
   memory_from_chats: boolean

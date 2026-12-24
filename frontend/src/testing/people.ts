@@ -7,6 +7,8 @@ const SETTINGS: UserSettings = {
   default_model: null,
   helper_model: null,
   embedding_model: null,
+  image_model: null,
+  transcription_model: null,
   name_chats: 'model',
   memory: true,
   memory_from_chats: false,

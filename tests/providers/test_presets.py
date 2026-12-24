@@ -81,9 +81,11 @@ def test_no_two_providers_claim_the_same_key():
 
 @EVERY
 def test_suggested_models_are_real_ones(preset):
-    ids = {model.id for model in known(preset.id)}
-    assert {preset.first_model, preset.small_model} - {""} <= ids
-    assert bool(preset.first_model) == bool(preset.small_model)
+    kinds = {model.id: model.kind for model in known(preset.id)}
+    suggested = {"chat": preset.first_model, "image": preset.image_model, "transcription": preset.transcription_model}
+    assert {kind: kinds[model_id] for kind, model_id in suggested.items() if model_id} == {
+        kind: kind for kind, model_id in suggested.items() if model_id
+    }
 
 
 def test_whoever_makes_models_has_one_to_start_with():
@@ -99,3 +101,11 @@ def test_whoever_makes_models_has_one_to_start_with():
         "moonshot",
         "zai",
     }
+
+
+@EVERY
+def test_a_provider_with_models_for_pictures_or_dictation_suggests_one(preset):
+    """Else the newest one would be taken, which can be an odd one. The others have only a handful to choose from."""
+    kinds = [model.kind for model in known(preset.id)]
+    assert bool(preset.image_model) or kinds.count("image") < 6
+    assert bool(preset.transcription_model) or kinds.count("transcription") < 3

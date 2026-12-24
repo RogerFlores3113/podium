@@ -32,6 +32,8 @@ class UserSettings(BaseModel):
     default_model: ModelRef | None = None  # None: the one used last
     helper_model: ModelRef | None = None  # names chats and finds memories. None: the chat's own model
     embedding_model: ModelRef | None = None  # search by meaning. None: search by words only
+    image_model: ModelRef | None = None  # makes pictures in any chat. None: nobody does
+    transcription_model: ModelRef | None = None  # writes down what is dictated. None: no dictation
     name_chats: Literal["model", "first_words"] = "model"
     memory: bool = True  # tell the model what is remembered, and let it save more
     memory_from_chats: bool = False  # also read finished chats for things worth remembering
@@ -75,3 +77,11 @@ async def change(session: AsyncSession, user_id: str, changes: dict) -> UserSett
         update(User).where(User.clerk_id == user_id).values(settings=settings.model_dump(mode="json"))
     )
     return settings
+
+
+async def forget_connection(session: AsyncSession, user_id: str, connection_id: uuid.UUID) -> None:
+    """Models that were chosen for something go with their connection."""
+    chosen = {name: value for name, value in await load(session, user_id) if isinstance(value, ModelRef)}
+    gone = {name: None for name, ref in chosen.items() if ref.connection_id == connection_id}
+    if gone:
+        await change(session, user_id, gone)

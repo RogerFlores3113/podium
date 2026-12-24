@@ -24,9 +24,10 @@ from app.providers import adapter_for
 from app.providers.base import ModelInfo, ProviderError, Target
 from app.providers.catalog import complete, known
 from app.providers.http import is_local
-from app.providers.model_lists import MOST_MODELS
+from app.providers.model_lists import MOST_MODELS, kind_by_name
 from app.providers.presets import PRESETS, Preset, preset_for_key
 from app.runtime import Runtime
+from app.services import user_settings
 from app.services.encryption import UnreadableSecret, decrypt, encrypt, hint
 from app.services.user_settings import ModelRef
 
@@ -78,6 +79,7 @@ async def create(runtime: Runtime, me: Identity, fields: dict, save_anyway: bool
         last = await session.scalar(select(func.max(Connection.position)).where(Connection.user_id == me.user_id))
         connection.position = 0 if last is None else last + 1
         session.add(connection)
+        await _use_for_more(session, connection, before=[])
     return connection
 
 
@@ -109,7 +111,9 @@ async def change(
         if tried and _access(connection) != before:  # a key tried out at one server must not end up with another
             message = "This connection was changed somewhere else at the same time. Look at it, then try again."
             raise Problem(409, "changed_meanwhile", message)
+        models_before = connection.models
         _set_with_models(connection, changed)
+        await _use_for_more(session, connection, models_before)
     return connection
 
 
@@ -117,6 +121,7 @@ async def remove(runtime: Runtime, me: Identity, connection_id: uuid.UUID) -> No
     _refuse_guests(me)
     async with runtime.db.write() as session:
         await session.delete(await get_connection(session, me.user_id, connection_id))
+        await user_settings.forget_connection(session, me.user_id, connection_id)
 
 
 async def refresh(runtime: Runtime, me: Identity, connection_id: uuid.UUID) -> Connection:
@@ -128,7 +133,9 @@ async def refresh(runtime: Runtime, me: Identity, connection_id: uuid.UUID) -> C
     async with runtime.db.write() as session:
         connection = await get_connection(session, me.user_id, connection_id, to_change=True)
         if _access(connection) == before:  # else this is the list of the old server
+            models_before = connection.models
             _set_with_models(connection, found)
+            await _use_for_more(session, connection, models_before)
             if not connection.last_error:
                 connection.quirks = {}  # what a model refused once may work by now, and is learned again if not
     return connection
@@ -167,6 +174,32 @@ def _set_with_models(connection: Connection, columns: dict) -> None:
     """What can be chosen follows from several columns, so it is put together after every change."""
     _set(connection, columns)
     connection.models = _offer(connection)
+
+
+async def _use_for_more(session: AsyncSession, connection: Connection, before: list[dict]) -> None:
+    """The first connection that can make pictures, or write down recordings, is chosen for that at once.
+
+    A later one changes nothing. By then the person has the setting, and may have chosen to do without.
+    """
+    query = select(Connection.models).where(Connection.user_id == connection.user_id, Connection.id != connection.id)
+    known = [*before, *(model for models in await session.scalars(query) for model in models)]
+    chosen = {}
+    for use, can in (("image_model", _makes_pictures), ("transcription_model", _writes_down)):
+        able = [model["id"] for model in connection.models if can(model)]
+        if able and not any(map(can, known)):
+            best = getattr(_preset_of(connection), use)
+            model_id = best if best in able else able[0]
+            chosen[use] = {"connection_id": str(connection.id), "model_id": model_id}
+    if chosen:
+        await user_settings.change(session, connection.user_id, chosen)
+
+
+def _makes_pictures(model: dict) -> bool:
+    return model.get("kind") == "image"
+
+
+def _writes_down(model: dict) -> bool:
+    return model.get("kind") == "transcription" or bool(model.get("transcribes"))
 
 
 def _storable(value: Any) -> Any:
@@ -376,12 +409,18 @@ def _offer(connection: Connection) -> list[dict]:
     listed = [model for model in connection.models if not model.get("typed")]
     models = {model["id"]: model for model in listed or _in_order(connection, known(connection.preset))}
     typed = connection.options.get("extra_models", [])
-    for model in complete(connection.preset, [ModelInfo(id=one) for one in typed if one not in models]):
+    for model in complete(connection.preset, [_typed(one) for one in typed if one not in models]):
         models[model.id] = _row(model) | {"typed": True}
     for one in typed:
         if models[one].get("kind") == "other":  # whoever types an id wants to chat with it
             models[one] = models[one] | {"kind": "chat"}
     return [models[one] for one in typed] + [model for one, model in models.items() if one not in typed]
+
+
+def _typed(model_id: str) -> ModelInfo:
+    """Nobody says what it is, but a name with "whisper" in it belongs to no chat model."""
+    kind = kind_by_name(model_id)
+    return ModelInfo(id=model_id, kind=kind) if kind in ("image", "transcription") else ModelInfo(id=model_id)
 
 
 def models_of(connection: Connection) -> list[ModelInfo]:
