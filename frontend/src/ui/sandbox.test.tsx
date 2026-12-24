@@ -19,8 +19,14 @@ test('the page goes into a frame of its own that cannot be Podium, once it is re
   expect(page.frame().getAttribute('src')).toBe('/preview')
   expect(page.sent).not.toHaveBeenCalled()
   page.says({ ready: true })
-  page.says({ ready: true })
   expect(page.sent.mock.calls).toEqual([[{ html: '<h1>Beds</h1>' }, '*']])
+})
+
+test('a page that loads itself again gets its content again', () => {
+  const page = show({ html: '<button onclick="location.reload()">' })
+  page.says({ ready: true })
+  page.says({ ready: true })
+  expect(page.sent).toHaveBeenCalledTimes(2)
 })
 
 test('only the frame itself is listened to', () => {

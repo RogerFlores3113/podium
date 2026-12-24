@@ -19,6 +19,8 @@
 }
 .page-news p {
   flex: 1;
+  max-height: 8em;
+  overflow: auto;
 }
 .page-news .button {
   flex: none;

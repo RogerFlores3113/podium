@@ -107,7 +107,7 @@ def test_only_the_place_where_people_sign_in_is_added_to_the_policy_of_the_page(
     assert set(alone.split("; ")) - set(hosted) == {rule for rule in alone.split("; ") if rule.split()[0] in CHANGED}
 
 
-async def test_a_preview_may_run_but_reaches_no_site_and_nothing_of_podium(site):
+async def test_a_preview_may_run_and_load_itself_again_but_reaches_no_site_and_nothing_of_podium(site):
     answer = await site.get("/preview")
     policy = answer.headers["content-security-policy"]
     assert "Preview" in answer.text
@@ -115,12 +115,13 @@ async def test_a_preview_may_run_but_reaches_no_site_and_nothing_of_podium(site)
     assert "http" not in policy
     assert "allow-same-origin" not in policy
     assert "'self'" not in policy.replace("frame-ancestors 'self'", "")
-    assert answer.headers["connection-allowlist"] == "()"
+    assert answer.headers["connection-allowlist"] == "(response-origin)"
 
 
 async def test_a_preview_reaches_exactly_the_sites_a_person_named(site):
     headers = (await site.get("/preview?site=cdn.jsdelivr.net&site=fonts.gstatic.com")).headers
-    assert headers["connection-allowlist"] == '("https://cdn.jsdelivr.net" "https://fonts.gstatic.com")'
+    allowed = '(response-origin "https://cdn.jsdelivr.net" "https://fonts.gstatic.com")'
+    assert headers["connection-allowlist"] == allowed
     scripts = next(rule for rule in headers["content-security-policy"].split("; ") if rule.startswith("script-src"))
     assert scripts.endswith("https://cdn.jsdelivr.net https://fonts.gstatic.com")
 

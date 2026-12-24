@@ -63,7 +63,9 @@ def preview_headers(sites: list[str]) -> dict[str, str]:
     return {
         "Content-Security-Policy": "; ".join(policy),
         # No policy covers WebRTC, which a frame inside the page can still use. This does, where browsers know it.
-        "Connection-Allowlist": f"({' '.join(f'"https://{site}"' for site in sites)})",
+        # Our own address is on the list only so that a page can load itself again, as games do. The policy above
+        # keeps everything else here out of its reach.
+        "Connection-Allowlist": f"({' '.join(['response-origin', *(f'"https://{site}"' for site in sites)])})",
         "Cache-Control": "no-cache",
     }
 

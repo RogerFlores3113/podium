@@ -24,14 +24,11 @@ function Frame({ title, html, address, onNews }: PageProps & { address: string }
     tell.current = onNews
   })
   useLayoutEffect(() => {
-    let isSent = false
     const heard = ({ source, data }: MessageEvent) => {
       const page = frame.current?.contentWindow
       if (!page || source !== page) return // its origin is "null", as is that of every other sandbox
-      if (data?.ready === true && !isSent) {
-        isSent = true
-        page.postMessage({ html }, '*')
-      } else if (typeof data?.problem === 'string') tell.current?.({ problem: data.problem.replace(/^Uncaught /, '').slice(0, LONGEST) })
+      if (data?.ready === true) page.postMessage({ html }, '*') // also after location.reload(), which many games call
+      else if (typeof data?.problem === 'string') tell.current?.({ problem: data.problem.replace(/^Uncaught /, '').slice(0, LONGEST) })
       else if (typeof data?.blocked === 'string') tell.current?.({ blocked: data.blocked })
     }
     window.addEventListener('message', heard)

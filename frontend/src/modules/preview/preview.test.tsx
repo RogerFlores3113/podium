@@ -55,6 +55,12 @@ test('what a page may load from elsewhere is up to the person', async () => {
   expect(screen.queryByText('cdn.example')).toBeNull()
 })
 
+test('a page cannot ask for more sites than the server allows', async () => {
+  await withPage()
+  for (let at = 0; at < 30; at++) fireNews(frameIn(document), { blocked: `https://cdn${at}.example/x.js` })
+  expect(screen.getByRole('button', { name: 'Allow 20 sites' })).toBeTruthy()
+})
+
 test('an error on the page can be handed to the model', async () => {
   const { user } = await withPage()
   fireNews(frameIn(document), { problem: 'x is not defined' })

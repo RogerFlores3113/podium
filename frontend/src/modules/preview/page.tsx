@@ -9,6 +9,8 @@ import { Sandbox, type PageNews } from '../../ui/sandbox'
 /** Sites a person let the pages of one chat load from. Forgotten with the window. */
 const allowed = createOwn<ReadonlyMap<string, readonly string[]>>(new Map())
 const NONE: readonly string[] = []
+/** The server allows no more for one page. */
+const MOST_SITES = 20
 
 /** A running page. What it is missing, and what goes wrong on it, stands below. */
 export function RunningPage({ title, html }: { title: string; html: string }) {
@@ -22,11 +24,11 @@ export function RunningPage({ title, html }: { title: string; html: string }) {
   const hear = (news: PageNews) => {
     if ('problem' in news) return setProblem(now => now || news.problem) // the first one is the cause of most others
     const site = siteOf(news.blocked)
-    if (site) setWanted(now => (now.includes(site) ? now : [...now, site]))
+    if (site) setWanted(now => (now.includes(site) || now.length >= MOST_SITES ? now : [...now, site]))
   }
   const allow = () => {
     setProblem('')
-    allowed.set(now => new Map(now).set(place, [...sites, ...missing]))
+    allowed.set(now => new Map(now).set(place, [...missing, ...sites].slice(0, MOST_SITES)))
   }
   const askForFix = () => {
     const { composer } = chat!

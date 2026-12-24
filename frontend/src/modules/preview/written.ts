@@ -54,9 +54,17 @@ export function writtenIn(message: Message): readonly Written[] {
   const before = known.get(message)
   if (before) return before
   const found: Written[] = []
-  for (const part of message.parts) if (part.type === 'text' && /```|~~~/.test(part.text)) collect(new Lexer().blockTokens(part.text), found)
+  for (const part of message.parts) if (part.type === 'text' && /```|~~~/.test(part.text)) collect(blocksOf(part.text), found)
   known.set(message, found)
   return found
+}
+
+function blocksOf(text: string): Token[] {
+  try {
+    return new Lexer().blockTokens(text.replace(/\r\n?/g, '\n'))
+  } catch {
+    return [] // thousands of nested quotes from a stuck model overflow the stack
+  }
 }
 
 function collect(tokens: readonly Token[], found: Written[]): void {

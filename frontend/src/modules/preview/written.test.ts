@@ -49,3 +49,8 @@ test('a reply that is still being written has nothing to show yet', () => {
   expect(writtenIn(reply('```html\n<p>', { status: 'running' }))).toEqual([])
   expect(writtenIn(reply('No code at all.'))).toEqual([])
 })
+
+test('lines that end as Windows ends them, and noise, are no trouble', () => {
+  expect(writtenIn(reply('```html\r\n<p>\r\n</p>\r\n```\r\n'))).toEqual([{ language: 'html', text: '<p>\n</p>' }])
+  expect(writtenIn(reply(`${'> '.repeat(15_000)}\n\`\`\``))).toEqual([])
+})
