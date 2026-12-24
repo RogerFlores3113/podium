@@ -18,12 +18,20 @@ export interface Asked {
   tools?: { function: { name: string } }[]
 }
 
+interface Requests {
+  /** Of all chats, newest last. */
+  seen: Asked[]
+  /** When streams ended because nobody listened any more. */
+  left: number[]
+  /** For pictures and recordings, newest last. A file is its name, its type and its size. */
+  media: Record<string, unknown>[]
+}
+
 export class Playground {
   constructor(readonly address: string) {}
 
-  /** The requests of all chats, newest last, and how many streams ended because nobody listened any more. */
-  async requests(): Promise<{ seen: Asked[]; left: number[] }> {
-    return (await fetch(`${this.address}/requests`)).json() as Promise<{ seen: Asked[]; left: number[] }>
+  async requests(): Promise<Requests> {
+    return (await fetch(`${this.address}/requests`)).json() as Promise<Requests>
   }
 }
 

@@ -3,15 +3,19 @@
     python -m tests.fakes.playground --port 8199 --delay 4
 
 The model decides what comes back, and a last message like "fail 429", "wait 2" or "say hello" steers it.
-Tests in a browser, measurements and screenshots run against it.
+It also draws, and hears the same words in every recording. Tests in a browser, measurements and
+screenshots run against it.
 """
 
 import argparse
 import asyncio
+import base64
 import hashlib
 import json
 import re
+import struct
 import time
+import zlib
 from pathlib import Path
 
 import uvicorn
@@ -33,7 +37,11 @@ MODELS = {
     "thinker-1": "Thinker 1",
     "worker-1": "Worker 1",
     "embed-1": "Embed 1",
+    "paint-1": "Paint 1",
+    "listen-1": "Listen 1",
 }
+PUTS_OUT = {"paint-1": "image", "listen-1": "transcription"}
+HEARD = "Water the beans tomorrow."
 
 
 def tokens(text: str) -> list[str]:
@@ -44,11 +52,15 @@ def tokens(text: str) -> list[str]:
 class Playground:
     def __init__(self, delay: float):
         self.delay = delay  # seconds between two tokens
-        self.seen: list[dict] = []  # every request, newest last
+        self.seen: list[dict] = []  # every request of a chat, newest last
+        self.media: list[dict] = []  # those for pictures and recordings
         self.left: list[float] = []  # when streams ended because nobody listened any more
 
     async def models(self, _request: Request) -> Response:
-        return JSONResponse({"object": "list", "data": [{"id": id, "name": name} for id, name in MODELS.items()]})
+        rows = [
+            {"id": id, "name": name, "output_modalities": [PUTS_OUT.get(id, "text")]} for id, name in MODELS.items()
+        ]
+        return JSONResponse({"object": "list", "data": rows})
 
     async def embeddings(self, request: Request) -> Response:
         body = await request.json()
@@ -56,9 +68,30 @@ class Playground:
         data = [{"index": index, "embedding": _embedding(text)} for index, text in enumerate(texts)]
         return JSONResponse({"data": data, "usage": {"prompt_tokens": 1}})
 
+    async def draw(self, request: Request) -> Response:
+        return await self._draw(await request.json())
+
+    async def change(self, request: Request) -> Response:
+        return await self._draw(await _form(request))
+
+    async def _draw(self, body: dict) -> Response:
+        self.media.append(body)
+        asked = body["prompt"]
+        if match := re.search(r"\bwait ([\d.]+)\b", asked):
+            await asyncio.sleep(float(match[1]))
+        if "refuse" in asked:
+            return JSONResponse({"error": {"message": "The playground was told not to draw this."}}, 400)
+        width, height = map(int, body.get("size", "1024x1024").split("x"))
+        picture = base64.b64encode(_picture(width, height, asked)).decode()
+        return JSONResponse({"data": [{"b64_json": picture}], "usage": {"input_tokens": 20, "output_tokens": 1000}})
+
+    async def listen(self, request: Request) -> Response:
+        self.media.append(await _form(request))
+        return JSONResponse({"text": HEARD})
+
     async def requests(self, request: Request) -> Response:
         last = int(request.query_params.get("last", 50))
-        return JSONResponse({"seen": self.seen[-last:], "left": self.left})
+        return JSONResponse({"seen": self.seen[-last:], "left": self.left, "media": self.media[-last:]})
 
     async def chat(self, request: Request) -> Response:
         raw = await request.body()
@@ -155,6 +188,31 @@ def _embedding(text: str) -> list[float]:
     return vector
 
 
+async def _form(request: Request) -> dict:
+    """The fields of a form. A file is its name, its type and its size."""
+    async with request.form() as form:
+        files = {name: value for name, value in form.multi_items() if not isinstance(value, str)}
+        about = {name: [file.filename, file.content_type, file.size] for name, file in files.items()}
+        return dict(form.items()) | about
+
+
+def _picture(width: int, height: int, asked: str) -> bytes:
+    """A PNG that fades from one colour to another. The words decide which."""
+    top, bottom = hashlib.md5(asked.encode()).digest()[:3], hashlib.md5(asked[::-1].encode()).digest()[:3]
+    rows = bytearray()
+    for row in range(height):
+        shade = [start + (end - start) * row // height for start, end in zip(top, bottom, strict=True)]
+        rows += b"\0" + bytes(shade) * width
+    header = struct.pack(">IIBBBBB", width, height, 8, 2, 0, 0, 0)
+    chunks = [(b"IHDR", header), (b"IDAT", zlib.compress(rows)), (b"IEND", b"")]
+    packed = (struct.pack(">I", len(data)) + kind + data + _checksum(kind + data) for kind, data in chunks)
+    return b"\x89PNG\r\n\x1a\n" + b"".join(packed)
+
+
+def _checksum(data: bytes) -> bytes:
+    return struct.pack(">I", zlib.crc32(data))
+
+
 def _event(data: dict) -> bytes:
     return f"data: {json.dumps(data)}\n\n".encode()
 
@@ -166,6 +224,9 @@ def create_app(delay: float = 0.004) -> Starlette:
             Route("/v1/models", playground.models),
             Route("/v1/chat/completions", playground.chat, methods=["POST"]),
             Route("/v1/embeddings", playground.embeddings, methods=["POST"]),
+            Route("/v1/images/generations", playground.draw, methods=["POST"]),
+            Route("/v1/images/edits", playground.change, methods=["POST"]),
+            Route("/v1/audio/transcriptions", playground.listen, methods=["POST"]),
             Route("/requests", playground.requests),
         ]
     )
