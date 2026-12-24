@@ -281,6 +281,15 @@ test('commands for the chat on the page are not offered where there is none, or 
   expect(offered()).toEqual([])
 })
 
+test('a temporary chat has no commands of its own either, because nothing would show that it was archived or pinned', async () => {
+  listed[0] = chat('c1', { leaf_id: 'a1', temporary: true })
+  await window.visit('/c/c1')
+  await screen.findAllByRole('article')
+  expect(screen.queryByRole('button', { name: 'Chat' })).toBeNull()
+  const all = ['renameChat', 'pinChat', 'archiveChat', 'deleteChat', 'moveChat', 'downloadChat']
+  expect(all.filter(id => command(id)!.when!())).toEqual([])
+})
+
 test('an archived chat is not archived once more', async () => {
   listed = [chat('c1', { leaf_id: 'a1', archived_at: '2026-12-24T10:00:00Z' })]
   await window.visit('/c/c1')
