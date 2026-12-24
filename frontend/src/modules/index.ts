@@ -1,8 +1,31 @@
 import type { Module } from '../core/module'
+import { appearanceModule } from './appearance'
 import { chatsModule } from './chats'
+import { memoryModule } from './memory'
 import { modelsModule } from './models'
+import { modulesModule } from './modules'
+import { personalModule } from './personal'
+import { projectsModule } from './projects'
+import { promptsModule } from './prompts'
+import { searchModule } from './search'
 import { settingsModule } from './settings'
+import { shortcutsModule } from './shortcuts'
+import { skillsModule } from './skills'
 import { windowModule } from './window'
 
 /** Everything that ships with Podium. The order is the order in Settings. */
-export const builtIn: Module[] = [chatsModule, modelsModule, windowModule, settingsModule]
+export const builtIn: Module[] = [
+  chatsModule,
+  modelsModule,
+  windowModule,
+  settingsModule,
+  personalModule,
+  appearanceModule,
+  modulesModule,
+  searchModule,
+  projectsModule,
+  memoryModule,
+  promptsModule,
+  skillsModule,
+  shortcutsModule,
+]
