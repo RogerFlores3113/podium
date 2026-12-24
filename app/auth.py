@@ -1,134 +1,147 @@
-import logging
+"""Who is asking.
+
+On a personal computer there is one user. Their browser holds a session token it got for a launch
+code (from the `podium` command) or for the password. Tokens go in a header, never in a cookie:
+cookies are shared by every port of 127.0.0.1, so any other local app would receive them.
+
+Hosted Podium accepts Clerk tokens and its own guest tokens.
+"""
+
+import asyncio
+import hashlib
+import hmac
+import secrets
+import time
+import uuid
+from collections import deque
+from dataclasses import dataclass
 from functools import lru_cache
 
-import httpx
-import jwt
-from jwt import PyJWKClient
-from jwt.exceptions import PyJWKClientError
-from fastapi import Request, HTTPException, Depends
-from sqlalchemy import select
-from sqlalchemy.exc import IntegrityError
-from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.dialects import postgresql, sqlite
 
+from app import appkey
 from app.config import settings
-from app.database import get_db
-from app.models import User
-from app.services.guest_auth import _ALGORITHM, _guest_secret
+from app.db import Database
+from app.errors import Problem, signed_out
+from app.models import LOCAL_USER, User
 
-logger = logging.getLogger(__name__)
-
-# Cache the JWKS client — it fetches and caches Clerk's public keys
-_jwks_client = None
-
-
-def get_jwks_client() -> PyJWKClient:
-    global _jwks_client
-    if _jwks_client is None:
-        _jwks_client = PyJWKClient(settings.clerk_jwks_url)
-    return _jwks_client
+SESSION_SECONDS = 400 * 24 * 3600
+LAUNCH_SECONDS = 5 * 60
+GUEST = "guest_"
 
 
-def verify_clerk_token(token: str) -> dict:
-    """
-    Verify a Clerk RS256 JWT and return its claims.
-
-    Raises jwt.InvalidTokenError on failure (not HTTPException — callers decide).
-    """
-    client = get_jwks_client()
-    signing_key = client.get_signing_key_from_jwt(token)
-    return jwt.decode(
-        token,
-        signing_key.key,
-        algorithms=["RS256"],
-        options={
-            "verify_exp": True,
-            "verify_aud": False,  # Clerk doesn't always set audience
-        },
-        leeway=2.0,
-    )
+@dataclass(frozen=True, slots=True)
+class Identity:
+    user_id: str
+    guest: bool = False
 
 
-def verify_guest_token(token: str) -> dict:
-    """
-    Validate a guest HS256 JWT and return its claims.
-
-    Raises jwt.InvalidTokenError on failure.
-    """
-    return jwt.decode(token, _guest_secret(), algorithms=[_ALGORITHM])
+def _session_purpose() -> str:
+    """Changing the password makes every older token worthless."""
+    return "session:" + hashlib.sha256(settings.podium_password.encode()).hexdigest()
 
 
-def verify_token(token: str) -> dict:
-    """
-    Verify either a Clerk JWT or a guest JWT and return its claims.
+def new_session() -> str:
+    return appkey.sign(_session_purpose(), {"user": LOCAL_USER}, SESSION_SECONDS)
 
-    Tries Clerk first (real users are the common case), falls back to guest HS256.
-    Raises HTTPException(401) if neither succeeds.
-    """
+
+def new_launch_code() -> str:
+    """Made by the `podium` command, which can read the app key, and good for one sign-in."""
+    return appkey.sign("launch", {"once": secrets.token_urlsafe(16)}, LAUNCH_SECONDS)
+
+
+class SignInDesk:
+    """Exchanges a launch code or the password for a session. Refuses after too many wrong tries."""
+
+    WRONG_TRIES, WINDOW = 10, 5 * 60
+
+    def __init__(self) -> None:
+        self._used_codes: dict[str, float] = {}
+        self._wrong: deque[float] = deque(maxlen=self.WRONG_TRIES)
+
+    def with_code(self, code: str) -> str:
+        self._check_tries()
+        payload = appkey.verify("launch", code)
+        if payload is None or payload["once"] in self._used_codes:
+            raise self._refuse("This link was used already or is too old. Run podium open to get a new one.")
+        self._used_codes = {once: end for once, end in self._used_codes.items() if end > time.time()}
+        self._used_codes[payload["once"]] = payload["exp"]
+        return new_session()
+
+    def with_password(self, password: str) -> str:
+        self._check_tries()
+        expected = settings.podium_password
+        if not expected or not hmac.compare_digest(password.encode(), expected.encode()):
+            raise self._refuse("That password is not right.")
+        self._wrong.clear()
+        return new_session()
+
+    def _check_tries(self) -> None:
+        if len(self._wrong) == self.WRONG_TRIES and (wait := self._wrong[0] + self.WINDOW - time.monotonic()) > 0:
+            message = "Too many wrong tries. Wait a few minutes, then try again."
+            raise Problem(429, "too_many_tries", message, retry_after=int(wait) + 1)
+
+    def _refuse(self, message: str) -> Problem:
+        self._wrong.append(time.monotonic())
+        return signed_out(message)
+
+
+async def identify(token: str) -> Identity:
+    """The person behind a bearer token. Raises signed_out when there is none."""
+    if not settings.hosted:
+        if appkey.verify(_session_purpose(), token) is None:
+            raise signed_out()
+        return Identity(LOCAL_USER)
+    return await asyncio.to_thread(_identify_hosted, token)
+
+
+def _identify_hosted(token: str) -> Identity:
+    import jwt
+
     try:
-        return verify_clerk_token(token)
-    except (jwt.InvalidTokenError, PyJWKClientError):
-        pass
+        issued_by = jwt.get_unverified_header(token).get("alg")
+        if issued_by == "HS256" and settings.guest_jwt_secret:
+            claims = jwt.decode(token, settings.guest_jwt_secret, algorithms=["HS256"])
+            if claims.get("is_guest") and str(claims.get("sub", "")).startswith(GUEST):
+                return Identity(claims["sub"], guest=True)
+        elif issued_by == "RS256":
+            key = _clerk_keys().get_signing_key_from_jwt(token).key
+            # Clerk's session tokens carry no audience. Two seconds allow for clocks that disagree.
+            claims = jwt.decode(token, key, algorithms=["RS256"], leeway=2, options={"verify_aud": False})
+            if subject := claims.get("sub"):
+                return Identity(subject)
+    except jwt.PyJWTError as error:
+        raise signed_out() from error
+    raise signed_out()
 
-    try:
-        return verify_guest_token(token)
-    except jwt.InvalidTokenError as e:
-        logger.warning(f"Invalid token (both Clerk and guest failed): {e}")
-        raise HTTPException(status_code=401, detail="Invalid token")
+
+@lru_cache(maxsize=1)
+def _clerk_keys():
+    import jwt
+
+    return jwt.PyJWKClient(settings.clerk_jwks_url)
 
 
-async def get_current_user_id(request: Request) -> str:
-    """
-    FastAPI dependency that extracts and verifies the user ID from the JWT.
+async def new_guest(db: Database) -> tuple[str, float]:
+    """A guest and their token, with the time it ends."""
+    import jwt
 
-    Use this as a dependency in any route that needs authentication:
-        @router.get("/")
-        async def my_route(user_id: str = Depends(get_current_user_id)):
-    """
-    auth_header = request.headers.get("Authorization")
-    if not auth_header or not auth_header.startswith("Bearer "):
-        raise HTTPException(
-            status_code=401,
-            detail="Missing or invalid Authorization header",
+    if not settings.guest_jwt_secret:
+        raise Problem(503, "no_guests", "Trying Podium without an account is switched off.")
+    user_id = f"{GUEST}{uuid.uuid4()}"
+    async with db.write() as session:
+        session.add(User(clerk_id=user_id, is_guest=True))
+    ends = time.time() + settings.guest_session_duration_hours * 3600
+    claims = {"sub": user_id, "is_guest": True, "iat": time.time(), "exp": ends}
+    return jwt.encode(claims, settings.guest_jwt_secret, algorithm="HS256"), ends
+
+
+async def ensure_user(db: Database, identity: Identity) -> None:
+    """Give a person their row the first time they are seen."""
+    insert = sqlite.insert if db.is_sqlite else postgresql.insert
+    async with db.write() as session:
+        await session.execute(
+            insert(User)
+            .values(clerk_id=identity.user_id, is_guest=identity.guest)
+            .on_conflict_do_nothing(index_elements=["clerk_id"])
         )
-
-    token = auth_header.split(" ", 1)[1]
-    claims = verify_token(token)
-
-    user_id = claims.get("sub")
-    if not user_id:
-        raise HTTPException(status_code=401, detail="Token missing user ID")
-
-    return user_id
-
-
-async def get_or_create_user(
-    user_id: str = Depends(get_current_user_id),
-    db: AsyncSession = Depends(get_db),
-) -> User:
-    """
-    FastAPI dependency that returns the User object, creating it on first access.
-
-    This is the "just-in-time provisioning" pattern — we don't require
-    a separate registration step. The first time a Clerk user hits our API,
-    we create their local record.
-    """
-    result = await db.execute(
-        select(User).where(User.clerk_id == user_id)
-    )
-    user = result.scalar_one_or_none()
-
-    if not user:
-        try:
-            user = User(clerk_id=user_id)
-            db.add(user)
-            await db.commit()
-            await db.refresh(user)
-            logger.info(f"Created new user: {user_id}")
-        except IntegrityError:
-            await db.rollback()
-            result = await db.execute(
-                select(User).where(User.clerk_id == user_id)
-            )
-            user = result.scalar_one()
-
-    return user

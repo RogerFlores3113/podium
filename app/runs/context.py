@@ -1,0 +1,199 @@
+"""Turns a chat into the request a model gets.
+
+The system prompt and the tool list stay the same from message to message, so providers can reuse
+what they already read. Whatever changes (the date, new memories) travels with the message it
+came up in, and is saved with it.
+"""
+
+import uuid
+from collections.abc import Awaitable, Callable
+from dataclasses import dataclass, replace
+from datetime import datetime
+
+from app.models import File, Message, Project
+from app.providers.base import (
+    Block,
+    ModelInfo,
+    ReplyTurn,
+    Step,
+    Target,
+    Text,
+    ToolCall,
+    ToolOutcome,
+    ToolSpec,
+    UserTurn,
+)
+from app.runs import tokens
+from app.services.user_settings import UserSettings
+
+BASE_PROMPT = """\
+You are a helpful assistant in Podium, the person's own chat app. Answer in the language they write in.
+Podium shows Markdown, tables, code blocks with a language name, Mermaid diagrams, and LaTeX math in $ or $$."""
+
+DECLINED = "The user declined this tool call."
+UNFINISHED = "This call did not finish."
+LEFT_OUT = "[This result was left out to make room. Call the tool again if it is still needed.]"
+
+# When older messages have to go, this share of the space goes at once. Dropping a little with
+# every message would change the beginning every time, and no provider could reuse it.
+BREATHING_ROOM = 0.3
+REPLY_SHARE = 0.25  # of a model's context, kept free for its answer
+REPLY_TOKENS = 16_000
+
+
+@dataclass(frozen=True, slots=True)
+class SkillText:
+    name: str
+    description: str
+    body: str
+
+
+def system_prompt(
+    settings: UserSettings, project: Project | None, project_files: list[str], skills: list[SkillText]
+) -> str:
+    sections = [BASE_PROMPT]
+    if settings.about:
+        sections.append(f"# About the person\n{settings.about}")
+    if settings.instructions:
+        sections.append(f"# How they want you to answer\n{settings.instructions}")
+    if project and project.instructions:
+        sections.append(f"# This chat belongs to the project {project.name!r}\n{project.instructions}")
+    if project_files:
+        names = "\n".join(f"- {name}" for name in project_files)
+        sections.append(f"# Files of this project\nSearch or read them with the file tools.\n{names}")
+    if skills:
+        lines = "\n".join(f"- {skill.name}: {skill.description}" for skill in skills)
+        sections.append(f"# Skills\nWhen one fits the task, read it with the use_skill tool first.\n{lines}")
+    return "\n\n".join(sections)
+
+
+def current_context(now: datetime, memories: list[str], path: list[Message]) -> str | None:
+    """What the model should know at this moment. None when it was told the same before."""
+    lines = [f"Today is {now:%A}, {now.day} {now:%B %Y}."]
+    if memories:
+        lines += ["What you remember about the person:", *(f"- {memory}" for memory in memories)]
+    text = "\n".join(lines)
+    told = next((message.context for message in reversed(path) if message.context), None)
+    return text if text != told else None
+
+
+def author_of(target: Target, model: ModelInfo) -> str:
+    """Who made a reply. Signatures and encrypted reasoning mean something only to the same author."""
+    return f"{target.id}/{model.id}"
+
+
+Reader = Callable[[File], Awaitable[list[Block]]]
+
+
+async def turns_of(
+    path: list[Message], files: dict[uuid.UUID, File], skills: dict[str, SkillText], read: Reader, author: str
+) -> list[UserTurn | ReplyTurn]:
+    """The chat so far. `author` names the model being asked: only its own replays are given back to it."""
+    turns: list[UserTurn | ReplyTurn] = []
+    for message in path:
+        if message.role == "assistant":
+            if steps := await _steps(message, files, read, author):
+                turns.append(ReplyTurn(steps))
+            continue
+        blocks = await _user_blocks(message, files, skills, read)
+        if turns and isinstance(turns[-1], UserTurn):  # the reply in between never came
+            turns[-1].blocks.extend(blocks)
+        else:
+            turns.append(UserTurn(blocks))
+    return turns
+
+
+async def _user_blocks(
+    message: Message, files: dict[uuid.UUID, File], skills: dict[str, SkillText], read: Reader
+) -> list[Block]:
+    attached: list[Block] = []
+    written: list[str] = []
+    for part in message.parts:
+        match part["type"]:
+            case "file":
+                file = files.get(uuid.UUID(str(part["file_id"])))
+                attached += await read(file) if file else [Text(f"[{part['name']}: this file was deleted]")]
+            case "skill" if skill := skills.get(part["name"]):
+                attached.append(Text(f'<skill name="{skill.name}">\n{skill.body}\n</skill>'))
+            case "quote":
+                written.append("\n".join(f"> {line}" for line in part["text"].splitlines()))
+            case "text":
+                written.append(part["text"])
+    if message.context:
+        written.append(f"<context>\n{message.context}\n</context>")
+    return [*attached, Text("\n\n".join(written))]
+
+
+async def _steps(message: Message, files: dict[uuid.UUID, File], read: Reader, author: str) -> list[Step]:
+    own = message.replay if message.replay and message.replay["author"] == author else None
+    steps: dict[int, Step] = {}
+    for index, part in enumerate(message.parts):
+        if part["type"] not in ("text", "tool"):
+            continue
+        step = steps.setdefault(part["step"], Step())
+        if part["type"] == "text":
+            step.text = "\n\n".join(filter(None, [step.text, part["text"]]))
+            continue
+        # Another provider's ids can be repeated, or have a form this one refuses.
+        call_id = part["id"] if own else f"call_{message.id.hex[:12]}_{index}"
+        step.calls.append(ToolCall(call_id, part["name"], part["input"]))
+        blocks: list[Block] = [Text(part.get("output") or UNFINISHED)]
+        for file_id in part.get("files", []):
+            if (file := files.get(uuid.UUID(str(file_id)))) and file.kind == "image":
+                blocks += await read(file)
+        step.outcomes.append(ToolOutcome(call_id, part["name"], blocks, failed=part["status"] != "done"))
+    if own:
+        for number, replay in enumerate(own["steps"]):
+            if replay is not None:
+                steps.setdefault(number, Step()).replay = replay
+    return [steps[number] for number in sorted(steps)]
+
+
+@dataclass(frozen=True, slots=True)
+class Fitted:
+    turns: list[UserTurn | ReplyTurn]
+    left_out: int  # turns the model will not see
+
+
+def room_for_turns(model: ModelInfo, system: str, tools: list[ToolSpec], context: int | None) -> int | None:
+    """Tokens the chat itself may take. None when nobody knows how much this model can read."""
+    limit = context or model.context
+    if limit is None:
+        return None
+    reply = min(int(limit * REPLY_SHARE), model.max_output or REPLY_TOKENS, REPLY_TOKENS)
+    return limit - reply - tokens.of_text(system) - tokens.of_tools(tools)
+
+
+def fit(turns: list[UserTurn | ReplyTurn], room: int | None) -> Fitted:
+    """Leave out the oldest turns until the rest fits. The newest message and its reply always stay."""
+    sizes = [tokens.of_turn(turn) for turn in turns]
+    excess = sum(sizes) - room if room is not None else 0
+    if excess <= 0:
+        return Fitted(turns, 0)
+    newest = max((number for number, turn in enumerate(turns) if isinstance(turn, UserTurn)), default=0)
+    block = max(int(room * BREATHING_ROOM), 1)
+    to_drop = -(-excess // block) * block  # rounded up, so the cut stays put for many messages
+    dropped = count = 0
+    while count < newest and (dropped < to_drop or not isinstance(turns[count], UserTurn)):
+        dropped += sizes[count]
+        count += 1
+    kept = turns[count:]
+    if dropped < excess and isinstance(kept[-1], ReplyTurn):
+        kept = [*kept[:-1], _without_early_results(kept[-1], excess - dropped)]
+    return Fitted(kept, count)
+
+
+def _without_early_results(turn: ReplyTurn, excess: int) -> ReplyTurn:
+    """A reply that used many tools can outgrow the model by itself. Its first results go first."""
+    steps = []
+    for step in turn.steps[:-1]:
+        if excess > 0 and step.outcomes:
+            before = sum(tokens.of_block(block) for outcome in step.outcomes for block in outcome.blocks)
+            outcomes = [
+                ToolOutcome(outcome.call_id, outcome.name, [Text(LEFT_OUT)], outcome.failed)
+                for outcome in step.outcomes
+            ]
+            excess -= before - len(outcomes) * tokens.of_text(LEFT_OUT)
+            step = replace(step, outcomes=outcomes)
+        steps.append(step)
+    return ReplyTurn([*steps, turn.steps[-1]])

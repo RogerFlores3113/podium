@@ -1,0 +1,110 @@
+"""Requests that did not come from Podium's own page are refused."""
+
+import httpx2
+import pytest
+
+from app import pages
+from app.config import settings
+from app.guard import host_name
+from app.main import create_app
+
+
+@pytest.mark.parametrize("host", ["127.0.0.1:7635", "localhost:7635", "[::1]:7635", "LOCALHOST"])
+async def test_this_computers_own_names_are_answered(visitor, host):
+    assert (await visitor.get("/api/welcome", headers={"Host": host})).status_code == 200
+
+
+@pytest.mark.parametrize("host", ["evil.example", "evil.example:7635", "127.0.0.1.evil.example", ""])
+async def test_any_other_name_is_refused(visitor, host):
+    answer = await visitor.get("/api/welcome", headers={"Host": host})
+    assert answer.status_code == 421
+    assert answer.json()["error"]["kind"] == "wrong_host"
+
+
+async def test_a_name_from_the_settings_is_answered(runtime, monkeypatch):
+    monkeypatch.setattr(settings, "podium_allowed_hosts", "podium.tail1234.ts.net, other.example:8443")
+    app = create_app(runtime.port)
+    app.state.runtime = runtime
+    async with httpx2.AsyncClient(transport=httpx2.ASGITransport(app), base_url="http://127.0.0.1") as browser:
+        for host in ("podium.tail1234.ts.net", "other.example:8443"):
+            assert (await browser.get("/api/welcome", headers={"Host": host})).status_code == 200
+
+
+@pytest.mark.parametrize("origin", ["https://evil.example", "http://127.0.0.1:3000", "http://localhost:7635", "null"])
+async def test_a_page_from_anywhere_else_is_refused(visitor, origin):
+    answer = await visitor.post("/api/session", json={"password": "x"}, headers={"Origin": origin})
+    assert answer.status_code == 403
+    assert "access-control-allow-origin" not in answer.headers
+
+
+async def test_podiums_own_page_is_answered_also_behind_https(visitor):
+    own = {"Origin": "http://127.0.0.1:7635"}
+    assert (await visitor.post("/api/session", json={"password": "x"}, headers=own)).status_code == 401
+    proxied = {"Host": "localhost", "Origin": "https://localhost"}
+    assert (await visitor.get("/api/welcome", headers=proxied)).status_code == 200
+
+
+async def test_every_answer_tells_browsers_to_be_strict(visitor):
+    for path in ("/api/welcome", "/api/nothing", "/"):
+        headers = (await visitor.get(path)).headers
+        assert headers["x-content-type-options"] == "nosniff"
+        assert headers["cross-origin-resource-policy"] == "same-origin"
+
+
+@pytest.mark.parametrize(
+    ("header", "name"), [("LocalHost:80", "localhost"), ("[::1]:80", "[::1]"), ("[::1]", "[::1]"), ("a.b", "a.b")]
+)
+def test_the_name_is_read_without_its_port(header, name):
+    assert host_name(header) == name
+
+
+@pytest.fixture
+async def site(tmp_path):
+    from fastapi import FastAPI
+
+    from app import errors
+
+    folder = tmp_path / "web"
+    (folder / "assets").mkdir(parents=True)
+    (folder / "index.html").write_text("<title>Podium</title>")
+    (folder / "assets" / "app-1234.js").write_text("let a")
+    (tmp_path / "secret.txt").write_text("secret")
+    app = FastAPI()
+    errors.install(app)
+    pages.install(app, folder)
+    async with httpx2.AsyncClient(transport=httpx2.ASGITransport(app), base_url="http://podium") as browser:
+        yield browser
+
+
+async def test_every_address_opens_the_same_page_and_its_policy_blocks_other_sites(site):
+    for path in ("/", "/c/123", "/settings/models"):
+        answer = await site.get(path)
+        assert "Podium" in answer.text
+        assert "default-src 'none'" in answer.headers["content-security-policy"]
+        assert answer.headers["cache-control"] == "no-cache"
+
+
+async def test_built_files_are_cached_for_good_and_missing_ones_are_errors(site):
+    assert "immutable" in (await site.get("/assets/app-1234.js")).headers["cache-control"]
+    assert (await site.get("/assets/app-0000.js")).status_code == 404
+
+
+@pytest.mark.parametrize("path", ["/..%2fsecret.txt", "/assets/..%2f..%2fsecret.txt", "/%2fetc%2fpasswd"])
+async def test_files_outside_the_folder_stay_outside(site, path):
+    assert "secret" not in (await site.get(path)).text
+
+
+async def test_unknown_api_addresses_answer_with_an_error_not_a_page(visitor):
+    answer = await visitor.get("/api/nothing/here")
+    assert answer.status_code == 404
+    assert answer.json()["error"]["kind"] == "not_found"
+
+
+async def test_without_a_build_the_page_says_how_to_make_one(visitor, monkeypatch, tmp_path):
+    from app import main
+
+    monkeypatch.setattr(main, "WEB", tmp_path / "missing")
+    async with httpx2.AsyncClient(transport=httpx2.ASGITransport(create_app()), base_url="http://127.0.0.1") as browser:
+        answer = await browser.get("/")
+    assert answer.status_code == 503
+    assert "npm run build" in answer.text

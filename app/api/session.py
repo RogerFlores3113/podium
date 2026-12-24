@@ -1,0 +1,110 @@
+"""Signing in, and the check that tells this Podium apart from another program on the same port."""
+
+import hashlib
+import hmac
+from importlib.metadata import version
+from typing import Literal
+
+from fastapi import APIRouter
+from pydantic import BaseModel
+from sqlalchemy import text
+
+from app import appkey
+from app.api.deps import App, Me
+from app.auth import SESSION_SECONDS, new_guest
+from app.config import settings
+from app.errors import Problem
+from app.services import user_settings
+from app.services.user_settings import UserSettings
+
+router = APIRouter(tags=["session"])
+
+
+class Welcome(BaseModel):
+    mode: Literal["local", "hosted"]
+    version: str
+    takes_password: bool
+
+
+class SignIn(BaseModel):
+    code: str | None = None
+    password: str | None = None
+
+
+class Session(BaseModel):
+    token: str
+    ends: float | None = None
+
+
+class Abilities(BaseModel):
+    """What this Podium allows. Hosted leaves out what is only safe on your own computer."""
+
+    connections: bool  # guests chat on the server's key and add none of their own
+    mcp_programs: bool
+    modules: bool
+
+
+class MeOut(BaseModel):
+    user_id: str
+    guest: bool
+    settings: UserSettings
+    files_key: str  # goes into picture and download addresses, because those cannot carry a header
+    abilities: Abilities
+
+
+class Health(BaseModel):
+    version: str
+    proof: str
+
+
+@router.get("/welcome")
+async def welcome() -> Welcome:
+    """What the sign-in page needs to know. Open to everyone."""
+    return Welcome(
+        mode="hosted" if settings.hosted else "local",
+        version=version("podium"),
+        takes_password=bool(settings.podium_password),
+    )
+
+
+@router.post("/session")
+async def sign_in(body: SignIn, app: App) -> Session:
+    if settings.hosted:
+        raise Problem(404, "not_found", "Hosted Podium signs in with an account.")
+    if body.code:
+        return Session(token=app.desk.with_code(body.code))
+    return Session(token=app.desk.with_password(body.password or ""))
+
+
+@router.post("/guest/session")
+async def sign_in_as_guest(app: App) -> Session:
+    if not settings.hosted:
+        raise Problem(404, "not_found", "Only hosted Podium has guests.")
+    token, ends = await new_guest(app.db)
+    return Session(token=token, ends=ends)
+
+
+@router.get("/me")
+async def me(app: App, me: Me) -> MeOut:
+    """Everything the interface needs before it can show anything."""
+    async with app.db.read() as session:
+        chosen = await user_settings.load(session, me.user_id)
+    return MeOut(
+        user_id=me.user_id,
+        guest=me.guest,
+        settings=chosen,
+        files_key=appkey.sign("files", {"user": me.user_id}, SESSION_SECONDS),
+        abilities=Abilities(connections=not me.guest, mcp_programs=not settings.hosted, modules=not settings.hosted),
+    )
+
+
+@router.get("/health")
+async def health(app: App, nonce: str = "") -> Health:
+    async with app.db.read() as session:
+        await session.execute(text("SELECT 1"))
+    return Health(version=version("podium"), proof=health_proof(nonce, app.port))
+
+
+def health_proof(nonce: str, port: int) -> str:
+    """Only this install can make it. Tied to the port, so another program cannot pass one along."""
+    return hmac.new(appkey.derive("health"), f"{nonce}:{port}".encode(), hashlib.sha256).hexdigest()

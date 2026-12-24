@@ -1,0 +1,62 @@
+"""What a person chose. Stored as one JSON value, so a new setting needs no migration."""
+
+import uuid
+from typing import Any, Literal
+
+from pydantic import BaseModel, ConfigDict
+from sqlalchemy import select, update
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.models import User
+
+
+class ModelRef(BaseModel):
+    model_config = ConfigDict(protected_namespaces=())
+
+    connection_id: uuid.UUID
+    model_id: str
+
+
+class UserSettings(BaseModel):
+    """Every default is what a new person gets."""
+
+    about: str = ""  # who the person is
+    instructions: str = ""  # how they want answers
+    default_model: ModelRef | None = None  # None: the one used last
+    helper_model: ModelRef | None = None  # names chats and finds memories. None: the chat's own model
+    embedding_model: ModelRef | None = None  # search by meaning. None: search by words only
+    name_chats: Literal["model", "first_words"] = "model"
+    memory: bool = True  # tell the model what is remembered, and let it save more
+    memory_from_chats: bool = False  # also read finished chats for things worth remembering
+    past_chats: bool = True  # let the model search earlier chats
+    search_engine: str = "auto"
+    tool_rules: dict[str, Literal["allow", "ask", "off"]] = {}  # built-in tools, where not the default
+    ui: dict[str, Any] = {}  # the interface's own: theme, text size, shortcuts, switched-off modules
+
+
+async def load(session: AsyncSession, user_id: str) -> UserSettings:
+    """Values an older or newer Podium stored and this one cannot read fall back to the default."""
+    stored = await session.scalar(select(User.settings).where(User.clerk_id == user_id)) or {}
+    known = {name: value for name, value in stored.items() if name in UserSettings.model_fields}
+    readable = {name: value for name, value in known.items() if _is_valid(name, value)}
+    return UserSettings(**readable)
+
+
+def _is_valid(name: str, value: Any) -> bool:
+    try:
+        UserSettings(**{name: value})
+    except ValueError:
+        return False
+    return True
+
+
+async def change(session: AsyncSession, user_id: str, changes: dict) -> UserSettings:
+    """Set the given values and keep the rest. Inside `ui`, too; null there removes a key."""
+    current = (await load(session, user_id)).model_dump(mode="json")
+    ui = current["ui"] | changes.get("ui", {})
+    merged = current | changes | {"ui": {key: value for key, value in ui.items() if value is not None}}
+    settings = UserSettings(**merged)
+    await session.execute(
+        update(User).where(User.clerk_id == user_id).values(settings=settings.model_dump(mode="json"))
+    )
+    return settings

@@ -1,25 +1,68 @@
-from fastapi import Request
-from fastapi.responses import JSONResponse
+"""Failures a person can be told about. Every one leaves the API in the same shape."""
+
 import logging
 
-from app.config import CORS_ORIGINS
+from fastapi import FastAPI, Request
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
+from starlette.exceptions import HTTPException
 
 logger = logging.getLogger(__name__)
 
 
-async def global_exception_handler(request: Request, exc: Exception):
-    logger.error(f"Unhandled exception: {exc}", exc_info=True)
-    # Explicitly add CORS headers so the browser can read this response even
-    # when the exception bypasses CORSMiddleware's send wrapper (e.g. exceptions
-    # caught by Starlette's ServerErrorMiddleware before CORS can intercept them).
-    origin = request.headers.get("origin", "")
-    headers = {}
-    if origin in CORS_ORIGINS:
-        headers["access-control-allow-origin"] = origin
-        headers["access-control-allow-credentials"] = "true"
-        headers["vary"] = "Origin"
-    return JSONResponse(
-        status_code=500,
-        content={"detail": "Internal server error. Check logs for details."},
-        headers=headers,
-    )
+class Problem(Exception):
+    """`message` is for the person, in plain words. `kind` is for the code that handles it."""
+
+    def __init__(self, status: int, kind: str, message: str, detail: str = "", **extra):
+        super().__init__(message)
+        self.status = status
+        self.kind = kind
+        self.message = message
+        self.detail = detail
+        self.extra = extra
+
+    def as_dict(self) -> dict:
+        return {"kind": self.kind, "message": self.message, "detail": self.detail, **self.extra}
+
+
+def not_found(what: str) -> Problem:
+    return Problem(404, "not_found", f"This {what} does not exist, or it was deleted.")
+
+
+def invalid(message: str, detail: str = "") -> Problem:
+    return Problem(422, "invalid", message, detail)
+
+
+def signed_out(message: str = "Sign in again.") -> Problem:
+    return Problem(401, "signed_out", message)
+
+
+def answer(problem: Problem) -> JSONResponse:
+    headers = {"Retry-After": str(problem.extra["retry_after"])} if problem.extra.get("retry_after") else None
+    return JSONResponse({"error": problem.as_dict()}, status_code=problem.status, headers=headers)
+
+
+async def _on_problem(_request: Request, problem: Problem) -> JSONResponse:
+    return answer(problem)
+
+
+async def _on_invalid_request(_request: Request, error: RequestValidationError) -> JSONResponse:
+    first = error.errors()[0]
+    field = ".".join(str(step) for step in first["loc"] if step != "body")
+    return answer(invalid("Podium did not understand that request.", f"{field}: {first['msg']}"))
+
+
+async def _on_http_error(_request: Request, error: HTTPException) -> JSONResponse:
+    return answer(Problem(error.status_code, "http", str(error.detail)))
+
+
+async def _on_crash(request: Request, error: Exception) -> JSONResponse:
+    logger.error("%s %s failed", request.method, request.url.path, exc_info=error)
+    return answer(Problem(500, "crash", "Something went wrong inside Podium. The log has the details."))
+
+
+def install(app: FastAPI) -> None:
+    app.add_exception_handler(Problem, _on_problem)
+    app.add_exception_handler(RequestValidationError, _on_invalid_request)
+    app.add_exception_handler(HTTPException, _on_http_error)
+    app.add_exception_handler(Exception, _on_crash)
