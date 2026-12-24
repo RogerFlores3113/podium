@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="light dark" />
+    <title>Podium is offline for now</title>
+    <link rel="icon" href="/icon.svg" type="image/svg+xml" />
+    <style>
+      :root {
+        --bg: #faf6ee;
+        --text: #2e2018;
+        --muted: #6b5846;
+        --accent: #8f5a10;
+      }
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --bg: #1b1712;
+          --text: #eee5d3;
+          --muted: #b0a18b;
+          --accent: #ddb163;
+        }
+      }
+      body {
+        display: grid;
+        align-content: center;
+        justify-content: center;
+        min-height: 100vh;
+        margin: 0;
+        padding: 24px;
+        box-sizing: border-box;
+        background: var(--bg);
+        color: var(--muted);
+        font: 16px/1.6 system-ui, sans-serif;
+      }
+      main {
+        max-width: 440px;
+      }
+      h1 {
+        margin: 0 0 16px;
+        color: var(--text);
+        font-size: 24px;
+        font-weight: 600;
+        letter-spacing: -0.02em;
+      }
+      p {
+        margin: 0 0 16px;
+      }
+      a {
+        color: var(--accent);
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <h1>Podium is offline for now</h1>
+      <p>
+        This is a portfolio project, and running it on AWS costs real money around the clock. The live version is paused
+        while nobody is reviewing it. Nothing was lost.
+      </p>
+      <p>
+        You can run Podium on your own computer, with your own models.
+        <a href="https://github.com/RogerFlores3113/podium#readme">How to install it</a>
+      </p>
+    </main>
+  </body>
+</html>
