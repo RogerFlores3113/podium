@@ -61,10 +61,10 @@ class Playground:
         return JSONResponse({"seen": self.seen[-last:], "left": self.left})
 
     async def chat(self, request: Request) -> Response:
-        body = await request.json()
-        entry = body | {"at": time.time()}
+        raw = await request.body()
+        entry = {"at": time.time()} | json.loads(raw)
         self.seen.append(entry)
-        asked = _last_words(body["messages"])
+        asked = _last_words(entry["messages"])
         if match := re.search(r"\bfail (\d{3})\b", asked):
             status = int(match[1])
             error = {"message": f"The playground was told to answer {status}.", "code": "playground"}
