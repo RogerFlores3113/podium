@@ -7,14 +7,20 @@ from app.auth import Identity
 from app.errors import Problem
 from app.models import Conversation
 from app.providers import adapter_for
-from app.providers.base import ModelInfo, Request, Target, Text, TextDelta, UserTurn
+from app.providers.base import ModelInfo, Request, Target, Text, TextDelta, Usage, UserTurn
 from app.runtime import Runtime
-from app.services import connections
+from app.services import connections, usage
 from app.services.user_settings import ModelRef, UserSettings
 
 
 async def ask(
-    runtime: Runtime, target: Target, model: ModelInfo, instructions: str, question: str, seconds: float = 60
+    runtime: Runtime,
+    me: Identity,
+    target: Target,
+    model: ModelInfo,
+    instructions: str,
+    question: str,
+    seconds: float = 60,
 ) -> str:
     """The answer's text, made with as little thinking as the model allows.
 
@@ -22,8 +28,20 @@ async def ask(
     """
     request = Request(model=model, system=instructions, turns=[UserTurn([Text(question)])], effort=_least_effort(model))
     stream = adapter_for(target.protocol).stream(runtime.http, target, request)
-    async with asyncio.timeout(seconds), aclosing(stream) as events:
-        return "".join([event.text async for event in events if isinstance(event, TextDelta)])
+    words, used = [], Usage()
+    try:
+        async with asyncio.timeout(seconds), aclosing(stream) as events:
+            async for event in events:
+                match event:
+                    case TextDelta():
+                        words.append(event.text)
+                    case Usage():
+                        used = event
+    finally:
+        if used.input or used.output:
+            shown = {"input": used.input, "output": used.output, "cached": used.cached}
+            await usage.add(runtime.db, me.user_id, target, model, shown | {"cost": usage.cost_of(model, used)})
+    return "".join(words)
 
 
 async def helper_for(

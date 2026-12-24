@@ -6,8 +6,18 @@ import pytest
 
 from app.auth import Identity
 from app.models import Connection, Conversation
-from app.providers.base import Done, ModelInfo, ProviderError, Reasoning, ReasoningDelta, Target, TextDelta
-from app.services import ask
+from app.providers.base import (
+    Done,
+    ModelInfo,
+    Price,
+    ProviderError,
+    Reasoning,
+    ReasoningDelta,
+    Target,
+    TextDelta,
+    Usage,
+)
+from app.services import ask, usage
 from app.services.user_settings import ModelRef, UserSettings
 from tests.fakes.scripted import ScriptedAdapter
 
@@ -32,7 +42,7 @@ async def connection(runtime):
 
 async def test_only_the_text_of_the_answer_comes_back(runtime, model):
     model.will(ReasoningDelta("hm"), TextDelta("Good "), TextDelta("name"), Done("stop"))
-    assert await ask.ask(runtime, TARGET, ModelInfo(id="m"), "Name it", "A chat") == "Good name"
+    assert await ask.ask(runtime, ME, TARGET, ModelInfo(id="m"), "Name it", "A chat") == "Good name"
     assert (model.requests[0].system, model.requests[0].turns[0].blocks[0].text) == ("Name it", "A chat")
 
 
@@ -46,17 +56,29 @@ async def test_only_the_text_of_the_answer_comes_back(runtime, model):
     ],
 )
 async def test_the_model_thinks_as_little_as_it_can(runtime, model, reasoning, effort):
-    await ask.ask(runtime, TARGET, ModelInfo(id="m", reasoning=reasoning), "", "")
+    await ask.ask(runtime, ME, TARGET, ModelInfo(id="m", reasoning=reasoning), "", "")
     assert model.requests[0].effort == effort
+
+
+async def test_small_questions_are_added_up_as_well(runtime, model):
+    priced = ModelInfo(id="m", price=Price(input=1.0, output=10.0))
+    model.will(TextDelta("Name"), Usage(input=500, output=5), Done("stop"))
+    await ask.ask(runtime, ME, TARGET, priced, "", "")
+    model.will(Usage(input=700), ProviderError("overloaded", "Busy."))
+    with pytest.raises(ProviderError):
+        await ask.ask(runtime, ME, TARGET, priced, "", "")
+    async with runtime.db.read() as session:
+        [row] = await usage.totals(session, "local")
+    assert (row.input, row.output, row.replies, round(row.cost, 6)) == (1_200, 5, 0, 0.00125)
 
 
 async def test_a_refusal_and_a_model_that_never_answers_are_raised(runtime, model):
     model.will(ProviderError("rate_limit", "Slow down."))
     with pytest.raises(ProviderError):
-        await ask.ask(runtime, TARGET, ModelInfo(id="m"), "", "")
+        await ask.ask(runtime, ME, TARGET, ModelInfo(id="m"), "", "")
     model.will(asyncio.Event())
     with pytest.raises(TimeoutError):
-        await ask.ask(runtime, TARGET, ModelInfo(id="m"), "", "", seconds=0.01)
+        await ask.ask(runtime, ME, TARGET, ModelInfo(id="m"), "", "", seconds=0.01)
     assert model.closed == 2
 
 

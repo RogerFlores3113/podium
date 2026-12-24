@@ -19,6 +19,7 @@ from app.models import (
     Secret,
     SignIn,
     Skill,
+    UsageDay,
     User,
 )
 from app.runtime import Runtime
@@ -27,7 +28,7 @@ from app.services import files
 
 HOUR = 3600
 A_DAY = timedelta(days=1)
-OWNED = (Conversation, File, Project, Import, Memory, Prompt, Skill, McpServer, ApiToken, Secret, Connection)
+OWNED = (Conversation, File, Project, Import, Memory, Prompt, Skill, McpServer, ApiToken, Secret, UsageDay, Connection)
 
 
 def begin(runtime: Runtime) -> None:

@@ -1,9 +1,9 @@
 """Tables. `user_id` is "local" on a personal computer, else the sign-in provider's id."""
 
 import uuid
-from datetime import datetime
+from datetime import date, datetime
 
-from sqlalchemy import ForeignKey, Index, LargeBinary, String, Text, UniqueConstraint, Uuid
+from sqlalchemy import BigInteger, ForeignKey, Index, LargeBinary, String, Text, UniqueConstraint, Uuid
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db import Base, RowNumber, new_id, now
@@ -247,6 +247,25 @@ class SignIn(Base):
     key: Mapped[str] = mapped_column(String(300), primary_key=True)
     cipher: Mapped[bytes] = mapped_column(LargeBinary)
     expires_at: Mapped[datetime | None]
+
+
+class UsageDay(Base):
+    """What one model used on one day. No link to the chats, because it stays when they go."""
+
+    __tablename__ = "usage_days"
+
+    user_id: Mapped[str] = _owner(primary_key=True)
+    day: Mapped[date] = mapped_column(primary_key=True)
+    connection_id: Mapped[str] = mapped_column(String(40), primary_key=True)
+    model_id: Mapped[str] = mapped_column(String(200), primary_key=True)
+    connection: Mapped[str] = mapped_column(String(100))  # names, for when the connection is gone
+    model: Mapped[str] = mapped_column(String(200))
+    replies: Mapped[int]
+    input: Mapped[int] = mapped_column(BigInteger)
+    output: Mapped[int] = mapped_column(BigInteger)
+    cached: Mapped[int] = mapped_column(BigInteger)
+    cost: Mapped[float]  # dollars
+    unpriced: Mapped[int]  # replies whose price nobody knows
 
 
 class ApiToken(Base):

@@ -5,7 +5,7 @@ import json
 import uuid
 
 import pytest
-from sqlalchemy import select, update
+from sqlalchemy import delete, select, update
 
 from app import tools
 from app.auth import Identity
@@ -34,7 +34,7 @@ from app.runs import context, tokens
 from app.runs.manager import NewChat, NewMessage, NewReply, NewRun, RunOptions
 from app.runs.parts import MessageOut
 from app.runs.reply import MAX_RESULT
-from app.services import files
+from app.services import files, usage
 from app.services.user_settings import ModelRef
 from app.tools.base import Tool, ToolFailed, ToolResult
 from tests.fakes.scripted import ScriptedAdapter
@@ -965,6 +965,21 @@ async def test_a_file_that_came_before_the_first_message_does_not_decide_what_th
     await chat.say("And now?")
     async with runtime.db.read() as session:
         assert (await session.get(Conversation, chat.id)).temporary, "only the first message says what a chat is"
+
+
+async def test_what_replies_used_is_added_up_and_stays_when_the_chat_goes(chat, model, runtime):
+    model.will(TextDelta("One"), Usage(input=1_000, output=100), Done("stop"))
+    await chat.say("First")
+    model.will(TextDelta("Two"), Usage(input=2_000, output=200, cached=1_000), Done("stop"))
+    await chat.say("Second")
+    model.will(ProviderError("rate_limit", "Slow down."))
+    await chat.say("Third")
+    async with runtime.db.write() as session:
+        await session.execute(delete(Conversation))
+    async with runtime.db.read() as session:
+        [row] = await usage.totals(session, "local")
+    assert (row.model, row.connection, row.replies, row.input, row.output) == ("Small", "Scripted", 2, 3_000, 300)
+    assert (row.cached, row.unpriced, round(row.cost, 6)) == (1_000, 0, 0.0051)
 
 
 @pytest.mark.parametrize(

@@ -185,6 +185,23 @@ def _create_new_tables() -> None:
     )
 
     op.create_table(
+        "usage_days",
+        _owner(),
+        sa.Column("day", sa.Date(), nullable=False),
+        sa.Column("connection_id", sa.String(40), nullable=False),
+        sa.Column("model_id", sa.String(200), nullable=False),
+        sa.Column("connection", sa.String(100), nullable=False),
+        sa.Column("model", sa.String(200), nullable=False),
+        sa.Column("replies", sa.Integer(), nullable=False),
+        sa.Column("input", sa.BigInteger(), nullable=False),
+        sa.Column("output", sa.BigInteger(), nullable=False),
+        sa.Column("cached", sa.BigInteger(), nullable=False),
+        sa.Column("cost", sa.Float(), nullable=False),
+        sa.Column("unpriced", sa.Integer(), nullable=False),
+        sa.PrimaryKeyConstraint("user_id", "day", "connection_id", "model_id", name="usage_days_pkey"),
+    )
+
+    op.create_table(
         "api_tokens",
         _uuid("id", nullable=False),
         _owner(),

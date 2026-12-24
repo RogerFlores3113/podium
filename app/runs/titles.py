@@ -30,7 +30,7 @@ async def title_for(
         return None
     text = f"{question.content[:EXCERPT]}\n\n---\n\n{reply.content[:EXCERPT]}"
     try:
-        return clean(await ask.ask(runtime, *helper, PROMPT, text, SECONDS))
+        return clean(await ask.ask(runtime, me, *helper, PROMPT, text, SECONDS))
     except (ProviderError, TimeoutError) as error:
         logger.info("No title from %s: %s", helper[1].id, error)
         return None

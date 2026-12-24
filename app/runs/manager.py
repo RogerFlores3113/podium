@@ -24,7 +24,7 @@ from app.runs.parts import UserPart, file_ids, message_out, plain_text, settled,
 from app.runs.reply import Brief, Reply
 from app.runs.titles import title_for
 from app.runtime import Runtime
-from app.services import chats, connections, files, memories, projects, user_settings
+from app.services import chats, connections, files, memories, projects, usage, user_settings
 from app.services.user_settings import ModelRef, UserSettings
 from app.tools import tools_for
 from app.tools.base import Tool, ToolScope
@@ -210,6 +210,7 @@ class Run:
         for reply in self.replies:
             reply.end(self._stopped or "stopped")  # one that was stopped before it began
         await self._save_to_the_end()
+        await self._add_up()
         self.saved.set()
         if not self._stopped:
             self._naming = asyncio.create_task(self._name_chat())
@@ -317,6 +318,11 @@ class Run:
                 message.status, message.error = "error", {"kind": "not_saved", "message": NOT_SAVED, "detail": ""}
                 self.feed.send({"type": "message", "message": message_out(message)})
             raise
+
+    async def _add_up(self) -> None:
+        for order, reply in zip(self.orders, self.replies, strict=True):
+            if used := reply.message.usage:
+                await usage.add(self.runtime.db, self.me.user_id, order.target, order.model, used, replies=1)
 
     async def _save(self) -> None:
         changed = [reply for reply in self.replies if reply.dirty]

@@ -160,7 +160,7 @@ def _newest(written: list[str]) -> list[str]:
 
 async def _ask(runtime: Runtime, me: Identity, target: Target, model: ModelInfo, question: str) -> str:
     """Gives way as soon as the person writes again: many local models answer one request at a time."""
-    asking = asyncio.create_task(ask.ask(runtime, target, model, PROMPT, question, SECONDS))
+    asking = asyncio.create_task(ask.ask(runtime, me, target, model, PROMPT, question, SECONDS))
     try:
         while not asking.done():
             if any(not run.waiting for run in runtime.runs.active(me)):

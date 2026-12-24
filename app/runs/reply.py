@@ -39,6 +39,7 @@ from app.runs.feed import Feed
 from app.runs.parts import complete, message_out, settled, storable
 from app.runtime import Runtime
 from app.services import connections, files
+from app.services.usage import cost_of
 from app.tools.base import Declined, Tool, ToolContext, ToolFailed, ToolResult
 
 logger = logging.getLogger(__name__)
@@ -433,7 +434,7 @@ class Reply:
             reasoning=total.reasoning + usage.reasoning,
         )
         self._held = usage.input + usage.output or self._held
-        cost = usage.cost if usage.cost is not None else _list_price(self.brief.model, usage)
+        cost = cost_of(self.brief.model, usage)
         if cost is not None:
             self._cost = (self._cost or 0) + cost
 
@@ -490,14 +491,3 @@ class _Call:
     @property
     def call(self) -> ToolCall:
         return ToolCall(self.ready.id, self.ready.name, self.ready.input)
-
-
-def _list_price(model: ModelInfo, usage: Usage) -> float | None:
-    if model.price is None:
-        return None
-    price = model.price
-    fresh = usage.input - usage.cached - usage.cache_write
-    dollars = fresh * price.input + usage.output * price.output
-    dollars += usage.cached * (price.cached if price.cached is not None else price.input)
-    dollars += usage.cache_write * (price.cache_write if price.cache_write is not None else price.input)
-    return dollars / 1_000_000

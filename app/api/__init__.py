@@ -17,6 +17,7 @@ from app.api import (
     skills,
     tools,
     transfer,
+    usage,
 )
 
 AREAS = [
@@ -34,6 +35,7 @@ AREAS = [
     share,
     mcp,
     transfer,
+    usage,
 ]
 
 router = APIRouter(prefix="/api")
