@@ -15,10 +15,11 @@ export const toasts = createOwn<Toast[]>([])
 const AT_ONCE = 3
 let last = 0
 
-/** A short message in the corner. It goes away by itself. */
+/** A short message in the corner. It goes away by itself. Somebody who tries again and again reads it once. */
 export function toast(text: string, more: Partial<Omit<Toast, 'id' | 'text'>> = {}): number {
   const id = ++last
-  toasts.set(now => [...now, { id, text, bad: false, ...more }])
+  const others = toasts.get().filter(item => item.text !== text || item.action || item.onEnd)
+  toasts.set([...others, { id, text, bad: false, ...more }])
   for (const old of toasts.get().slice(0, -AT_ONCE)) dismiss(old.id)
   return id
 }

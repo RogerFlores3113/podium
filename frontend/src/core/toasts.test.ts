@@ -29,3 +29,13 @@ test('closing the window ends all of them', () => {
   expect(texts()).toEqual([])
   expect(onEnd).toHaveBeenCalledTimes(2)
 })
+
+test('the same words again take the place of the first ones, unless something can still be done there', () => {
+  const undo = { name: 'Undo', run: vi.fn() }
+  toast('Send again in a moment.')
+  toast('Deleted', { action: undo })
+  toast('Send again in a moment.')
+  expect(texts()).toEqual(['Deleted', 'Send again in a moment.'])
+  toast('Deleted', { action: undo })
+  expect(texts()).toEqual(['Deleted', 'Send again in a moment.', 'Deleted'])
+})
