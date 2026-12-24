@@ -10,7 +10,7 @@ import { attach } from './attach'
 import { filesIn, takeFiles, takeLongText } from './intake'
 
 const held = withServer()
-const box = () => new MessageBox({ id: 'c1', state: createStore({ chat: null }), send: () => {} } as unknown as OpenChat)
+const box = () => new MessageBox({ id: 'c1', state: createStore({ chat: null, start: { project_id: null, temporary: false } }), send: () => {} } as unknown as OpenChat)
 const text = (name: string) => new File(['Tea'], name, { type: 'text/plain' })
 
 beforeEach(() => {
