@@ -13,6 +13,7 @@ import { confirm, Dialog } from '../../ui/dialog'
 import { SelectField, Switch, TextField } from '../../ui/fields'
 import { MenuButton, type MenuItem } from '../../ui/menu'
 import { Nothing, Page, Problem, Row, Rows, Section } from '../../ui/page'
+import { changesIn, useWayOut } from '../../ui/save-changes'
 
 const KINDS = [
   { value: 'fact', name: 'Fact' },
@@ -81,7 +82,7 @@ function Remembered() {
           </Button>
         }
       >
-        {kept.length > MANY && <TextField label="Search memories" hideLabel placeholder={`Search ${many(kept.length, 'memory', 'memories')}`} value={text} onChange={setText} />}
+        {(kept.length > MANY || text) && <TextField label="Search memories" hideLabel placeholder={`Search ${many(kept.length, 'memory', 'memories')}`} value={text} onChange={setText} />}
         {found.length > 0 && (
           <Rows label="Memories">
             {found.slice(0, SHOWN).map(memory => (
@@ -96,7 +97,7 @@ function Remembered() {
       </Section>
       {kept.length > 1 && (
         <Section>
-          <Button kind="danger" onClick={() => void removeAll(kept.length)}>
+          <Button kind="danger" onClick={() => void removeAll(data.length)}>
             Delete all memories
           </Button>
         </Section>
@@ -152,9 +153,10 @@ function Editor({ memory, onClose }: { memory: Memory | null; onClose(): void })
   const [content, setContent] = useState(memory?.content ?? '')
   const [category, setCategory] = useState<Memory['category']>(memory?.category ?? 'fact')
   const [problem, setProblem] = useState('')
+  const { form, leave } = useWayOut(content !== (memory?.content ?? ''), onClose)
   const save = async () => {
     try {
-      if (memory) await call('PATCH /memories/{memory_id}', { memory_id: memory.id, body: { content, category } })
+      if (memory) await call('PATCH /memories/{memory_id}', { memory_id: memory.id, body: changesIn({ content: memory.content, category: memory.category }, { content, category }) })
       else await call('POST /memories', { body: { content, category } })
       changed('/memories')
       onClose()
@@ -163,9 +165,10 @@ function Editor({ memory, onClose }: { memory: Memory | null; onClose(): void })
     }
   }
   return (
-    <Dialog title={memory ? 'Edit memory' : 'New memory'} onClose={onClose}>
+    <Dialog title={memory ? 'Edit memory' : 'New memory'} onClose={leave}>
       <form
         className="form"
+        ref={form}
         onSubmit={event => {
           event.preventDefault()
           void save()
@@ -174,7 +177,7 @@ function Editor({ memory, onClose }: { memory: Memory | null; onClose(): void })
         <TextField label="What to remember" lines={3} placeholder="Works as a nurse in Berlin." value={content} onChange={setContent} problem={problem} autoFocus />
         <SelectField<Memory['category']> label="Kind" value={category} options={KINDS} onChange={setCategory} />
         <div className="dialog-actions">
-          <Button onClick={onClose}>Cancel</Button>
+          <Button onClick={leave}>Cancel</Button>
           <Button submit kind="primary" disabled={!content.trim()}>
             Save
           </Button>

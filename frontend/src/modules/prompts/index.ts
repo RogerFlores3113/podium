@@ -1,3 +1,4 @@
+import './prompts.css'
 import { dataOf } from '../../api/data'
 import type { UserPart } from '../../api/types'
 import { textOf } from '../../chat/view/question'
@@ -27,9 +28,10 @@ export const promptsModule: Module = {
         order: 10,
         async find(text) {
           const prompts = await dataOf('GET /prompts')
-          const found = prompts.filter(prompt => prompt.name.includes(text.toLowerCase()))
-          return found
-            .toSorted((a, b) => a.name.indexOf(text) - b.name.indexOf(text))
+          const wanted = text.toLowerCase()
+          return prompts
+            .filter(prompt => prompt.name.includes(wanted))
+            .toSorted((a, b) => a.name.indexOf(wanted) - b.name.indexOf(wanted))
             .map(prompt => ({ id: prompt.id, name: prompt.name, note: prompt.content.split('\n', 1)[0], run: composer => insert(prompt, composer) }))
         },
       },

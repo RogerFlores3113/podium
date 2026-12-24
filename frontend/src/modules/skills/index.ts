@@ -32,7 +32,7 @@ export const skillsModule: Module = {
               name,
               note: description,
               run(composer) {
-                composer.add({ id: `skill ${name}`, name: `/${name}`, note: 'Skill', part: { type: 'skill', name } })
+                composer.add({ id: `skill:${name}`, name: `/${name}`, note: 'Skill', part: { type: 'skill', name } })
                 composer.focus()
               },
             }))

@@ -1,6 +1,7 @@
-import { useState } from 'react'
-import { call, sentence } from '../../api/client'
+import { useCallback, useEffect, useState } from 'react'
+import { call, sentence, type ApiError } from '../../api/client'
 import { changed, setData, useData } from '../../api/data'
+import type { WholeSkill } from '../../api/schema'
 import type { Skill } from '../../api/types'
 import { many } from '../../core/format'
 import { takeAway, useStaying } from '../../core/leaving'
@@ -11,6 +12,7 @@ import { Switch, TextField } from '../../ui/fields'
 import { MenuButton } from '../../ui/menu'
 import { Nothing, Page, Problem, Row, Rows } from '../../ui/page'
 import { pickFiles } from '../../ui/pick'
+import { changesIn, useWayOut } from '../../ui/save-changes'
 
 export function SkillsPage() {
   const { data: all, error, again } = useData('GET /skills')
@@ -106,23 +108,41 @@ function remove({ id, name }: Skill): void {
   })
 }
 
-/** The list does not have the instructions, because they can be long. */
+/**
+ * The list does not have the instructions, because they can be long. They are asked for every time: useData would show
+ * those of the last time first, and saving them would undo what was changed elsewhere.
+ */
 function Existing({ id, onClose }: { id: string; onClose(): void }) {
-  const { data, error, again } = useData('GET /skills/{skill_id}', { skill_id: id })
-  if (data) return <Editor skill={data} onClose={onClose} />
-  return error && <Dialog title="Skill" onClose={onClose}><Problem error={error} again={again} /></Dialog>
+  const [{ skill, error }, setState] = useState<{ skill?: WholeSkill; error?: ApiError }>({})
+  const load = useCallback(
+    (signal?: AbortSignal) =>
+      call('GET /skills/{skill_id}', { skill_id: id, signal }).then(
+        loaded => setState({ skill: loaded }),
+        (failed: ApiError) => signal?.aborted || setState({ error: failed }),
+      ),
+    [id],
+  )
+  useEffect(() => {
+    const stop = new AbortController()
+    void load(stop.signal)
+    return () => stop.abort()
+  }, [load])
+  if (skill) return <Editor skill={skill} onClose={onClose} />
+  return error && <Dialog title="Skill" onClose={onClose}><Problem error={error} again={() => void load()} /></Dialog>
 }
 
-function Editor({ skill, onClose }: { skill?: Skill & { body: string; files: Record<string, string> }; onClose(): void }) {
+function Editor({ skill, onClose }: { skill?: WholeSkill; onClose(): void }) {
   const [name, setName] = useState(skill?.name ?? '')
   const [description, setDescription] = useState(skill?.description ?? '')
   const [body, setBody] = useState(skill?.body ?? '')
   const [problem, setProblem] = useState('')
   const files = Object.keys(skill?.files ?? {})
+  const before = { name: skill?.name ?? '', description: skill?.description ?? '', body: skill?.body ?? '' }
+  const fields = { name: name.trim(), description, body }
+  const { form, leave } = useWayOut(Object.keys(changesIn(before, fields)).length > 0, onClose)
   const save = async () => {
-    const fields = { name: name.trim(), description, body }
     try {
-      if (skill) await call('PATCH /skills/{skill_id}', { skill_id: skill.id, body: fields })
+      if (skill) await call('PATCH /skills/{skill_id}', { skill_id: skill.id, body: changesIn(before, fields) })
       else await call('POST /skills', { body: fields })
       changed('/skills')
       onClose()
@@ -131,9 +151,10 @@ function Editor({ skill, onClose }: { skill?: Skill & { body: string; files: Rec
     }
   }
   return (
-    <Dialog title={skill ? 'Edit skill' : 'New skill'} onClose={onClose} wide>
+    <Dialog title={skill ? 'Edit skill' : 'New skill'} onClose={leave} wide>
       <form
         className="form"
+        ref={form}
         onSubmit={event => {
           event.preventDefault()
           void save()
@@ -152,7 +173,7 @@ function Editor({ skill, onClose }: { skill?: Skill & { body: string; files: Rec
         {files.length > 0 && <p className="field-hint">Files that come with it: {files.join(', ')}</p>}
         {problem && <Problem error={problem} />}
         <div className="dialog-actions">
-          <Button onClick={onClose}>Cancel</Button>
+          <Button onClick={leave}>Cancel</Button>
           <Button submit kind="primary" disabled={!name.trim() || !description.trim() || !body.trim()}>
             Save
           </Button>

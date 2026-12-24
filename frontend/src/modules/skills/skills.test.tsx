@@ -46,7 +46,7 @@ test('the instructions are loaded when a skill is opened', async () => {
   expect(screen.getByText('Files that come with it: kinds.md')).toBeTruthy()
   await user.type(text, ' Wait.')
   await user.click(screen.getByRole('button', { name: 'Save' }))
-  expect(window.server.to('PATCH /skills/{skill_id}')[0]!.body).toEqual({ name: 'tea', description: 'When it is about tea.', body: 'Boil water. Wait.' })
+  expect(window.server.to('PATCH /skills/{skill_id}')[0]!.body).toEqual({ body: 'Boil water. Wait.' })
 })
 
 test('a skill chosen with a slash becomes a piece of the message, and one that is off is not offered', async () => {
@@ -59,4 +59,35 @@ test('a skill chosen with a slash becomes a piece of the message, and one that i
   await user.keyboard('{Enter}')
   expect(box.value).toBe('')
   expect(screen.getByText('/tea')).toBeTruthy()
+})
+
+test('a skill opened again shows what was saved elsewhere in the meantime', async () => {
+  const whole = (body: string) => ({ ...skill('tea'), body, files: {} })
+  window.server.on('GET /skills', [skill('tea')]).on('GET /skills/{skill_id}', whole('Boil water.'))
+  const user = await window.visit('/settings/skills')
+  await user.click(await screen.findByRole('button', { name: 'tea' }))
+  await screen.findByLabelText('Instructions')
+  await user.click(screen.getByRole('button', { name: 'Cancel' }))
+  window.server.on('GET /skills/{skill_id}', whole('Boil water. Wait.'))
+  await user.click(screen.getByRole('button', { name: 'tea' }))
+  expect((await screen.findByLabelText<HTMLTextAreaElement>('Instructions')).value).toBe('Boil water. Wait.')
+})
+
+test('a skill that cannot be loaded says why, and can be tried again', async () => {
+  window.server.on('GET /skills', [skill('tea')]).on('GET /skills/{skill_id}', () => refusal(500, 'internal', 'The disk is full.'))
+  const user = await window.visit('/settings/skills')
+  await user.click(await screen.findByRole('button', { name: 'tea' }))
+  expect(await screen.findByText('The disk is full.')).toBeTruthy()
+  window.server.on('GET /skills/{skill_id}', { ...skill('tea'), body: 'Boil water.', files: {} })
+  await user.click(screen.getByRole('button', { name: 'Try again' }))
+  expect(await screen.findByLabelText('Instructions')).toBeTruthy()
+})
+
+test('a skill that is being written is not closed by accident', async () => {
+  const user = await window.visit('/settings/skills')
+  await user.click(await screen.findByRole('button', { name: 'New skill' }))
+  await user.type(screen.getByLabelText('Instructions'), 'Boil water.')
+  await user.click(screen.getByRole('button', { name: 'Cancel' }))
+  await user.click(within(await screen.findByRole('dialog', { name: 'Close without saving?' })).getByRole('button', { name: 'Cancel' }))
+  expect(screen.getByLabelText<HTMLTextAreaElement>('Instructions').value).toBe('Boil water.')
 })
