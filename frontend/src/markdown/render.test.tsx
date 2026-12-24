@@ -15,12 +15,22 @@ beforeEach(() => {
 
 test('Markdown becomes headings, lists, tables and quotes', () => {
   render(<Markdown text={'## Plan\n\n1. first\n2. second\n\n- [x] done\n- [ ] open\n\n| a | b |\n|---|--:|\n| 1 | 2<br>3 |\n\n> quote'} />)
-  expect(screen.getByRole('heading', { level: 4 }).textContent).toBe('Plan')
+  expect(screen.getByRole('heading', { level: 3 }).textContent).toBe('Plan')
   expect(within(screen.getAllByRole('list')[0]!).getAllByRole('listitem')).toHaveLength(2)
   expect(screen.getAllByRole<HTMLInputElement>('checkbox').map(box => box.checked)).toEqual([true, false])
   expect(screen.getByRole('columnheader', { name: 'b' }).style.textAlign).toBe('right')
   expect(screen.getByRole('cell', { name: '23' }).querySelector('br')).toBeTruthy()
   expect(screen.getByText('quote').closest('blockquote')).toBeTruthy()
+})
+
+test('headings follow the title of the message without leaving a level out, whatever the first one is', () => {
+  const { container } = render(<Markdown text={'### First\n\n#### Below\n\n# Higher\n\n> ##### In a quote'} />)
+  expect([...container.querySelectorAll('h1, h2, h3, h4, h5, h6')].map(({ tagName, className }) => [tagName, className])).toEqual([
+    ['H3', 'h3'],
+    ['H4', 'h4'],
+    ['H3', 'h1'],
+    ['H5', 'h5'],
+  ])
 })
 
 test('HTML is shown, never run', () => {

@@ -1,6 +1,6 @@
 // From the tokens of marked to elements. No HTML is ever put into the page, so there is nothing to clean.
 import type { Token, Tokens } from 'marked'
-import { memo, useMemo, useState, type ReactNode } from 'react'
+import { createContext, memo, use, useMemo, useState, type ReactNode } from 'react'
 import { CodeBlock } from './code'
 import { decode } from './decode'
 import { languageOf } from './highlight'
@@ -13,14 +13,20 @@ import { Parser, type Block } from './parser'
 export const Markdown = memo(function Markdown({ text, live = false }: { text: string; live?: boolean }) {
   const [parser] = useState(() => new Parser())
   const blocks = useMemo(() => parser.read(text, !live), [parser, text, live])
+  const top = blocks.find(({ token }) => token.type === 'heading')?.token as Tokens.Heading | undefined
   return (
     <div className="prose">
-      {blocks.map((block, index) => (
-        <BlockView key={block.key} block={block} live={live && index === blocks.length - 1} />
-      ))}
+      <Top value={top?.depth ?? 1}>
+        {blocks.map((block, index) => (
+          <BlockView key={block.key} block={block} live={live && index === blocks.length - 1} />
+        ))}
+      </Top>
     </div>
   )
 })
+
+/** The level of the first heading. The others go by it, because it does not change while a reply is written. */
+const Top = createContext(1)
 
 const BlockView = memo(function BlockView({ block, live }: { block: Block; live: boolean }) {
   return <Live value={live}>{drawBlock(block.token)}</Live>
@@ -71,9 +77,9 @@ function isClosed(raw: string): boolean {
   return !!open && !!last && last.startsWith(open)
 }
 
-/** The page has its own title, and the message has one, so a reply begins two levels further down. */
+/** The page has its own title, and the message has one, so a reply begins at the third level. */
 function Heading({ level, children }: { level: number; children: ReactNode }) {
-  const Tag = `h${Math.min(6, level + 2)}` as 'h3'
+  const Tag = `h${Math.min(6, 3 + Math.max(0, level - use(Top)))}` as 'h3'
   return <Tag className={`h${level}`}>{children}</Tag>
 }
 
