@@ -90,6 +90,28 @@ test('asking outside of a component waits for the question that is already on it
   expect(answers).toHaveBeenCalledOnce()
 })
 
+test('asking outside of a component gives what is true after a change, not what was known before', async () => {
+  answers.mockReturnValueOnce([1]).mockReturnValueOnce([1, 2]).mockReturnValueOnce([1, 2, 3])
+  await dataOf('GET /runs')
+  changed('/runs')
+  expect(await dataOf('GET /runs')).toEqual([1, 2])
+  expect(await dataOf('GET /runs')).toEqual([1, 2])
+  renderHook(() => useData('GET /runs')) // now the change is asked for at once
+  act(() => changed('/runs'))
+  expect(await act(() => dataOf('GET /runs'))).toEqual([1, 2, 3])
+  expect(answers).toHaveBeenCalledTimes(3)
+})
+
+test('an answer that was on its way when something changed is not taken for the new one', async () => {
+  const late = Promise.withResolvers<Response>()
+  vi.stubGlobal('fetch', vi.fn().mockReturnValueOnce(late.promise).mockResolvedValueOnce(new Response('["new"]')))
+  const asked = dataOf('GET /runs')
+  changed('/runs')
+  late.resolve(new Response('["old"]'))
+  expect(await asked).toEqual(['new'])
+  expect(knownData('GET /runs')).toEqual(['new'])
+})
+
 test('a late answer to an earlier question is dropped', async () => {
   const late = Promise.withResolvers<Response>()
   const fetched = vi.fn().mockReturnValueOnce(late.promise).mockResolvedValueOnce(new Response('["new"]'))

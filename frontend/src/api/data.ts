@@ -16,7 +16,7 @@ interface Entry {
   store: Store<Loaded<unknown>>
   ask: () => Promise<unknown>
   users: number
-  at: number // when the last answer came
+  at: number // when the last answer came. 0: there is none, or something changed since
   round: number // answers of earlier rounds are dropped
   running: Promise<void> | null // the newest round, while there is no answer to it
 }
@@ -62,15 +62,20 @@ function together(some: Entry[]) {
 /** Someone shows this answer from now on, until the returned function is called. */
 function use(entry: Entry): () => void {
   entry.users++
-  if (Date.now() - entry.at > FRESH_MS) void load(entry)
+  refresh(entry)
   return () => void entry.users--
 }
 
-/** The same answer outside of a component. Asked for only when there is none yet, nor one on its way. */
+/** Asks again when the answer may be old, unless a newer one is on its way. */
+function refresh(entry: Entry): void {
+  if (!entry.running && Date.now() - entry.at > FRESH_MS) void load(entry)
+}
+
+/** The same answer outside of a component. Asked for only when there is none that is still right, nor one on its way. */
 export async function dataOf<R extends Readable>(route: R, ...[args]: Given<R>): Promise<Answer<R>> {
   const entry = entryFor(route, args)
-  if (entry.store.get().data === undefined && !entry.running) void load(entry)
-  while (entry.store.get().data === undefined && entry.running) await entry.running // a newer round can begin meanwhile
+  if (!entry.at && !entry.running) void load(entry)
+  while (!entry.at && entry.running) await entry.running // a newer round can begin meanwhile
   const { data, error } = entry.store.get()
   if (data === undefined) throw error
   return data as Answer<R>
@@ -102,7 +107,7 @@ function forget(paths: string[]): void {
   for (const entry of entries.values()) {
     if (!paths.some(path => entry.path === path || entry.path.startsWith(`${path}/`))) continue
     entry.at = 0
-    if (entry.users) void load(entry)
+    if (entry.users || entry.running) void load(entry) // what is on its way may be from before the change
   }
 }
 
@@ -137,11 +142,12 @@ function load(entry: Entry): Promise<void> {
 
 async function nextRound(entry: Entry): Promise<void> {
   const round = ++entry.round
-  entry.at = Date.now()
   entry.store.set(now => (now.loading ? now : { ...now, loading: true }))
   try {
     const data = await entry.ask()
-    if (round === entry.round) entry.store.set(now => ({ data: same(now.data, data) ? now.data : data, error: null, loading: false }))
+    if (round !== entry.round) return
+    entry.at = Date.now()
+    entry.store.set(now => ({ data: same(now.data, data) ? now.data : data, error: null, loading: false }))
   } catch (error) {
     if (round !== entry.round) return
     entry.at = 0
@@ -158,6 +164,6 @@ onNews(news => 'changed' in news && forget(news.changed))
 if (typeof document !== 'undefined') {
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) return
-    for (const entry of entries.values()) if (entry.users && Date.now() - entry.at > FRESH_MS) void load(entry)
+    for (const entry of entries.values()) if (entry.users) refresh(entry)
   })
 }
