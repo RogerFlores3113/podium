@@ -13,12 +13,28 @@ from app.api import (
     runs,
     session,
     settings,
+    share,
     skills,
     tools,
     transfer,
 )
 
-AREAS = [session, settings, connections, runs, chats, files, projects, prompts, skills, memories, tools, mcp, transfer]
+AREAS = [
+    session,
+    settings,
+    connections,
+    runs,
+    chats,
+    files,
+    projects,
+    prompts,
+    skills,
+    memories,
+    tools,
+    share,
+    mcp,
+    transfer,
+]
 
 router = APIRouter(prefix="/api")
 for area in AREAS:

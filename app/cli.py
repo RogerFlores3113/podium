@@ -34,6 +34,10 @@ def main(arguments: list[str] | None = None) -> int:
     if options.command == "where":
         print(paths.data_dir())
         return 0
+    if options.command == "mcp":
+        from app.mcp import stdio
+
+        return stdio.run()
     running = running_port(options.port)
     if running is None and options.command == "open":
         print("Podium is not running. Start it with: podium", file=sys.stderr)
@@ -60,6 +64,7 @@ def _parser() -> argparse.ArgumentParser:
     commands.add_parser("start", help="start Podium and open the browser (the default)")
     commands.add_parser("open", help="open the browser and sign it in to the Podium that is running")
     commands.add_parser("where", help="print the folder with your chats, files and keys")
+    commands.add_parser("mcp", help="for other apps that use your Podium: they start this by themselves")
     return parser
 
 

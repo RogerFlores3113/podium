@@ -11,6 +11,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from app import api, errors, housekeeping, pages
 from app.config import settings
 from app.guard import LOOPBACK, Guard
+from app.mcp import server
 from app.runtime import Runtime
 from app.services import memory_reader
 
@@ -39,6 +40,7 @@ def create_app(port: int | None = None) -> FastAPI:
     app.state.runtime = Runtime(port or settings.podium_port)
     errors.install(app)
     app.include_router(api.router)
+    server.install(app)
     pages.install(app, WEB)
     if settings.hosted:
         origins = {origin.strip() for origin in settings.cors_origins.split(",") if origin.strip()}

@@ -39,7 +39,7 @@ def install(app: FastAPI, folder: Path) -> None:
 
     @app.get("/{path:path}", include_in_schema=False)
     def page(path: str, request: Request) -> Response:
-        if path.split("/", 1)[0] in ("api", "mcp"):
+        if path.split("/", 1)[0] in ("api", "mcp", ".well-known"):
             raise not_found("address")
         if request.url.hostname == "localhost" and settings.podium_host == "127.0.0.1" and not settings.hosted:
             # Browsers keep separate storage for the two names, so a sign-in under one is unknown to the other.

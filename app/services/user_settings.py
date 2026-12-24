@@ -17,6 +17,13 @@ class ModelRef(BaseModel):
     model_id: str
 
 
+class Share(BaseModel):
+    """What other apps can use."""
+
+    on: bool = False  # the address /mcp. `podium mcp` works either way
+    tools: list[str] | None = None  # None: the person has not decided, so whatever costs nothing
+
+
 class UserSettings(BaseModel):
     """Every default is what a new person gets."""
 
@@ -31,6 +38,7 @@ class UserSettings(BaseModel):
     past_chats: bool = True  # let the model search earlier chats
     search_engine: str = "auto"
     tool_rules: dict[str, Literal["allow", "ask", "off"]] = {}  # built-in tools, where not the default
+    share: Share = Share()
     ui: dict[str, Any] = {}  # the interface's own: theme, text size, shortcuts, switched-off modules
 
 
