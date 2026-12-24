@@ -10,7 +10,8 @@ from app.errors import signed_out
 from app.runtime import Runtime
 
 
-def get_runtime(request: Request) -> Runtime:
+async def get_runtime(request: Request) -> Runtime:
+    """Async although it waits for nothing: FastAPI takes a plain function to another thread and back."""
     return request.app.state.runtime
 
 
@@ -20,7 +21,7 @@ async def get_identity(request: Request) -> Identity:
         raise signed_out()
     identity = await identify(token)
     if settings.hosted and identity.user_id not in _seen:
-        await ensure_user(get_runtime(request).db, identity)
+        await ensure_user(request.app.state.runtime.db, identity)
         _seen.add(identity.user_id)
     return identity
 
