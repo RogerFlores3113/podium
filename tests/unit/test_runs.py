@@ -550,6 +550,28 @@ async def test_a_tool_that_gave_nothing_back_has_still_finished(chat, model, off
     assert (outcome.blocks, outcome.failed) == ([Text("")], False)
 
 
+@pytest.mark.parametrize("before", [[], [ReasoningDelta("Hm.")]])
+async def test_an_answer_without_a_word_says_so(chat, model, before):
+    model.will(*before, Done("stop"))
+    reply = await chat.say("Hello?")
+    assert (reply["status"], reply["parts"][-1]["type"], reply["parts"][-1]["kind"]) == ("complete", "notice", "empty")
+
+
+async def test_a_tool_that_did_all_there_is_to_do_needs_no_word_afterwards(chat, model, offer):
+    offer(tool("send", "sent"))
+    will_call(model, "send")
+    model.will(Done("stop"))
+    assert [part["type"] for part in (await chat.say("Send it"))["parts"]] == ["tool"]
+
+
+async def test_a_model_that_never_stops_writing_is_stopped(chat, model, monkeypatch):
+    monkeypatch.setattr("app.runs.reply.MAX_LENGTH", 100)
+    model.will(ReasoningDelta("a" * 60), *[TextDelta("b" * 30)] * 1_000, Done("stop"))
+    reply = await chat.say("Go")
+    assert (reply["status"], reply["error"]["kind"]) == ("error", "bad_response")
+    assert reply["parts"][1]["text"] == "b" * 30
+
+
 async def test_a_tool_that_is_cut_off_from_inside_does_not_stop_the_reply(chat, model, offer):
     offer(tool("look", asyncio.CancelledError("Cancelled by cancel scope 7f")))
     will_call(model, "look")

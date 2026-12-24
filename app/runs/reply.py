@@ -46,6 +46,7 @@ logger = logging.getLogger(__name__)
 
 MAX_STEPS = 60  # tool rounds in one reply, against a model that never stops calling
 MAX_RESULT = 60_000  # characters of a tool result the model gets to read
+MAX_LENGTH = 3_000_000  # characters of one reply. No model means to write that much
 SHRINK = 0.6  # when the model says the chat is too long for it, try again with this much
 CUT_OFF = "The tool was cut off before it was done. It may have done some of its work."
 CRASHED = "Something went wrong inside Podium. The log has the details."
@@ -93,6 +94,7 @@ class Reply:
         self._writing = 0.0  # seconds the model spent writing, for tokens per second
         self._written = 0  # tokens it wrote in that time
         self._half = ""  # of a character that came in two pieces
+        self._length = 0  # characters written so far
         self._thinking: _Thinking | None = None
         self._unfinished: list[int] = []  # parts of calls the model is still writing
 
@@ -321,6 +323,9 @@ class Reply:
 
     def _whole(self, text: str) -> str:
         """Some servers cut a character that has two halves, such as an emoji, and send one after the other."""
+        self._length += len(text)
+        if self._length > MAX_LENGTH:
+            raise ProviderError("bad_response", "The model did not stop writing, so Podium ended this reply.")
         text, self._half = self._half + text, ""
         if "\ud800" <= text[-1:] <= "\udbff":
             text, self._half = text[:-1], text[-1]
@@ -412,6 +417,8 @@ class Reply:
         }
         if reason in texts:
             self._notice(reason, texts[reason])
+        elif all(part["type"] == "reasoning" for part in self.parts):
+            self._notice("empty", "The model gave an empty answer. Try again.")
 
     # ---- counting ----
 
