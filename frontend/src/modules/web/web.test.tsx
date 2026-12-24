@@ -44,6 +44,24 @@ test('with a model that cannot search, the switch is off and says so', async () 
   expect([button.disabled, button.getAttribute('aria-pressed')]).toEqual([true, 'false'])
 })
 
+test('of several models one that can search is enough, because that one will', async () => {
+  window.server.on('GET /connections', [connection({ models: [model(MODEL.model_id, { tools: false }), model('big-1', { name: 'Big 1' })] })])
+  const user = await window.visit('/')
+  await user.click(screen.getByRole('button', { name: /^Model:/ }))
+  await user.click(screen.getByRole('switch', { name: 'Ask several models at once' }))
+  await user.click(screen.getByRole('option', { name: /Big 1/ }))
+  await user.keyboard('{Escape}')
+  expect(screen.getByRole('button', { name: 'Model: 2 models' })).toBeTruthy()
+  await user.click(web())
+  expect(web().getAttribute('aria-pressed')).toBe('true')
+})
+
+test('a model without tools that searches by itself does not search with another engine', async () => {
+  window.server.on('GET /connections', [connection({ models: [model(MODEL.model_id, { tools: false, web_search: true })] })])
+  await window.visit('/', someone({ search_engine: 'Tavily' }))
+  expect(web('This model cannot search the web').disabled).toBe(true)
+})
+
 test('a search shows the pages it found first, and what the model read when someone asks', async () => {
   const talk = new Talk(window.server)
   const user = await window.visit('/')
@@ -78,6 +96,12 @@ test('a key from the environment can be replaced, and only a saved one removed',
   expect(await screen.findByText('From the environment, ends in …1234')).toBeTruthy()
   expect(screen.getByRole('button', { name: 'Change: Key for Tavily' })).toBeTruthy()
   expect(screen.queryByRole('button', { name: 'Remove: Key for Tavily' })).toBeNull()
+})
+
+test('a saved key that is too short to show its end is still said to be there', async () => {
+  secrets = [{ name: 'Tavily', hint: '', from: 'saved' }]
+  await window.visit('/settings/tools', someone({ search_engine: 'Tavily' }))
+  expect(await screen.findByText('Saved')).toBeTruthy()
 })
 
 test('the choice says who gets to know what is searched for', () => {
