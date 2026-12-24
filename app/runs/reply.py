@@ -35,7 +35,7 @@ from app.providers.base import (
 )
 from app.runs import context, tokens
 from app.runs.feed import Feed
-from app.runs.parts import message_out
+from app.runs.parts import complete, message_out
 from app.runtime import Runtime
 from app.services import connections, files
 from app.tools.base import Tool, ToolContext, ToolFailed, ToolResult
@@ -267,6 +267,7 @@ class Reply:
 
     def _add_part(self, part: dict) -> int:
         self._end_thinking()
+        part = complete(part)
         self.parts.append(part)
         self.dirty = True
         index = len(self.parts) - 1

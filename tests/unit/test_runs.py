@@ -31,6 +31,7 @@ from app.providers.base import (
     UserTurn,
 )
 from app.runs.manager import NewChat, NewMessage, NewReply, NewRun, RunOptions
+from app.runs.parts import MessageOut
 from app.runs.reply import MAX_RESULT
 from app.services.user_settings import ModelRef
 from app.tools.base import Tool, ToolFailed, ToolResult
@@ -162,6 +163,7 @@ async def test_what_a_browser_builds_from_the_frames_is_what_was_saved(chat, mod
     reply = await chat.say("Find it")
     saved = (await chat.saved())[-1]
     assert saved.parts == reply["parts"]
+    assert MessageOut(**reply).model_dump(mode="json")["parts"] == reply["parts"], "a part has all its fields"
     assert [part["type"] for part in saved.parts] == ["reasoning", "text", "tool", "text", "sources"]
     assert saved.parts[0]["text"] == "Let me think\n\nNext"
     assert saved.parts[0]["ms"] is not None

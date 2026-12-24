@@ -4,7 +4,7 @@ import uuid
 from datetime import datetime
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, TypeAdapter
 
 from app.models import Message
 
@@ -109,6 +109,12 @@ Part = Annotated[
     Field(discriminator="type"),
 ]
 UserPart = Annotated[TextPart | FilePart | QuotePart | SkillPart, Field(discriminator="type")]
+_ANY_PART = TypeAdapter(Part)
+
+
+def complete(part: dict) -> dict:
+    """The same part with all its fields. Whoever reads a message can count on them being there."""
+    return _ANY_PART.validate_python(part).model_dump(mode="json")
 
 
 class ModelUsed(BaseModel):
