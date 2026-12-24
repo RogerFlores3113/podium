@@ -3,6 +3,7 @@ import { appearanceModule } from './appearance'
 import { chatsModule } from './chats'
 import { compareModule } from './compare'
 import { dataModule } from './data'
+import { diagramsModule } from './diagrams'
 import { filesModule } from './files'
 import { memoryModule } from './memory'
 import { modelsModule } from './models'
@@ -43,6 +44,7 @@ export const builtIn: Module[] = [
   previewModule,
   quoteModule,
   compareModule,
+  diagramsModule,
   pythonModule,
   shortcutsModule,
   dataModule,

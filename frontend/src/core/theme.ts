@@ -3,7 +3,7 @@ import type { Theme } from './module'
 import { slot } from './registry'
 import { me } from './me'
 import { ui, useUi } from './settings'
-import { remember } from './store'
+import { createStore, remember } from './store'
 
 /** With `follows` the computer decides between the two. Otherwise `light` is used all the time, whatever it is. */
 export interface ThemeChoice {
@@ -45,6 +45,9 @@ export function startTheme(): () => void {
   }
 }
 
+/** For what is drawn in the colours of the page, and has to be drawn again in others. */
+export const shownTheme = createStore(USUAL.light)
+
 let given: string[] = []
 
 export function show(theme: Theme): void {
@@ -58,5 +61,6 @@ export function show(theme: Theme): void {
   // The frame of an installed window has the colour of the sidebar.
   const side = getComputedStyle(page).getPropertyValue('--side').trim()
   document.querySelector('meta[name=theme-color]')?.setAttribute('content', side)
+  shownTheme.set(theme.id)
 }
 

@@ -1,0 +1,24 @@
+.diagram {
+  padding: var(--space-4);
+  overflow: auto;
+}
+.diagram img {
+  display: block;
+  /* What does not fit is made smaller only as long as it can still be read. After that it scrolls. */
+  width: max(0.7 * var(--natural), min(var(--natural), 100%));
+  height: auto;
+  margin: 0 auto;
+}
+.diagram-problem {
+  padding: var(--space-2) var(--space-4) var(--space-3);
+  color: var(--muted);
+  font-size: var(--fs-sm);
+  overflow-wrap: anywhere;
+}
+.diagram-large {
+  width: min(1200px, calc(100vw - var(--space-7)));
+}
+/* Twice as large as it was drawn if there is room, and never smaller than it was drawn. */
+.diagram-large img {
+  width: max(var(--natural), min(2 * var(--natural), 100%));
+}
