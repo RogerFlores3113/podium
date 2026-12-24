@@ -3,8 +3,10 @@
 import base64
 
 import pytest
+from botocore.exceptions import ClientError, EndpointConnectionError
 
 from app import appkey, paths
+from app.errors import Problem
 from app.services import encryption
 
 
@@ -50,7 +52,7 @@ class FakeKms:
 
     def decrypt(self, CiphertextBlob):
         if not CiphertextBlob.startswith(b"\x01\x02"):
-            raise RuntimeError("InvalidCiphertextException")
+            raise ClientError({"Error": {"Code": "InvalidCiphertextException"}}, "Decrypt")
         return {"Plaintext": CiphertextBlob[2:][::-1]}
 
 
@@ -67,6 +69,25 @@ def test_a_kms_key_that_is_gone_is_an_unreadable_secret(monkeypatch):
     monkeypatch.setattr(encryption, "_kms", lambda: FakeKms())
     with pytest.raises(encryption.UnreadableSecret):
         encryption.decrypt(b"\x09\x09 from a deleted key")
+
+
+@pytest.mark.parametrize(
+    "trouble",
+    [
+        EndpointConnectionError(endpoint_url="https://kms.example"),
+        ClientError({"Error": {"Code": "ThrottlingException"}}, "Decrypt"),
+    ],
+)
+def test_while_kms_does_not_answer_a_secret_is_not_called_lost(monkeypatch, trouble):
+    class SilentKms:
+        def decrypt(self, CiphertextBlob):
+            raise trouble
+
+    monkeypatch.setattr(encryption.settings, "kms_key_id", "key-1")
+    monkeypatch.setattr(encryption, "_kms", lambda: SilentKms())
+    with pytest.raises(Problem, match="Try again in a minute") as refused:
+        encryption.decrypt(b"\x01\x02 a good secret")
+    assert refused.value.status == 503
 
 
 @pytest.mark.parametrize(("secret", "hint"), [("sk-ant-1234567890abcd", "abcd"), ("short", ""), ("", "")])
