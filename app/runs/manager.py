@@ -17,6 +17,7 @@ from app.db import now
 from app.errors import Problem, invalid, not_found
 from app.models import Conversation, File, Message, Project, Skill
 from app.providers.base import Block, ModelInfo, Target
+from app.providers.profiles import responses_profile
 from app.runs import context
 from app.runs.feed import Feed
 from app.runs.parts import UserPart, file_ids, message_out, plain_text
@@ -200,7 +201,7 @@ class Run:
 
     async def _brief(self, order: _Order) -> Brief:
         options, settings, chat = self.options, self.settings, self.chat
-        provider_search = options.web and order.model.web_search and settings.search_engine in ("auto", "provider")
+        provider_search = self._provider_searches(order)
         scope = ToolScope(
             runtime=self.runtime,
             me=self.me,
@@ -244,6 +245,13 @@ class Run:
             params=options.params,
             context_limit=options.context_limit,
         )
+
+    def _provider_searches(self, order: _Order) -> bool:
+        """Its own search is the better one, but not at the price of all other tools."""
+        if not (self.options.web and order.model.web_search):
+            return False
+        wanted = self.settings.search_engine
+        return wanted == "provider" or (wanted == "auto" and responses_profile(order.target.preset).search_beside_tools)
 
     async def _name_chat(self) -> None:
         """The chat already shows its first words. A model finds something better, if that is wanted."""

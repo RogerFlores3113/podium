@@ -776,6 +776,25 @@ async def test_a_file_that_came_before_the_first_message_does_not_decide_what_th
         assert (await session.get(Conversation, chat.id)).temporary, "only the first message says what a chat is"
 
 
+@pytest.mark.parametrize(
+    ("preset", "engine", "searches"),
+    [("openai", "auto", True), ("xai", "auto", False), ("xai", "provider", True), ("openai", "duckduckgo", False)],
+)
+async def test_the_provider_searches_only_where_that_leaves_the_other_tools(
+    chat, model, runtime, preset, engine, searches
+):
+    async with runtime.db.write() as session:
+        await session.execute(
+            update(Connection).values(preset=preset, models=[{"id": "small", "context": 32_000, "web_search": True}])
+        )
+        await session.execute(update(User).values(settings={"name_chats": "first_words", "search_engine": engine}))
+    await chat.say("What is new?", web=True)
+    request = model.requests[0]
+    assert request.web_search is searches
+    assert ("web_search" in {tool.name for tool in request.tools}) is not searches
+    assert "save_memory" in {tool.name for tool in request.tools}
+
+
 async def test_a_chat_is_named_by_its_first_words_and_then_by_the_model(chat, model, runtime):
     await with_model_names(runtime)
     model.will(TextDelta("Sure."), Done("stop"))
