@@ -4,8 +4,9 @@ import logging
 
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, Response
 from starlette.exceptions import HTTPException
+from starlette.requests import ClientDisconnect
 
 logger = logging.getLogger(__name__)
 
@@ -56,6 +57,11 @@ async def _on_http_error(_request: Request, error: HTTPException) -> JSONRespons
     return answer(Problem(error.status_code, "http", str(error.detail)))
 
 
+async def _on_gone(_request: Request, _error: ClientDisconnect) -> Response:
+    """The browser went away in the middle of an upload. Nobody reads this answer, and nothing is broken."""
+    return Response(status_code=499)
+
+
 async def _on_crash(request: Request, error: Exception) -> JSONResponse:
     logger.error("%s %s failed", request.method, request.url.path, exc_info=error)
     return answer(Problem(500, "crash", "Something went wrong inside Podium. The log has the details."))
@@ -65,4 +71,5 @@ def install(app: FastAPI) -> None:
     app.add_exception_handler(Problem, _on_problem)
     app.add_exception_handler(RequestValidationError, _on_invalid_request)
     app.add_exception_handler(HTTPException, _on_http_error)
+    app.add_exception_handler(ClientDisconnect, _on_gone)
     app.add_exception_handler(Exception, _on_crash)

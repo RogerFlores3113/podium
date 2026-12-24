@@ -4,6 +4,7 @@ import httpx2
 import pytest
 from fastapi import FastAPI
 from pydantic import BaseModel
+from starlette.requests import ClientDisconnect
 
 from app import errors
 from app.errors import Problem, not_found
@@ -29,6 +30,10 @@ async def browser():
     @app.get("/crash")
     async def crash():
         raise RuntimeError("key sk-12345 is wrong")
+
+    @app.get("/left")
+    async def left():
+        raise ClientDisconnect
 
     @app.post("/body")
     async def body(body: Body):
@@ -67,3 +72,8 @@ async def test_a_wrong_request_names_the_field(browser):
     assert answer.status_code == 422
     assert answer.json()["error"]["detail"].startswith("size:")
     assert (await browser.put("/body")).json()["error"]["kind"] == "http"
+
+
+async def test_a_browser_that_goes_away_is_no_crash(browser, caplog):
+    assert (await browser.get("/left")).status_code == 499
+    assert caplog.records == []
