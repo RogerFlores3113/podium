@@ -113,6 +113,17 @@ test('nesting without end does not crash the page', () => {
   expect(container.querySelectorAll('blockquote').length).toBeLessThan(30)
 })
 
+test('of 2,000 lines of code only the last few are drawn again while it grows', () => {
+  const lines = (count: number) => Array.from({ length: count }, (_, line) => `line ${line}`).join('\n')
+  const { container, rerender } = render(<Markdown text={`\`\`\`text\n${lines(2000)}`} live />)
+  const before = [...container.querySelectorAll('.code-box')].map(box => box.firstChild)
+  rerender(<Markdown text={`\`\`\`text\n${lines(2001)}`} live />)
+  const after = [...container.querySelectorAll('.code-box')]
+  expect(container.querySelector('code')!.textContent).toBe(lines(2001))
+  expect([before.length, after.length]).toEqual([40, 41])
+  expect(after.slice(0, 39).every((box, index) => box.firstChild === before[index])).toBe(true)
+})
+
 test('lines are put into boxes that make the same text again', () => {
   for (const text of ['', 'a', 'a\n', 'a\nb', 'a\nb\n', 'a\nb\nc\n\n']) {
     expect(splitLines(text, 2).join('')).toBe(text)
