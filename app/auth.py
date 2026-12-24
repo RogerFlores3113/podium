@@ -10,7 +10,6 @@ Hosted Podium accepts Clerk tokens and its own guest tokens.
 import asyncio
 import hashlib
 import hmac
-import secrets
 import time
 import uuid
 from collections import deque
@@ -26,7 +25,6 @@ from app.errors import Problem, signed_out
 from app.models import LOCAL_USER, User
 
 SESSION_SECONDS = 400 * 24 * 3600
-LAUNCH_SECONDS = 5 * 60
 GUEST = "guest_"
 
 
@@ -43,11 +41,6 @@ def _session_purpose() -> str:
 
 def new_session() -> str:
     return appkey.sign(_session_purpose(), {"user": LOCAL_USER}, SESSION_SECONDS)
-
-
-def new_launch_code() -> str:
-    """Made by the `podium` command, which can read the app key, and good for one sign-in."""
-    return appkey.sign("launch", {"once": secrets.token_urlsafe(16)}, LAUNCH_SECONDS)
 
 
 class SignInDesk:

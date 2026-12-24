@@ -5,9 +5,11 @@ from pathlib import Path
 from typing import Literal
 
 from dotenv import dotenv_values
+from platformdirs import user_data_dir
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
-ENV_FILE = Path(".env")
+# Never the current folder: that can be somebody's project, and its .env could choose the key that signs sessions.
+ENV_FILE = Path(os.environ.get("PODIUM_DATA_DIR") or user_data_dir("podium", appauthor=False)) / ".env"
 
 
 class Settings(BaseSettings):
@@ -56,8 +58,8 @@ class Settings(BaseSettings):
     def resolve_database_url(self, data_dir: Path) -> str:
         """The database to open.
 
-        Local mode ignores DATABASE_URL on purpose: many developers have one in their shell or in
-        the folder they start Podium from, and it belongs to another project.
+        Local mode ignores DATABASE_URL on purpose: many developers have one in their shell, and it
+        belongs to another project.
         """
         if self.podium_database_url:
             return self.podium_database_url
@@ -69,7 +71,7 @@ class Settings(BaseSettings):
 
 
 def environment_value(name: str) -> str:
-    """A variable from the shell, else from the .env file. Empty when it is in neither.
+    """A variable from the shell, else from the .env file in the data folder. Empty when it is in neither.
 
     `KEY= # your key here` is how example files mark an empty value, but dotenv returns the comment.
     """

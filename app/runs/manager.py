@@ -301,9 +301,12 @@ class RunManager:
         self._runs: dict[uuid.UUID, Run] = {}
         self._tasks: set[asyncio.Task] = set()
         self._starting: set[uuid.UUID] = set()  # chats whose run is being set up
+        self._closing = False
 
     async def start(self, me: Identity, wanted: NewRun) -> Run:
         """Saves the message, begins the replies and returns at once."""
+        if self._closing:
+            raise Problem(503, "closing", "Podium is closing. Start it again to go on.")
         first = wanted.replies[0].id
         for run in self._runs.values():
             if run.chat.id != wanted.chat_id:
@@ -342,6 +345,7 @@ class RunManager:
 
     async def close(self) -> None:
         """Podium is ending. What was written so far is saved and marked as cut off."""
+        self._closing = True
         for run in self._runs.values():
             run.stop("interrupted")
         if self._tasks:

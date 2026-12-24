@@ -2,10 +2,13 @@
 
 import asyncio
 import sqlite3
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from pathlib import Path
 
 from sqlalchemy import inspect, text
 from sqlalchemy.engine import make_url
+from sqlalchemy.ext.asyncio import AsyncConnection
 
 from app import models, search  # noqa: F401  (both add to Base.metadata)
 from app.db import Base, Database, now
@@ -33,22 +36,42 @@ class OtherDatabase(RuntimeError):
 
 
 async def prepare(db: Database) -> None:
-    """Safe to run on every start."""
+    """Safe to run on every start, also by several processes at once."""
     if db.is_sqlite:
         private_file(Path(make_url(db.url).database))
-    async with db.writer.begin() as connection:
+    async with _alone(db) as connection:
         version = await connection.run_sync(_version)
         if version is None:
             await connection.run_sync(_create)
-            return
-    if version == NEWEST:
+        elif version not in KNOWN:
+            message = f"This data was last used by a newer Podium (schema {version}). Update Podium to open it."
+            raise NewerDatabase(message)
+        elif version != NEWEST:
+            if db.is_sqlite:  # nothing has changed yet and nobody else can write, so this is the state to go back to
+                await asyncio.to_thread(back_up, Path(make_url(db.url).database), version)
+            await connection.run_sync(_upgrade)
+            if db.is_sqlite and (lost := (await connection.exec_driver_sql("PRAGMA foreign_key_check")).fetchall()):
+                raise RuntimeError(f"The upgrade left rows that point nowhere: {lost[:3]}")
+
+
+@asynccontextmanager
+async def _alone(db: Database) -> AsyncIterator[AsyncConnection]:
+    """One transaction that no other start can overlap: all of an upgrade happens, or nothing of it."""
+    if not db.is_sqlite:
+        async with db.writer.begin() as connection:
+            await connection.execute(text("SELECT pg_advisory_xact_lock(7635)"))
+            yield connection
         return
-    if version not in KNOWN:
-        raise NewerDatabase(f"This data was last used by a newer Podium (schema {version}). Update Podium to open it.")
-    if db.is_sqlite:
-        await asyncio.to_thread(back_up, Path(make_url(db.url).database), version)
-    async with db.writer.begin() as connection:
-        await connection.run_sync(_upgrade)
+    # An upgrade that rebuilds a table drops the old one, and with foreign keys on SQLite then deletes
+    # every row that points to it. The setting is ignored inside a transaction, so it changes before.
+    async with db.writer.connect() as connection:
+        driver = (await connection.get_raw_connection()).driver_connection
+        await driver.execute("PRAGMA foreign_keys = OFF")
+        try:
+            async with connection.begin():
+                yield connection
+        finally:
+            await driver.execute("PRAGMA foreign_keys = ON")
 
 
 def _version(connection) -> str | None:

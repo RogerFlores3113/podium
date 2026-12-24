@@ -3,8 +3,10 @@
 import os
 import stat
 import time
+from concurrent.futures import ThreadPoolExecutor
 
 import pytest
+from filelock import Timeout
 
 from app import appkey, paths
 
@@ -38,6 +40,41 @@ def test_the_app_key_is_made_once_and_only_its_owner_can_read_it(data_dir):
     assert appkey.app_key() == first
     assert len(first) == 32
     assert mode_of(data_dir / "app.key") == 0o600
+
+
+def test_starts_at_the_same_moment_agree_on_one_key(data_dir):
+    folder = paths.data_dir()
+    with ThreadPoolExecutor(8) as starts:
+        keys = set(starts.map(lambda _: appkey._from_file(), range(8)))
+    assert len(keys) == 1
+    assert [file.name for file in folder.iterdir()] == ["app.key"]
+
+
+def test_a_crash_while_the_key_is_written_leaves_no_half_key(data_dir, monkeypatch):
+    def crash(_handle):
+        raise OSError("power cut")
+
+    monkeypatch.setattr(os, "fsync", crash)
+    with pytest.raises(OSError, match="power cut"):
+        appkey.app_key()
+    assert not (data_dir / "app.key").exists()
+    monkeypatch.undo()
+
+
+def test_a_file_system_without_links_gets_a_key_too(data_dir, monkeypatch):
+    def refuse(*_):
+        raise PermissionError("links are not supported")
+
+    monkeypatch.setattr(os, "link", refuse)
+    assert len(appkey.app_key()) == 32
+    assert [file.name for file in data_dir.iterdir()] == ["app.key"]
+
+
+def test_only_one_podium_holds_the_data_folder(data_dir):
+    with paths.folder_lock().acquire(blocking=False), pytest.raises(Timeout):
+        paths.folder_lock().acquire(blocking=False)
+    with paths.folder_lock().acquire(blocking=False):
+        assert (data_dir / "podium.lock").exists()
 
 
 def test_a_damaged_app_key_file_is_reported_instead_of_replaced(data_dir):

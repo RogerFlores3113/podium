@@ -1,31 +1,39 @@
 """Starting Podium for real, as its own process."""
 
+import asyncio
 import os
 import re
 import signal
-import socket
 import subprocess
 import sys
 import threading
 import time
+import uuid
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
 import httpx2
 import pytest
+from sqlalchemy import select
 
 from app import cli
+from app.auth import new_session
 from app.config import settings
+from app.db import Database
+from app.models import Connection, Message
+from app.providers.base import TextDelta
+from tests.fakes.scripted import ScriptedAdapter
 
 
 def free_port() -> int:
-    return cli.free_port("127.0.0.1")
+    with cli.listen("127.0.0.1", 0) as listening:
+        return listening.getsockname()[1]
 
 
 class Started:
     def __init__(self, data_dir, *arguments, **environment):
         self.process = subprocess.Popen(
             [sys.executable, "-m", "app.cli", "--no-browser", *arguments],
-            env=os.environ | {"PODIUM_DATA_DIR": str(data_dir), "PYTHONUNBUFFERED": "1", **environment},
+            env=os.environ | {"PODIUM_DATA_DIR": str(data_dir), **environment},
             stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT,
             text=True,
@@ -67,7 +75,8 @@ def test_podium_starts_signs_in_and_stops_cleanly(start, tmp_path):
     podium = start("--port", str(free_port()))
     assert sign_in(podium.read_link()).status_code == 200
     assert (tmp_path / "data" / "port").exists()
-    podium.stop()
+    assert podium.stop() == 0
+    assert "Traceback" not in podium.process.stdout.read()
     assert not (tmp_path / "data" / "port").exists()
 
 
@@ -80,6 +89,25 @@ def test_a_second_start_only_makes_a_new_link_to_the_first(start):
     assert second.process.wait(timeout=10) == 0
     assert second_link.split("#")[0] == first_link.split("#")[0]
     assert sign_in(second_link).status_code == 200
+
+
+def test_starts_at_the_same_moment_end_in_one_podium_with_a_link_for_each(start):
+    port = str(free_port())
+    several = [start("--port", port) for _ in range(4)]
+    links = [podium.read_link() for podium in several]
+    assert len({link.split("#")[0] for link in links}) == 1
+    assert [sign_in(link).status_code for link in links] == [200] * 4
+    time.sleep(0.2)
+    assert sum(podium.process.poll() is None for podium in several) == 1
+
+
+def test_a_project_folder_cannot_choose_the_settings(tmp_path):
+    """A cloned project's .env could otherwise set the key that signs sessions."""
+    (tmp_path / ".env").write_text("PODIUM_SECRET_KEY=known\nPODIUM_ALLOWED_HOSTS=evil.example\n")
+    code = "from app.config import settings; print([settings.podium_secret_key, settings.allowed_hosts])"
+    environment = os.environ | {"PYTHONPATH": os.getcwd(), "PODIUM_DATA_DIR": str(tmp_path / "data")}
+    run = subprocess.run([sys.executable, "-c", code], cwd=tmp_path, env=environment, capture_output=True, text=True)
+    assert run.stdout.strip() == "['', []]"
 
 
 def test_open_says_so_when_podium_is_not_running(start):
@@ -136,12 +164,82 @@ def test_hosted_mode_is_not_started_by_the_command(monkeypatch, capsys):
     assert "uvicorn" in capsys.readouterr().err
 
 
-def test_a_taken_port_is_not_free():
-    with socket.socket() as taken:
-        taken.bind(("127.0.0.1", 0))
-        taken.listen()
-        assert not cli.is_free("127.0.0.1", taken.getsockname()[1])
-    assert cli.is_free("127.0.0.1", free_port())
+def test_the_next_port_is_used_when_the_usual_one_is_taken():
+    port = free_port()
+    with cli.listen("127.0.0.1", port) as first, cli.listen("127.0.0.1", port) as second:
+        assert first.getsockname()[1] == port
+        assert port < second.getsockname()[1] <= port + 9
+
+
+async def test_ending_podium_saves_a_reply_that_is_still_being_written(monkeypatch):
+    model = ScriptedAdapter()
+    model.will(TextDelta("half"), asyncio.Event())
+    monkeypatch.setattr("app.runs.reply.adapter_for", lambda _protocol: model)
+    monkeypatch.setattr("app.main.settings.podium_password", "open sesame")
+    listening = cli.listen("127.0.0.1", free_port())
+    port = listening.getsockname()[1]
+    server = cli._server(port)
+    serving = asyncio.create_task(server.serve(sockets=[listening]))
+    while not server.started:
+        await asyncio.sleep(0.01)
+    runtime = server.config.app.state.runtime
+    async with runtime.db.write() as session:
+        connection = Connection(
+            user_id="local", name="A", preset="custom", protocol="openai-chat", base_url="http://model"
+        )
+        session.add(connection)
+    headers = {"Authorization": f"Bearer {new_session()}"}
+    body = {
+        "chat_id": str(uuid.uuid4()),
+        "message": {"id": str(uuid.uuid4()), "parts": [{"type": "text", "text": "Hi"}]},
+        "replies": [{"id": str(uuid.uuid4()), "model": {"connection_id": str(connection.id), "model_id": "m"}}],
+    }
+    async with (
+        httpx2.AsyncClient(base_url=f"http://127.0.0.1:{port}", headers=headers, trust_env=False) as browser,
+        browser.stream("POST", "/api/runs", json=body) as reply,
+    ):
+        lines = reply.aiter_lines()
+        while "half" not in await anext(lines):
+            pass
+        began = time.perf_counter()
+        server.should_exit = True
+        rest = [line async for line in lines if line]
+        await serving
+    assert time.perf_counter() - began < 2
+    assert '"status":"interrupted"' in rest[-2] and '"type":"end"' in rest[-1]
+    database = Database(runtime.db.url)
+    async with database.read() as session:
+        kept = await session.scalar(select(Message).where(Message.role == "assistant"))
+    await database.close()
+    assert (kept.content, kept.status) == ("half", "interrupted")
+
+
+@pytest.mark.parametrize(
+    ("variables", "opens"),
+    [({"DISPLAY": ":0"}, True), ({}, False), ({"DISPLAY": ":0", "SSH_CONNECTION": "x"}, False)],
+)
+def test_no_browser_is_opened_where_nobody_would_see_it(monkeypatch, variables, opens):
+    for name in ("DISPLAY", "WAYLAND_DISPLAY", "SSH_CONNECTION", "CI"):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setattr(sys, "platform", "linux")
+    for name, value in variables.items():
+        monkeypatch.setenv(name, value)
+    assert cli.can_open_browser() is opens
+
+
+def test_over_ssh_the_way_in_is_printed(monkeypatch, capsys):
+    monkeypatch.setenv("SSH_CONNECTION", "10.0.0.1 50000 10.0.0.2 22")
+    cli.show(7635, browser=True)
+    printed = capsys.readouterr().out
+    assert "/#code=" in printed and "ssh -L 7635:127.0.0.1:7635" in printed
+
+
+@pytest.mark.parametrize(
+    ("version", "faulty"),
+    [((3, 45, 1), True), ((3, 44, 6), False), ((3, 50, 7), False), ((3, 51, 2), True), ((3, 51, 3), False)],
+)
+def test_versions_of_sqlite_with_the_wal_fault_are_known(version, faulty):
+    assert cli.has_wal_fault(version) is faulty
 
 
 def test_podium_is_ready_within_two_seconds(start):

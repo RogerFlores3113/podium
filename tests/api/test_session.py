@@ -3,7 +3,7 @@
 import pytest
 
 from app import appkey
-from app.auth import new_launch_code
+from app.launch import new_launch_code
 from app.config import settings
 
 

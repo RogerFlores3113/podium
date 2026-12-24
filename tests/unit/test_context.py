@@ -124,7 +124,10 @@ async def test_ids_and_replay_are_kept_for_the_model_that_made_them_only():
 
 
 def words(count: int) -> str:
-    return "x" * int(count * tokens.BYTES_PER_TOKEN)
+    """Text of this many tokens, as Podium counts them."""
+    text = "word " * int(count / 0.82)
+    assert abs(tokens.of_text(text) - count) <= 2
+    return text
 
 
 def talk(pairs: int, size: int = 100) -> list:

@@ -84,6 +84,11 @@ async def test_every_address_opens_the_same_page_and_its_policy_blocks_other_sit
         assert answer.headers["cache-control"] == "no-cache"
 
 
+async def test_the_name_localhost_leads_to_the_address_where_the_browser_is_signed_in(site):
+    answer = await site.get("http://localhost:7635/c/123?find=bread")
+    assert answer.headers["location"] == "http://127.0.0.1:7635/c/123?find=bread"
+
+
 async def test_built_files_are_cached_for_good_and_missing_ones_are_errors(site):
     assert "immutable" in (await site.get("/assets/app-1234.js")).headers["cache-control"]
     assert (await site.get("/assets/app-0000.js")).status_code == 404

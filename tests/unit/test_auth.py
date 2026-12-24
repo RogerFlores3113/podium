@@ -8,8 +8,9 @@ import pytest
 from sqlalchemy import func, select
 
 from app import auth, config
-from app.auth import Identity, SignInDesk, identify, new_guest, new_launch_code, new_session
+from app.auth import Identity, SignInDesk, identify, new_guest, new_session
 from app.errors import Problem
+from app.launch import new_launch_code
 from app.models import User
 
 

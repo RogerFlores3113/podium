@@ -11,6 +11,7 @@ import json
 import os
 import secrets
 import time
+from pathlib import Path
 
 from app import paths
 from app.config import settings
@@ -44,18 +45,30 @@ def _from_environment() -> bytes | None:
 
 def _from_file() -> bytes:
     path = paths.data_dir() / "app.key"
-    try:
-        handle = os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
-    except FileExistsError:
-        key = path.read_bytes()
-        if len(key) != _KEY_BYTES:
-            message = f"{path} is damaged. Restore it from a backup, or delete it and enter your keys again."
-            raise BadAppKey(message) from None
-        return key
-    key = secrets.token_bytes(_KEY_BYTES)
-    with os.fdopen(handle, "wb") as file:
-        file.write(key)
+    if not path.exists():
+        _write_new_key(path)
+    key = path.read_bytes()
+    if len(key) != _KEY_BYTES:
+        raise BadAppKey(f"{path} is damaged. Restore it from a backup, or delete it and enter your keys again.")
     return key
+
+
+def _write_new_key(path: Path) -> None:
+    """Whole or not at all, and never over a key that another start made a moment ago."""
+    draft = path.with_name(f".app.key.{secrets.token_hex(4)}")
+    with os.fdopen(os.open(draft, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600), "wb") as file:
+        file.write(secrets.token_bytes(_KEY_BYTES))
+        file.flush()
+        os.fsync(file.fileno())
+    try:
+        os.link(draft, path)
+    except FileExistsError:
+        pass
+    except OSError:  # a file system without links
+        if not path.exists():
+            draft.rename(path)
+    finally:
+        draft.unlink(missing_ok=True)
 
 
 def derive(purpose: str) -> bytes:

@@ -9,6 +9,7 @@ dependencies = [
     "alembic>=1.18.4",
     "cryptography>=46.0.5",
     "fastapi>=0.168",
+    "filelock>=3.20",
     "httptools>=0.7",
     "httpx2>=2.18",
     "mcp>=2.4.1,<3",

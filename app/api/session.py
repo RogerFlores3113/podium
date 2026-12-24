@@ -1,7 +1,5 @@
 """Signing in, and the check that tells this Podium apart from another program on the same port."""
 
-import hashlib
-import hmac
 from importlib.metadata import version
 from typing import Literal
 
@@ -14,6 +12,7 @@ from app.api.deps import App, Me
 from app.auth import SESSION_SECONDS, new_guest
 from app.config import settings
 from app.errors import Problem
+from app.launch import health_proof
 from app.services import user_settings
 from app.services.user_settings import UserSettings
 
@@ -103,8 +102,3 @@ async def health(app: App, nonce: str = "") -> Health:
     async with app.db.read() as session:
         await session.execute(text("SELECT 1"))
     return Health(version=version("podium"), proof=health_proof(nonce, app.port))
-
-
-def health_proof(nonce: str, port: int) -> str:
-    """Only this install can make it. Tied to the port, so another program cannot pass one along."""
-    return hmac.new(appkey.derive("health"), f"{nonce}:{port}".encode(), hashlib.sha256).hexdigest()

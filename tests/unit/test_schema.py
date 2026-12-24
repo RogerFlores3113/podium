@@ -1,5 +1,6 @@
 """New databases start complete. Old ones are carried over without losing a message."""
 
+import asyncio
 import json
 import re
 import struct
@@ -10,6 +11,8 @@ from pathlib import Path
 import pytest
 from alembic import command
 from alembic.config import Config
+from alembic.migration import MigrationContext
+from alembic.operations import Operations
 from alembic.script import ScriptDirectory
 from sqlalchemy import select, text
 
@@ -250,7 +253,6 @@ async def test_old_chats_and_files_can_be_searched(carried_over):
 async def test_a_carried_over_database_has_the_same_tables_as_a_new_one(carried_over):
     def differences(connection):
         from alembic.autogenerate import compare_metadata
-        from alembic.migration import MigrationContext
 
         context = MigrationContext.configure(connection, opts={"compare_type": True, "compare_server_default": True})
         return [
@@ -280,6 +282,53 @@ async def test_a_failed_upgrade_leaves_the_old_tables_untouched(postgres_url, mo
         assert await session.scalar(text("SELECT version_num FROM alembic_version")) == OLD_HEAD
         assert await session.scalar(text("SELECT count(*) FROM messages WHERE role = 'tool'")) == 1
     await db.close()
+
+
+def rebuild_chats(connection):
+    """What Alembic does on SQLite for almost any change of a column."""
+    with Operations(MigrationContext.configure(connection)).batch_alter_table("conversations", recreate="always"):
+        pass
+
+
+@pytest.fixture
+async def one_message(tmp_path):
+    """A SQLite database of an older version with a chat and its message."""
+    db = sqlite_at(tmp_path / "podium.db")
+    await prepare(db)
+    async with db.write() as session:
+        chat = models.Conversation(user_id="local", title="Kept")
+        session.add(chat)
+        await session.flush()
+        session.add(models.Message(conversation_id=chat.id, user_id="local", role="user", content="hello"))
+        await session.execute(text("UPDATE alembic_version SET version_num = :old"), {"old": OLD_HEAD})
+    yield db
+    await db.close()
+
+
+async def test_an_upgrade_that_rebuilds_a_table_keeps_what_points_to_it(one_message, monkeypatch):
+    monkeypatch.setattr(schema, "_upgrade", rebuild_chats)
+    await prepare(one_message)
+    async with one_message.write() as session:
+        assert await session.scalar(select(models.Message.content)) == "hello"
+        assert await session.scalar(text("PRAGMA foreign_keys")) == 1
+
+
+async def test_an_upgrade_that_loses_a_row_others_point_to_is_undone(one_message, monkeypatch):
+    monkeypatch.setattr(schema, "_upgrade", lambda connection: connection.execute(text("DELETE FROM conversations")))
+    with pytest.raises(RuntimeError, match="point nowhere"):
+        await prepare(one_message)
+    async with one_message.read() as session:
+        assert await session.scalar(select(models.Conversation.title)) == "Kept"
+
+
+@needs_postgres
+async def test_several_copies_can_start_on_an_empty_database_at_once(postgres_url):
+    copies = [Database(postgres_url) for _ in range(4)]
+    await asyncio.gather(*(prepare(db) for db in copies))
+    async with copies[0].read() as session:
+        assert list(await session.scalars(text("SELECT version_num FROM alembic_version"))) == [NEWEST]
+    for db in copies:
+        await db.close()
 
 
 def test_the_carry_over_sql_never_names_a_person():

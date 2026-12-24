@@ -4,8 +4,10 @@ from os.path import normpath
 from pathlib import Path
 
 from fastapi import FastAPI
-from fastapi.responses import FileResponse, HTMLResponse, Response
+from fastapi.requests import Request
+from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse, Response
 
+from app.config import settings
 from app.errors import not_found
 
 CONTENT_POLICY = "; ".join(
@@ -36,9 +38,12 @@ def install(app: FastAPI, folder: Path) -> None:
     folder = folder.resolve()
 
     @app.get("/{path:path}", include_in_schema=False)
-    def page(path: str) -> Response:
+    def page(path: str, request: Request) -> Response:
         if path.split("/", 1)[0] in ("api", "mcp"):
             raise not_found("address")
+        if request.url.hostname == "localhost" and settings.podium_host == "127.0.0.1" and not settings.hosted:
+            # Browsers keep separate storage for the two names, so a sign-in under one is unknown to the other.
+            return RedirectResponse(request.url.replace(hostname="127.0.0.1"))
         file = Path(normpath(folder / path))
         if path and file.is_relative_to(folder) and file.is_file():
             # File names under assets/ change with their content.

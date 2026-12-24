@@ -21,6 +21,7 @@ SQLITE_PRAGMAS = {
     "synchronous": "NORMAL",  # a power cut can lose the last moments, never damage the file
     "busy_timeout": 5000,
     "foreign_keys": "ON",
+    "secure_delete": "ON",  # what is deleted is overwritten, not only forgotten
     "cache_size": -32000,
     "temp_store": "MEMORY",
     "journal_size_limit": 64 * 1024 * 1024,

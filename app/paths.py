@@ -3,6 +3,7 @@
 import os
 from pathlib import Path
 
+from filelock import FileLock
 from platformdirs import user_data_dir
 
 from app.config import settings
@@ -30,3 +31,8 @@ def data_dir() -> Path:
     `~/Library/Application Support/podium` or `~/.local/share/podium`.
     """
     return private_dir(settings.podium_data_dir or Path(user_data_dir("podium", appauthor=False)))
+
+
+def folder_lock() -> FileLock:
+    """Held by the Podium that uses the data folder. The system lets go of it however that one ends."""
+    return FileLock(data_dir() / "podium.lock")

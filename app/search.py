@@ -92,21 +92,25 @@ _FIND_MESSAGES = {
             JOIN messages m ON m.seq = f.rowid
             JOIN conversations c ON c.id = m.conversation_id
             WHERE messages_fts MATCH :query AND c.user_id = :user_id AND NOT c.temporary
-            ORDER BY score LIMIT :limit
+            ORDER BY {order} LIMIT :limit
         ) best
         JOIN messages_fts ON messages_fts.rowid = best.seq AND messages_fts MATCH :query
         JOIN messages m ON m.seq = best.seq
         ORDER BY best.score
     """,
+    # Ranking reads every match again, so only the newest 1,000 are ranked. A common word has far more.
     "postgresql": f"""
         WITH typed AS (SELECT to_tsquery('simple', :query) AS query),
-        best AS (
-            SELECT m.id, m.conversation_id, left(m.content, 200000) AS content,
-                   ts_rank_cd({_POSTGRES_VECTOR.format(row="m.")}, typed.query, 1) AS score, m.seq
-            FROM typed, messages m JOIN conversations c ON c.id = m.conversation_id
-            WHERE {_POSTGRES_VECTOR.format(row="m.")} @@ typed.query AND m.status <> 'running'
+        recent AS MATERIALIZED (
+            SELECT m.id, m.conversation_id, m.seq, left(m.content, 200000) AS content
+            FROM messages m JOIN conversations c ON c.id = m.conversation_id
+            WHERE {_POSTGRES_VECTOR.format(row="m.")} @@ to_tsquery('simple', :query) AND m.status <> 'running'
               AND c.user_id = :user_id AND NOT c.temporary
-            ORDER BY score DESC, m.seq DESC LIMIT :limit
+            ORDER BY m.seq DESC LIMIT 1000
+        ),
+        best AS (
+            SELECT recent.*, ts_rank_cd(to_tsvector('simple', content), typed.query, 1) AS score
+            FROM recent, typed ORDER BY score DESC, seq DESC LIMIT :limit
         )
         SELECT best.id, best.conversation_id,
                ts_headline('simple', best.content, typed.query,
@@ -122,9 +126,10 @@ async def find_messages(session: AsyncSession, user_id: str, typed: str, limit: 
     query = _query(typed, dialect, any_word=False)
     if not query:
         return []
-    # One or two letters match most of the history. Newest first avoids ranking all of it.
-    score = "-m.seq" if len(typed.strip()) < 3 else "f.rank"
-    statement = text(_FIND_MESSAGES[dialect].replace("{score}", score))
+    # One or two letters match most of the history. Newest first avoids ranking all of it, and only the
+    # plain row number lets the index stop after the first few.
+    score, order = ("-m.seq", "f.rowid DESC") if len(typed.strip()) < 3 else ("f.rank", "f.rank")
+    statement = text(_FIND_MESSAGES[dialect].replace("{score}", score).replace("{order}", order))
     rows = await session.execute(statement, {"query": query, "user_id": user_id, "limit": limit})
     return [MessageHit(_uuid(row.id), _uuid(row.conversation_id), row.snippet) for row in rows]
 
