@@ -69,10 +69,11 @@ token), where secrets are encrypted (a key file, or KMS) and where files live (a
 S3). Hosted also switches off what is only safe on your own computer: starting MCP programs,
 modules from a folder, and addresses inside the network. The rest of the code never asks.
 
-`podium` always starts in local mode unless `PODIUM_MODE=hosted`. The ASGI app used by
-Docker and ECS picks hosted when `CLERK_JWKS_URL` is set. A deployment that forgets it
-does not fall open: local mode refuses every Host that is not loopback, and refuses to
-listen on another interface without a password.
+Changed: `podium` only runs in local mode. With `PODIUM_MODE=hosted` or `CLERK_JWKS_URL` it
+says how hosted Podium is started, and ends. The ASGI app that ECS runs picks hosted when
+`CLERK_JWKS_URL` is set. A deployment that forgets it does not fall open: in local mode nobody
+gets in without the code that `podium` prints or the password, and foreign names in `Host` are
+refused. The command `podium` also refuses to listen on another interface without a password.
 
 `DATABASE_URL` is read only in hosted mode. Developers often have one in their shell or in
 the folder they happen to be in, and Podium must not write to it. Local mode uses
@@ -168,9 +169,10 @@ one task per server that connects, reconnects and never lets a broken server hol
   of all of them.
 
 **Server.** `/mcp` (Streamable HTTP) and `podium mcp` (stdio) offer search_chats, read_chat,
-search_files, search_memories, save_memory and ask_model. Off until switched on, and each tool can be
-switched off. `/mcp` needs a token made in Settings. `podium mcp` runs on the same computer as the same
-person, so it needs none. A memory saved from outside waits until it is accepted.
+search_files, search_memories, save_memory, list_models, ask_model and the saved prompts. Each can be
+switched off, and ask_model is off at first because it can cost money. `/mcp` is off until switched on and
+needs a token made in Settings. `podium mcp` runs on the same computer as the same person, so it needs
+neither. A memory saved from outside waits until it is accepted.
 
 ### 3.7 Vite and React instead of Next.js
 
@@ -204,9 +206,9 @@ text with the same renderer.
 ### 3.9 The interface is a registry of modules
 
 The shell knows only named slots (sidebar, composer, message actions, message parts, code
-blocks, side panel, settings pages, commands). Every feature is a folder that fills slots and
-can be switched off in Settings. The chat itself is built the same way, so there is one way to
-add something.
+blocks, side panel, settings pages, commands). Every feature is a folder that fills slots, and
+all but ten, without which Podium would be no chat app, can be switched off in Settings. The chat
+itself is built the same way, so there is one way to add something.
 
 | Option | For | Against |
 |---|---|---|
@@ -219,7 +221,7 @@ add something.
 Podium's warm paper and espresso, with talent-tracker's rules: colour marks state only, one
 primary button per view, tokens for every value, settings save themselves, short plain words.
 
-- The gold stays as the fill of the one primary button, now with dark ink on it (7.6:1; white on
+- The gold stays as the fill of the one primary button, now with dark ink on it (7.2:1; white on
   gold was 2.7:1). Text, links and focus use a deeper amber (5.4:1).
 - Two tokens differ from talent-tracker for that reason: `--fill` and `--fill-text`.
 - Themes: Podium light and dark, plus talent-tracker's Sunset, Forest, Ocean, Midnight and
@@ -237,8 +239,8 @@ What can go wrong on a personal computer, and what stops it:
 | Another program or person on the computer | Every request needs a session. The browser gets one through a one-time code from `podium`. The data folder and key file are readable by you only |
 | A stolen database file | Keys, headers and sign-ins are encrypted (changed: with Fernet, which is AES-128-CBC with HMAC-SHA256 and leaves nothing to get wrong, or with KMS when hosted) with a key that is not in the database. The API never returns a key, only its last four characters |
 | A key ends up at the wrong company | A key belongs to one connection and is only sent to its address. Changing the address asks for the key again. A test watches every request a chat makes |
-| Text from a page, file or tool gives the model orders | Tools that act ask first. Pictures from the web are not loaded, because their address can carry text away. Links show where they lead |
-| HTML written by a model | Runs in a sandboxed frame without an origin, under a policy that allows no network. WebRTC ignores such a policy, so a `Connection-Allowlist` closes it where the browser knows this header (Chrome and Edge) |
+| Text from a page, file or tool gives the model orders | Changed: tools of MCP servers ask first. Podium's own only ask once a chat holds such a text, before they open an unknown address or save a memory. Pictures from the web are not loaded, because their address can carry text away. Links show where they lead |
+| HTML written by a model | Runs in a sandboxed frame without an origin, under a policy that allows no network. Changed: except to single sites that the person allows for the pages of a chat. WebRTC ignores such a policy, so a `Connection-Allowlist` closes it where the browser knows this header (Chrome and Edge) |
 | Hosted: people reach the server's own network | Only https to public addresses, checked after the name is resolved. No MCP programs, no modules from a folder. Limits per guest |
 
 `podium --host 0.0.0.0` needs a password, so nothing is shared with a network by accident.
@@ -258,7 +260,7 @@ Node, while the package of a release does not.
 | **A command that opens the browser, installable as an app window** | Small, quick to start, works with every browser and local program | The first start happens in a terminal |
 
 Data lives in the usual place for each system (`~/.local/share/podium`,
-`~/Library/Application Support/Podium`, `%LOCALAPPDATA%\Podium`), or `PODIUM_DATA_DIR`. A second
+`~/Library/Application Support/podium`, `%LOCALAPPDATA%\podium`), or `PODIUM_DATA_DIR`. A second
 `podium` finds the first one and opens it. `docker compose up` stays for those who want it.
 
 ### 3.13 Pictures and dictation
@@ -355,9 +357,10 @@ then `part` (put this part at this place), `text` (append), `message` (finished,
 | `POST /api/runs`, `GET /api/runs`, `GET /api/runs/{id}/events`, `POST /api/runs/{id}/stop`, `/answer` | Sending, following, stopping, allowing a tool |
 | `GET, DELETE /api/chats`, `GET, PATCH /api/chats/{id}`, `POST /api/chats/delete`, `/change`, `/{id}/copy`, `GET /api/search` | The list, one chat with its whole tree, changes to one or many, branching, finding |
 | `GET /api/presets`, `GET /api/connections/detect`, `GET, POST, PATCH, DELETE /api/connections`, `/{id}/refresh`, `/{id}/load` | Models |
-| `GET, POST /api/files`, `GET, PATCH, DELETE /api/files/{id}`, `/{id}/content`, `/{id}/text` | Files |
+| `GET, POST /api/files`, `GET /api/files/all`, `GET, PATCH, DELETE /api/files/{id}`, `/{id}/content`, `/{id}/text`, `/{id}/use` | Files |
+| `POST /api/dictation` | Spoken words as text. The recording is not kept |
 | `/api/projects`, `/api/prompts`, `/api/skills`, `/api/memories` | One list each, with the usual verbs |
-| `PATCH /api/settings`, `GET /api/tools`, `GET, PUT, DELETE /api/secrets/{name}` | Settings, built-in tools and their rules, search keys |
+| `PATCH /api/settings`, `GET /api/tools`, `GET /api/secrets`, `PUT, DELETE /api/secrets/{name}` | Settings, built-in tools and their rules, search keys |
 | `/api/mcp/servers`, `/read`, `/{id}/restart`, `/{id}/sign-in`, `/{id}/log`, `/api/mcp/share`, `/api/tokens` | MCP in both directions |
 | `POST, GET, DELETE /api/imports`, `GET /api/export`, `GET /api/chats/{id}/export` | Data in and out |
 | `GET /api/usage`, `GET /api/modules` | What models cost, and modules of your own |
@@ -430,7 +433,7 @@ Each line is checked by a test or a measurement named in section 10.
 13. The main screens have no serious accessibility findings (axe), and sending, stopping, switching
     models, searching and allowing a tool work without a mouse.
 14. No key appears in any API answer or log. A foreign Host or Origin, or a missing session, gets nothing.
-    A preview reaches neither the network nor Podium.
+    A preview reaches neither Podium nor any site that the person did not allow.
 15. A Postgres database written by the old Podium opens in the new one with every chat, file, memory and
     its order intact.
 16. A guest and a signed-in person can chat on hosted Podium, within the guest limits.
