@@ -1,4 +1,4 @@
-import { screen, within } from '@testing-library/react'
+import { screen, waitFor, within } from '@testing-library/react'
 import { beforeEach, expect, test } from 'vitest'
 import type { Sharing, TokenOut } from '../../api/schema'
 import { someone } from '../../testing/people'
@@ -44,7 +44,7 @@ beforeEach(() => {
 
 test('each app shows what to copy, the easier way first', async () => {
   const user = await window.visit('/settings/apps')
-  expect(await screen.findByText('claude mcp add podium -- podium mcp')).toBeTruthy()
+  await waitFor(() => expect(document.querySelector('.code')!.textContent).toContain('claude mcp add podium -- podium mcp')) // colours split it up
   await user.selectOptions(screen.getByRole('combobox', { name: 'App' }), 'Other apps')
   expect(screen.getByText('Look for MCP.')).toBeTruthy()
   expect(screen.queryByRole('radiogroup', { name: 'How' })).toBeNull()

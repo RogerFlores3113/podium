@@ -79,7 +79,8 @@ export function withWindow(): { readonly server: FakeServer; visit(path: string,
       navigate(path)
       render(<App />)
       await act(settled)
-      await waitFor(() => expect(document.querySelector('main *')).toBeTruthy()) // most pages are loaded when they are first shown
+      // Most pages are loaded when they are first shown, and settings show their index before that.
+      await waitFor(() => expect(document.querySelector('main > :not(.settings), .settings-body > nav + *')).toBeTruthy())
       return user
     },
   }
