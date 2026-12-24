@@ -8,6 +8,7 @@ import { slot } from '../../core/registry'
 import { toast } from '../../core/toasts'
 import { askFor } from '../../ui/dialog'
 import type { MenuItem } from '../../ui/menu'
+import { save } from '../../ui/save'
 
 /** False when it did not work. The person has been told then. */
 export async function changeFile(id: string, changes: FileChanges): Promise<boolean> {
@@ -30,10 +31,7 @@ async function keepForEveryChat(file: FileOut): Promise<void> {
   if (await changeFile(file.id, { project_id: null })) toast('It is in Files now, for every chat.')
 }
 
-export function download({ id, name }: FileOut): void {
-  const link = Object.assign(document.createElement('a'), { href: fileAddress(id), download: name })
-  link.click()
-}
+export const download = ({ id, name }: FileOut): void => save(name, fileAddress(id))
 
 function remove(file: FileOut): void {
   if (panel.get()?.value === file.id) closePanel()

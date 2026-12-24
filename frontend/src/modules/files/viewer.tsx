@@ -1,14 +1,16 @@
 import { useEffect, useMemo, useState } from 'react'
-import { call, type ApiError } from '../../api/client'
+import { call, open, type ApiError } from '../../api/client'
 import { useData } from '../../api/data'
 import type { FileOut, FileText } from '../../api/schema'
 import { fileAddress } from '../../chat/files'
+import { me } from '../../core/me'
 import { Lines } from '../../markdown/code'
 import { Markdown } from '../../markdown/render'
 import { PanelHead } from '../../shell/panel'
 import { IconButton } from '../../ui/button'
 import { Segments } from '../../ui/fields'
 import { Nothing, Problem } from '../../ui/page'
+import { pageWith, RunningPage } from '../preview/page'
 import { download } from './actions'
 import { about, endingOf } from './kinds'
 
@@ -39,8 +41,10 @@ type Look = 'itself' | 'text'
 /** What the first of the two is called, for files that have both. */
 function nameOfItself({ kind, name }: FileOut): string | null {
   if (kind === 'pdf') return 'Pages'
-  return kind === 'text' && /^(md|markdown)$/.test(endingOf(name)) ? 'Preview' : null
+  return kind === 'text' && (isPage(name) || /^(md|markdown)$/.test(endingOf(name))) ? 'Preview' : null
 }
+
+const isPage = (name: string) => /^(html?|xhtml|svg)$/.test(endingOf(name))
 
 function Viewer({ file }: { file: FileOut }) {
   const itself = nameOfItself(file)
@@ -72,6 +76,7 @@ function Contents({ file, look }: { file: FileOut; look: Look }) {
   // Browsers show no PDF in a sandbox. The server sends it with a policy that lets nothing in it run.
   // oxlint-disable-next-line react/iframe-missing-sandbox
   if (kind === 'pdf' && look === 'itself') return <iframe className="file-frame" title={name} src={fileAddress(id)} />
+  if (isPage(name) && file.tokens !== null && look === 'itself') return <PageFile file={file} />
   if (kind === 'image') {
     return (
       <a className="file-picture" href={fileAddress(id)} target="_blank" rel="noreferrer">
@@ -94,9 +99,15 @@ function Contents({ file, look }: { file: FileOut; look: Look }) {
   )
 }
 
+function PageFile({ file: { id, name } }: { file: FileOut }) {
+  const { data, error } = useLoaded(loadSource, id)
+  if (error) return <Problem error={error} />
+  return data === undefined ? null : <RunningPage title={name} html={endingOf(name) === 'svg' ? pageWith(data) : data} />
+}
+
 function Text({ file, look }: { file: FileOut; look: Look }) {
   const { id, name, kind } = file
-  const { data, error } = useText(id)
+  const { data, error } = useLoaded(loadText, id)
   const shown = useMemo(() => (data ? wholeText(data).slice(0, LONGEST) : ''), [data])
   const isCode = kind === 'text' && !/^(txt|text|)$/.test(endingOf(name))
   const code = useMemo(() => ({ text: shown, language: isCode ? endingOf(name) : '', open: false }), [shown, isCode, name])
@@ -108,7 +119,7 @@ function Text({ file, look }: { file: FileOut; look: Look }) {
       {look === 'itself' && nameOfItself(file) ? (
         <Markdown text={shown} live={false} />
       ) : isCode ? (
-        <div className="code file-code">
+        <div className="code bare">
           <Lines code={code} />
         </div>
       ) : (
@@ -124,16 +135,22 @@ function wholeText({ text, pages }: FileText): string {
   return pages && pages.length > 1 ? pages.map((page, index) => `Page ${index + 1}\n\n${page.trim()}`).join('\n\n\n') : text
 }
 
+type Load<T> = (file_id: string, signal: AbortSignal) => Promise<T>
+
+const loadText: Load<FileText> = (file_id, signal) => call('GET /files/{file_id}/text', { file_id, signal })
+const loadSource: Load<string> = async (file_id, signal) =>
+  (await open('GET /files/{file_id}/content', { file_id, key: me.get()?.files_key, signal })).text()
+
 /** Not with useData, which would keep every long text for as long as the window is open. */
-function useText(file_id: string): { data?: FileText; error?: ApiError } {
-  const [state, setState] = useState<{ data?: FileText; error?: ApiError }>({})
+function useLoaded<T>(load: Load<T>, file_id: string): { data?: T; error?: ApiError } {
+  const [state, setState] = useState<{ data?: T; error?: ApiError }>({})
   useEffect(() => {
     const stop = new AbortController()
-    call('GET /files/{file_id}/text', { file_id, signal: stop.signal }).then(
+    load(file_id, stop.signal).then(
       data => setState({ data }),
       (error: ApiError) => stop.signal.aborted || setState({ error }),
     )
     return () => stop.abort()
-  }, [file_id])
+  }, [load, file_id])
   return state
 }

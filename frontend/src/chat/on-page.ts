@@ -1,5 +1,6 @@
 import { useEffect } from 'react'
 import type { LiveChat } from './live-chat'
+import { closePanel } from '../core/layout'
 import { useOffers } from './models'
 import { current, seen } from './open'
 
@@ -11,6 +12,7 @@ export function useOnPage(chat: LiveChat) {
     const leave = chat.attach()
     return () => {
       current.set(null)
+      closePanel() // it shows something of this chat
       leave()
     }
   }, [chat])

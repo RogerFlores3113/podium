@@ -2,6 +2,7 @@
 import type { Token, Tokens } from 'marked'
 import { memo, useMemo, useState, type ReactNode } from 'react'
 import { CodeBlock } from './code'
+import { languageOf } from './highlight'
 import { Live } from './live'
 import type { MathToken } from './math'
 import { MathView } from './math-view'
@@ -172,8 +173,6 @@ function Picture({ address, name }: { address: string; name: string }) {
     </Anchor>
   )
 }
-
-const languageOf = (info: string | undefined) => (info ?? '').split(/[\s,{]/)[0]!.toLowerCase()
 
 const ENTITIES: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: '\u00a0' }
 let decoder: HTMLTextAreaElement | undefined

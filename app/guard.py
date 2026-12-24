@@ -16,6 +16,8 @@ HEADERS = {
     "Referrer-Policy": "no-referrer",
     "Cross-Origin-Opener-Policy": "same-origin",
     "Cross-Origin-Resource-Policy": "same-origin",
+    # Otherwise a browser may look up the name in a link before anybody clicks it. A name can carry a chat's words.
+    "X-DNS-Prefetch-Control": "off",
 }
 
 

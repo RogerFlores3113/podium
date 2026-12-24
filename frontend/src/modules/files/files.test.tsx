@@ -1,5 +1,5 @@
 import { act, fireEvent, screen, within } from '@testing-library/react'
-import { afterEach, expect, test } from 'vitest'
+import { afterEach, expect, test, vi } from 'vitest'
 import type { FileOut } from '../../api/schema'
 import type { Project } from '../../api/types'
 import { panel } from '../../core/layout'
@@ -136,6 +136,22 @@ test('Markdown is shown the way it is meant, and a very long text only in part',
   act(() => panel.set({ id: 'file', value: 'f2' }))
   expect(await screen.findByRole('heading', { name: 'Tea' })).toBeTruthy()
   expect(screen.getByText('Only the beginning is shown. Download the file to see all of it.')).toBeTruthy()
+})
+
+test('a page and a drawing are shown from the file itself, shut off from everything else', async () => {
+  const kinds: Record<string, Partial<FileOut>> = { page: { name: 'page.html', mime: 'text/html' }, plan: { name: 'plan.svg', mime: 'image/svg+xml' } }
+  window.server
+    .on('GET /files/{file_id}', ({ path }) => fileOut({ id: path.split('/').at(-1)!, kind: 'text', page_count: null, ...kinds[path.split('/').at(-1)!] }))
+    .on('GET /files/{file_id}/content', ({ path }) => new Response(path.includes('page') ? '<p>Beds</p>' : '<svg id="plan"/>'))
+  await window.visit('/')
+  for (const [id, name, source] of [['page', 'page.html', '<p>Beds</p>'], ['plan', 'plan.svg', '<svg id="plan"/>']] as const) {
+    act(() => panel.set({ id: 'file', value: id }))
+    const frame = await screen.findByTitle<HTMLIFrameElement>(name)
+    expect(frame.getAttribute('sandbox')).toBe('allow-scripts allow-forms')
+    const sent = (frame.contentWindow!.postMessage = vi.fn())
+    act(() => void globalThis.dispatchEvent(new MessageEvent('message', { data: { ready: true }, source: frame.contentWindow })))
+    expect(sent.mock.calls[0]![0].html).toContain(source)
+  }
 })
 
 test('files that cannot be shown, are gone, or are still being read say so', async () => {

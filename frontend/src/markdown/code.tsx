@@ -1,6 +1,7 @@
 import { memo, use, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import type { Code } from '../core/module'
 import { useSlot } from '../core/registry'
+import { Button } from '../ui/button'
 import { CopyButton, TickButton } from '../ui/copy'
 import { Guard } from '../ui/guard'
 import { useColours, type Colour } from './highlight'
@@ -17,9 +18,15 @@ export const CodeBlock = memo(function CodeBlock({ text, language, ended }: { te
       <div className="code-head">
         <span>{language || 'text'}</span>
         <div className="code-actions">
-          {actions.map(action => (
-            <TickButton key={action.id} small icon={action.icon} label={action.name} run={() => action.run(code)} />
-          ))}
+          {actions.map(action =>
+            action.words ? (
+              <Button key={action.id} small kind="quiet" onClick={() => void action.run(code)}>
+                {action.name}
+              </Button>
+            ) : (
+              <TickButton key={action.id} small icon={action.icon} label={action.name} run={() => action.run(code)} />
+            ),
+          )}
           <CopyButton small text={() => text} />
         </div>
       </div>

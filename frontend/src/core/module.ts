@@ -103,8 +103,8 @@ export interface Slots {
   }
   /** Draws code of some languages, for example a diagram. When it fails, the code is shown. */
   code: { languages: string[]; view: ComponentType<{ code: Code }> }
-  /** A button on a code block. */
-  codeAction: Ordered & { name: string; icon: IconName; when?(code: Code): boolean; run(code: Code): unknown }
+  /** A button on a code block. With `words` its name stands on it. */
+  codeAction: Ordered & { name: string; icon: IconName; words?: boolean; when?(code: Code): boolean; run(code: Code): unknown }
 
   // ---- the message box ----
 

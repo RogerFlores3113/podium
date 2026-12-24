@@ -52,6 +52,7 @@ async def test_every_answer_tells_browsers_to_be_strict(visitor):
         headers = (await visitor.get(path)).headers
         assert headers["x-content-type-options"] == "nosniff"
         assert headers["cross-origin-resource-policy"] == "same-origin"
+        assert headers["x-dns-prefetch-control"] == "off"
 
 
 @pytest.mark.parametrize(
@@ -70,6 +71,7 @@ async def site(tmp_path):
     folder = tmp_path / "web"
     (folder / "assets").mkdir(parents=True)
     (folder / "index.html").write_text("<title>Podium</title>")
+    (folder / "preview.html").write_text("<title>Preview</title>")
     (folder / "assets" / "app-1234.js").write_text("let a")
     (tmp_path / "secret.txt").write_text("secret")
     app = FastAPI()
@@ -91,6 +93,34 @@ async def test_the_page_has_its_policy_under_its_own_name_too(site):
     answer = await site.get("/index.html")
     assert "Podium" in answer.text
     assert "frame-ancestors 'none'" in answer.headers["content-security-policy"]
+
+
+async def test_a_preview_may_run_but_reaches_no_site_and_nothing_of_podium(site):
+    answer = await site.get("/preview")
+    policy = answer.headers["content-security-policy"]
+    assert "Preview" in answer.text
+    assert policy.startswith("sandbox allow-scripts allow-forms; default-src 'none'; ")
+    assert "http" not in policy
+    assert "allow-same-origin" not in policy
+    assert "'self'" not in policy.replace("frame-ancestors 'self'", "")
+    assert answer.headers["connection-allowlist"] == "()"
+
+
+async def test_a_preview_reaches_exactly_the_sites_a_person_named(site):
+    headers = (await site.get("/preview?site=cdn.jsdelivr.net&site=fonts.gstatic.com")).headers
+    assert headers["connection-allowlist"] == '("https://cdn.jsdelivr.net" "https://fonts.gstatic.com")'
+    scripts = next(rule for rule in headers["content-security-policy"].split("; ") if rule.startswith("script-src"))
+    assert scripts.endswith("https://cdn.jsdelivr.net https://fonts.gstatic.com")
+
+
+@pytest.mark.parametrize(
+    "name",
+    ["*.example.com", "x.example;script-src *", "https://x.example", "x.example/a", "localhost", "X.EXAMPLE", ""],
+)
+async def test_what_is_not_the_name_of_one_site_never_gets_into_the_policy(site, name):
+    answer = await site.get("/preview", params={"site": name})
+    assert answer.status_code == 422
+    assert "content-security-policy" not in answer.headers
 
 
 async def test_an_address_too_long_for_a_file_name_opens_the_page(site):
@@ -125,5 +155,6 @@ async def test_without_a_build_the_page_says_how_to_make_one(visitor, monkeypatc
     monkeypatch.setattr(main, "WEB", tmp_path / "missing")
     async with httpx2.AsyncClient(transport=httpx2.ASGITransport(create_app()), base_url="http://127.0.0.1") as browser:
         answer = await browser.get("/")
+        assert (await browser.get("/preview")).status_code == 404
     assert answer.status_code == 503
     assert "npm run build" in answer.text

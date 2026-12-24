@@ -6,6 +6,7 @@ import { memoryModule } from './memory'
 import { modelsModule } from './models'
 import { modulesModule } from './modules'
 import { personalModule } from './personal'
+import { previewModule } from './preview'
 import { projectsModule } from './projects'
 import { promptsModule } from './prompts'
 import { pythonModule } from './python'
@@ -36,6 +37,7 @@ export const builtIn: Module[] = [
   memoryModule,
   promptsModule,
   skillsModule,
+  previewModule,
   pythonModule,
   shortcutsModule,
 ]

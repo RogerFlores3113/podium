@@ -145,6 +145,12 @@
   border-radius: var(--radius);
   background: var(--surface);
 }
+/* In a place with a frame of its own. */
+.code.bare {
+  margin: 0;
+  border: 0;
+  background: none;
+}
 .code-head {
   position: sticky;
   top: 0;

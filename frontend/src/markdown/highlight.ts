@@ -71,6 +71,9 @@ export async function loadColours(language = ''): Promise<void> {
   ready.set(now => new Map(now).set(language, find))
 }
 
+/** What stands after the fence: "TSX title=x" and "python{1,3}" name a language too. */
+export const languageOf = (info: string | undefined): string => (info ?? '').split(/[\s,{]/)[0]!.toLowerCase()
+
 /** Finds the colours of code in this language. Null while it is not loaded, and for languages nobody knows. */
 export function useColours(language: string): FindColours | null {
   const find = useStore(ready, now => now.get(language) ?? null)
