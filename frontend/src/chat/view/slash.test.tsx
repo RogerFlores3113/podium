@@ -38,6 +38,13 @@ test('Tab takes the marked entry instead of leaving the message', async () => {
   expect(list()).toBeNull()
 })
 
+test('writing out a whole name and going on takes its entry too', async () => {
+  const user = await window.visit('/')
+  await user.type(box(), '/letter to my landlord')
+  expect(box().value).toBe('Write a letter. to my landlord')
+  expect(list()).toBeNull()
+})
+
 test('Escape closes only the list: the text stays, and a reply goes on', async () => {
   const talk = new Talk(window.server)
   window.server.on('POST /runs/{run_id}/stop', null)

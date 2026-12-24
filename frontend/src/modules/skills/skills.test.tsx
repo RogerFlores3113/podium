@@ -61,6 +61,15 @@ test('a skill chosen with a slash becomes a piece of the message, and one that i
   expect(screen.getByText('/tea')).toBeTruthy()
 })
 
+test('a skill that is written out goes along with the words behind it', async () => {
+  window.server.on('GET /skills', [skill('tea')])
+  const user = await window.visit('/')
+  const box = screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Message' })
+  await user.type(box, '/tea for two')
+  expect(box.value).toBe('for two')
+  expect(screen.getByText('/tea')).toBeTruthy()
+})
+
 test('a skill opened again shows what was saved elsewhere in the meantime', async () => {
   const whole = (body: string) => ({ ...skill('tea'), body, files: {} })
   window.server.on('GET /skills', [skill('tea')]).on('GET /skills/{skill_id}', whole('Boil water.'))

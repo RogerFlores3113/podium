@@ -9,7 +9,7 @@ interface Shown extends SlashItem {
 
 const MOST = 8
 
-/** What `/` at the start of a message offers: prompts, skills, whatever modules add. */
+/** What `/` at the start of a message offers: prompts, skills, whatever modules add. A name that is written out is taken with the space behind it. */
 export function useSlash(composer: Composer) {
   const [items, setItems] = useState<Shown[] | null>(null)
   const [isLoading, setLoading] = useState(false)
@@ -31,7 +31,13 @@ export function useSlash(composer: Composer) {
   const look = async (text: string) => {
     const wanted = /^\/(\S*)$/.exec(text)?.[1]
     const fills = slot('slash')
-    if (wanted === undefined || !fills.length) return void (items && close())
+    if (wanted === undefined || !fills.length) {
+      const named = items?.find(({ name }) => text === `/${name} `)
+      if (!named) return void (items && close())
+      choose(named)
+      if (composer.text()) composer.write(' ') // more is about to follow the words of a prompt
+      return
+    }
     const mine = ++round.current
     setLoading(true)
     const found = await Promise.all(
