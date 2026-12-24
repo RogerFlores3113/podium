@@ -8,7 +8,7 @@ import type { Composer, Module } from '../../core/module'
 import { pickFiles } from '../../ui/pick'
 import { attach } from './attach'
 import { takeFiles, takeLongText } from './intake'
-import { about } from './kinds'
+import { about, isCalled } from './kinds'
 import { ProjectFiles } from './list'
 import { Passages } from './passages'
 
@@ -41,7 +41,7 @@ export const filesModule: Module = {
         async find(text) {
           const files = await dataOf('GET /files')
           return files
-            .filter(({ name }) => name.toLowerCase().includes(text.toLowerCase()))
+            .filter(file => isCalled(file, text))
             .map(file => ({ id: file.id, name: file.name, note: about(file), run: () => openPanel('file', file.id) }))
         },
       },

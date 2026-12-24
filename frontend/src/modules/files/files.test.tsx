@@ -115,6 +115,25 @@ test('a project has files of its own', async () => {
   expect(window.server.to('PATCH /files/{file_id}')[0]!.body).toEqual({ project_id: null })
 })
 
+test('many files can be searched by their names', async () => {
+  const names = ['Plan for May.pdf', ...Array.from({ length: 12 }, (_, index) => `photo ${index}.png`)]
+  window.server.on('GET /files', names.map(name => fileOut({ id: name, name })))
+  const user = await window.visit('/files')
+  const field = await screen.findByRole('textbox', { name: 'Search files' })
+  await user.type(field, ' may')
+  expect(rows()).toHaveLength(1)
+  expect(screen.getByRole('button', { name: 'Plan for May.pdf' })).toBeTruthy()
+  await user.type(field, 'or')
+  expect(screen.getByText('No file is called that.')).toBeTruthy()
+})
+
+test('a few files need no search', async () => {
+  window.server.on('GET /files', [fileOut()])
+  await window.visit('/files')
+  expect(await screen.findByRole('button', { name: 'report.pdf' })).toBeTruthy()
+  expect(screen.queryByRole('textbox', { name: 'Search files' })).toBeNull()
+})
+
 test('the state of a file stands under its name', async () => {
   window.server.on('GET /files', [
     fileOut({ id: 'a', name: 'new.pdf', status: 'processing' }),

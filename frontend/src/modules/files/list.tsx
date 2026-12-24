@@ -1,4 +1,4 @@
-import { useEffect } from 'react'
+import { useEffect, useState } from 'react'
 import { useData } from '../../api/data'
 import type { FileOut } from '../../api/schema'
 import type { Project } from '../../api/types'
@@ -8,20 +8,23 @@ import { useStaying } from '../../core/leaving'
 import { useStore } from '../../core/store'
 import { Button, IconButton } from '../../ui/button'
 import { useDrop } from '../../ui/drop'
+import { TextField } from '../../ui/fields'
 import { MenuButton } from '../../ui/menu'
 import { Nothing, Problem, Row, Rows, Section } from '../../ui/page'
 import { pickFiles } from '../../ui/pick'
 import { itemsFor } from './actions'
 import { filesIn } from './intake'
 import { arriving, keep, type Arriving } from './keep'
-import { about } from './kinds'
+import { about, isCalled } from './kinds'
 
 const LOOK_MS = 1500
+const MANY = 12 // from here on a list has to be searched
 
 /** Files of a project, or with null those of the library. */
 export function FileList({ project, nothing }: { project: string | null; nothing: string }) {
   const { data, error, again } = useData('GET /files', project ? { project_id: project } : {})
   const files = useStaying(data)
+  const [text, setText] = useState('')
   const all = useStore(arriving)
   const coming = all.filter(one => one.project === project)
   // The server lists a file as soon as it has it, and until it is read the upload is not over.
@@ -35,26 +38,31 @@ export function FileList({ project, nothing }: { project: string | null; nothing
 
   if (!files) return error && <Problem error={error} again={again} />
   if (!files.length && !coming.length) return <Nothing>{nothing}</Nothing>
+  const found = files.filter(file => !isDouble(file) && isCalled(file, text))
   return (
-    <Rows label="Files">
-      {coming.map(one => (
-        <Coming key={one.id} file={one} />
-      ))}
-      {files.filter(file => !isDouble(file)).map(file => (
-        <Row
-          key={file.id}
-          item
-          title={
-            <button type="button" className="row-link cut-block" onClick={() => openPanel('file', file.id)}>
-              {file.name}
-            </button>
-          }
-          note={<Note file={file} />}
-        >
-          <MenuButton small align="end" label={`Menu of ${file.name}`} items={() => itemsFor(file)} />
-        </Row>
-      ))}
-    </Rows>
+    <>
+      {(files.length > MANY || text) && <TextField label="Search files" hideLabel placeholder="Search files" value={text} onChange={setText} />}
+      <Rows label="Files">
+        {coming.map(one => (
+          <Coming key={one.id} file={one} />
+        ))}
+        {found.map(file => (
+          <Row
+            key={file.id}
+            item
+            title={
+              <button type="button" className="row-link cut-block" onClick={() => openPanel('file', file.id)}>
+                {file.name}
+              </button>
+            }
+            note={<Note file={file} />}
+          >
+            <MenuButton small align="end" label={`Menu of ${file.name}`} items={() => itemsFor(file)} />
+          </Row>
+        ))}
+      </Rows>
+      {text.trim() && !found.length && <Nothing>No file is called that.</Nothing>}
+    </>
   )
 }
 

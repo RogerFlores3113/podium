@@ -6,6 +6,9 @@ export function endingOf(name: string): string {
   return /\.(\w{1,8})$/.exec(name)?.[1]?.toLowerCase() ?? ''
 }
 
+/** Whether this stands in the name of the file, in whatever letters. */
+export const isCalled = ({ name }: FileOut, text: string): boolean => name.toLowerCase().includes(text.trim().toLowerCase())
+
 const KINDS: Record<FileOut['kind'], string> = { image: 'Picture', pdf: 'PDF', audio: 'Audio', text: 'Text', other: 'File' }
 
 /** "PDF · 12 pages · 340 KB · yesterday" */
