@@ -1,15 +1,19 @@
 """Every test gets its own empty data folder and none of the developer's keys or settings."""
 
+import json
 import os
+import time
 import uuid
 from contextlib import asynccontextmanager
 
 import httpx2
+import jwt
 import pytest
+from cryptography.hazmat.primitives.asymmetric import rsa
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import create_async_engine
 
-from app import appkey, config
+from app import appkey, auth, config
 from app.auth import new_session
 from app.db import Database
 from app.main import create_app
@@ -96,3 +100,26 @@ async def client(visitor):
     """A browser that has signed in."""
     visitor.headers["Authorization"] = f"Bearer {new_session()}"
     return visitor
+
+
+@pytest.fixture(scope="session")
+def clerks_key():
+    return rsa.generate_private_key(public_exponent=65537, key_size=2048)
+
+
+@pytest.fixture
+def clerk(clerks_key, monkeypatch):
+    """Hosted Podium with accounts. Makes tokens of Clerk, whose list of keys is not asked for over the network."""
+    monkeypatch.setattr(config.settings, "podium_mode", "hosted")
+    public = json.loads(jwt.algorithms.RSAAlgorithm.to_jwk(clerks_key.public_key())) | {"kid": "one", "use": "sig"}
+    keys = jwt.PyJWKClient("https://clerk.example/jwks.json")
+    monkeypatch.setattr(keys, "fetch_data", lambda: {"keys": [public]})
+    monkeypatch.setattr(auth, "_clerk_keys", lambda: keys)
+
+    def token(key=clerks_key, kid="one", **claims):
+        claims = {"sub": "user_abc", "exp": time.time() + 60} | claims
+        given = {name: value for name, value in claims.items() if value is not None}
+        return jwt.encode(given, key, algorithm="RS256", headers={"kid": kid})
+
+    token.keys = keys
+    return token

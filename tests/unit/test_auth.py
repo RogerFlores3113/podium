@@ -1,6 +1,5 @@
 """Getting in, and staying out."""
 
-import json
 import time
 
 import httpx2
@@ -111,28 +110,6 @@ async def test_guest_tokens_that_are_old_forged_or_name_someone_else_are_refused
     for bad in (token(exp=time.time() - 60), token(secret="t" * 32), token(sub="user_abc"), token(is_guest=False)):
         with pytest.raises(Problem):
             await identify(bad)
-
-
-@pytest.fixture(scope="module")
-def clerks_key():
-    return rsa.generate_private_key(public_exponent=65537, key_size=2048)
-
-
-@pytest.fixture
-def clerk(hosted, clerks_key, monkeypatch):
-    """Clerk's list of keys, without asking for it over the network."""
-    public = json.loads(jwt.algorithms.RSAAlgorithm.to_jwk(clerks_key.public_key())) | {"kid": "one", "use": "sig"}
-    keys = jwt.PyJWKClient("https://clerk.example/jwks.json")
-    monkeypatch.setattr(keys, "fetch_data", lambda: {"keys": [public]})
-    monkeypatch.setattr(auth, "_clerk_keys", lambda: keys)
-
-    def token(key=clerks_key, kid="one", **claims):
-        claims = {"sub": "user_abc", "exp": time.time() + 60} | claims
-        given = {name: value for name, value in claims.items() if value is not None}
-        return jwt.encode(given, key, algorithm="RS256", headers={"kid": kid})
-
-    token.keys = keys
-    return token
 
 
 async def test_a_session_of_clerk_names_the_person(clerk):
