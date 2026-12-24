@@ -23,7 +23,19 @@ beforeEach(() => {
     return sent === `Bearer ${server.token}` ? new Response(JSON.stringify(someone())) : refuse(401, 'Sign in again.')
   })
 })
-afterEach(() => vi.unstubAllGlobals())
+/** A window that a test has opened hears nothing in the next one. */
+const listeners: [string, EventListenerOrEventListenerObject][] = []
+beforeEach(() => {
+  const add = window.addEventListener.bind(window)
+  vi.spyOn(window, 'addEventListener').mockImplementation((type: string, listener: EventListenerOrEventListenerObject) => {
+    listeners.push([type, listener])
+    add(type, listener)
+  })
+})
+afterEach(() => {
+  vi.unstubAllGlobals()
+  for (const [type, listener] of listeners.splice(0)) window.removeEventListener(type, listener)
+})
 
 /** A window that has just been opened. */
 const opened = async () => ({ ...(await import('./session')), ...(await import('./me')), ...(await import('../api/client')) })
@@ -35,6 +47,15 @@ test('the code in the address signs in and does not stay in the address', async 
   expect(window.session.get().phase).toBe('in')
   expect(location.hash).toBe('')
   expect(recall('session')).toBe('fresh')
+})
+
+test('a link that is pasted into a tab with Podium in it signs in as well', async () => {
+  const window = await opened()
+  await window.begin()
+  expect(window.session.get().phase).toBe('out')
+  location.hash = '#code=right'
+  await vi.waitFor(() => expect(window.session.get().phase).toBe('in'))
+  expect(location.hash).toBe('')
 })
 
 test('a code that was used before does not end the session of an earlier visit', async () => {

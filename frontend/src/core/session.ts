@@ -26,11 +26,14 @@ const keep = (value: string) => {
   remember('session', value)
 }
 
+const CODE = /^#code=(.+)$/
+
 /** `podium` opens the browser with a code that works once. Otherwise the session of the last visit goes on. */
 export async function begin(): Promise<void> {
   authorize(proof, leave)
   document.addEventListener('visibilitychange', askAgain)
-  const code = /^#code=(.+)$/.exec(location.hash)?.[1]
+  window.addEventListener('hashchange', beginAgain)
+  const code = CODE.exec(location.hash)?.[1]
   let problem = ''
   if (code) {
     history.replaceState(null, '', location.pathname + location.search)
@@ -43,6 +46,11 @@ export async function begin(): Promise<void> {
     if (failed.kind !== 'signed_out') problem = failed.message
   }
   await showDoor(problem)
+}
+
+/** A link that is pasted into a tab with Podium in it does not load the page again. */
+function beginAgain(): void {
+  if (CODE.test(location.hash)) void begin()
 }
 
 /** Gives back what went wrong, as a sentence, or nothing. */
