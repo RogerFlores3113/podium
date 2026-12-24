@@ -188,6 +188,7 @@ class Run:
             self.stop(self._stopped)
         await asyncio.wait(self._tasks)
         saver.cancel()
+        await asyncio.wait([saver])  # only then is it known what it could not save
         for reply in self.replies:
             reply.end(self._stopped or "stopped")  # one that was stopped before it began
         await self._save()
