@@ -1025,6 +1025,15 @@ async def test_words_instead_of_a_picture_are_an_error_that_quotes_them(server, 
     assert (caught.value.kind, caught.value.detail) == ("bad_response", "I cannot draw that person.")
 
 
+@pytest.mark.parametrize("data", ["a", "\u00e4", 5, None])
+async def test_a_picture_that_arrives_broken_is_an_error_and_no_crash(server, http, data):
+    broken = {"type": "image", "mime_type": "image/png", "data": data}
+    server.will(stream(*step(0, broken, type="model_output"), end()))
+    with pytest.raises(ProviderError) as caught:
+        await Adapter().draw(http, server.target(""), Drawing(PAINTER, "A fox"))
+    assert caught.value.kind == "bad_response"
+
+
 async def test_a_recording_is_written_down(server, http):
     usage = {"total_input_tokens": 64, "total_output_tokens": 3}
     steps = [{"type": "model_output", "content": [words(" Good morning. ")]}]

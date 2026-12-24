@@ -245,7 +245,7 @@ async def post_form(
 async def get_bytes(
     http: httpx2.AsyncClient, target: Target, url: str, *, headers: Headers, seconds: float = ANSWER_SECONDS
 ) -> httpx2.Response:
-    """A file that the server made and only named in its answer."""
+    """A file that the server made and only named in its answer. Raises Moved when it lies somewhere else by now."""
     return await _whole(http, target, "GET", url, seconds, headers=headers)
 
 
@@ -561,11 +561,19 @@ def _without_secrets(error: Exception) -> Exception | None:
     return None if isinstance(error, httpx2.LocalProtocolError) else error
 
 
-def _moved(target: Target, response: httpx2.Response) -> ProviderError:
-    """A redirect is never followed: the key would travel along, perhaps to another company."""
-    place = response.url.join(response.headers["location"]).copy_with(query=None, fragment=None)
-    text = f"The address of {target.name} moved to {_detail(target, str(place))}. Change it in Settings."
-    return ProviderError("bad_response", text, status=response.status_code)
+class Moved(ProviderError):
+    """A redirect to `place`. It is never followed here: the key would travel along, perhaps to another company."""
+
+    def __init__(self, message: str, status: int, place: str):
+        super().__init__("bad_response", message, status=status)
+        self.place = place
+
+
+def _moved(target: Target, response: httpx2.Response) -> Moved:
+    place = response.url.join(response.headers["location"])
+    shown = _detail(target, str(place.copy_with(query=None, fragment=None)))
+    text = f"The address of {target.name} moved to {shown}. Change it in Settings."
+    return Moved(text, response.status_code, str(place))
 
 
 def _not_a_model_server(target: Target, response: httpx2.Response) -> ProviderError:

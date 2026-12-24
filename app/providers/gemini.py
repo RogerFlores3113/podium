@@ -478,7 +478,11 @@ class _Answer:
                     yield TextDelta(text)
                 yield from self._cite(part.get("annotations") or [])
             case {"type": "image", "data": data, "mime_type": mime}:
-                yield ImageMade(base64.b64decode(data), mime)
+                try:
+                    yield ImageMade(base64.b64decode(data), mime)
+                except (TypeError, ValueError) as error:
+                    text = f"{self.target.name} sent a picture that arrived broken. Try again."
+                    raise ProviderError("bad_response", text) from error
 
     def _cite(self, annotations: list[dict]) -> Iterator[Event]:
         pages = {note["url"]: note.get("title") or "" for note in annotations if note.get("url")}

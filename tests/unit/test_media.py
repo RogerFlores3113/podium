@@ -82,6 +82,15 @@ async def test_a_price_that_comes_without_tokens_counts(runtime, studio, chosen)
     assert await spent(runtime) == [("paint-1", 0, 0, pytest.approx(0.002))]
 
 
+async def test_what_was_paid_for_is_not_lost_when_it_cannot_be_counted(runtime, studio, chosen, monkeypatch):
+    async def busy(*_args, **_more):
+        raise OSError("the database is locked")
+
+    monkeypatch.setattr(usage, "add", busy)
+    studio.answer = Drawn([FOX], Usage(input=1_000, output=2_000))
+    assert await media.draw(runtime, ME, chosen, "A fox", None, []) == [FOX]
+
+
 async def test_a_refusal_keeps_what_the_provider_said(runtime, studio, chosen):
     studio.answer = ProviderError("invalid_request", "Studio refused the request.", "Not allowed by the safety system.")
     with pytest.raises(Problem) as caught:

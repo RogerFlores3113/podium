@@ -2,13 +2,14 @@
 
 import base64
 import json
+import socket
 from dataclasses import replace
 from email import message_from_bytes
 
 import pytest
 
 from app.providers import openai_chat, openai_responses
-from app.providers.base import Drawing, Image, ModelInfo, ProviderError, Recording
+from app.providers.base import Drawing, Drawn, Image, ModelInfo, ProviderError, Recording, Usage
 from tests.providers.wire import KEY, Answer, reply
 
 PNG = b"\x89PNG\r\n\x1a\nfox"
@@ -165,6 +166,15 @@ async def test_together_changes_one_picture_and_says_so_when_there_are_more(serv
         await Adapter().draw(http, server.target(preset="together"), replace(one, given=one.given * 2))
 
 
+async def test_zai_only_makes_new_pictures_and_says_so(server, http):
+    with pytest.raises(ProviderError, match="can only make new pictures"):
+        await Adapter().draw(http, server.target(preset="zai"), replace(FOX, given=[Image(PNG, "image/png")]))
+    assert server.received == []
+    server.will(reply({"data": [{"b64_json": ENCODED}]}))
+    await Adapter().draw(http, server.target(preset="zai"), replace(FOX, shape="wide"))
+    assert server.request.json == {"model": "paint-1", "prompt": "A fox in the snow", "size": "1536x1024"}
+
+
 # ---- what comes back ----
 
 
@@ -186,14 +196,89 @@ async def test_the_key_does_not_go_to_another_server(server, http):
     assert "authorization" not in server.received[-1].headers
 
 
-@pytest.mark.parametrize("address", ["file:///etc/passwd", "http://192.168.0.1/reboot", "http://localhost/x.png"])
-async def test_a_provider_on_the_internet_cannot_point_into_this_network(server, http, address, monkeypatch):
-    monkeypatch.setattr("app.providers.openai_media.is_local", lambda url: "127.0.0.1" not in url)
-    server.will(reply({"data": [{"url": address}]}))
-    with pytest.raises(ProviderError, match="makes no sense") as caught:
+@pytest.fixture
+def far_away(monkeypatch) -> None:
+    """As if the provider were on the internet, with nothing in between."""
+    monkeypatch.setattr("app.providers.openai_media.is_local", lambda _url: False)
+    monkeypatch.setattr("app.providers.openai_media.getproxies", dict)
+
+
+@pytest.mark.parametrize(
+    "address",
+    [
+        "file:///etc/passwd",
+        "http://192.168.0.1/reboot",
+        "http://localhost:{port}/x.png",
+        "http://router.example:{port}/x.png",  # a name of the internet that leads to this computer
+        "http://[",
+        "fox.png",
+    ],
+)
+async def test_a_provider_on_the_internet_cannot_point_into_this_network(server, http, address, far_away, monkeypatch):
+    def look_up(*_asked, **_more):
+        return [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("127.0.0.1", server.port))]
+
+    monkeypatch.setattr(socket, "getaddrinfo", look_up)
+    server.on("/v1/images/generations", reply({"data": [{"url": address.format(port=server.port)}]}))
+    server.on("/x.png", Answer([PNG], headers={"Content-Type": "image/png"}))
+    with pytest.raises(ProviderError, match="made a picture, but Podium could not fetch it") as caught:
         await Adapter().draw(http, server.target(), FOX)
     assert caught.value.kind == "bad_response"
     assert len(server.received) == 1
+
+
+async def test_where_only_a_proxy_leads_out_a_picture_goes_through_it_too(server, http, far_away, monkeypatch):
+    """The client for models has the proxy. The careful one looks names up by itself, which is useless there."""
+    monkeypatch.setattr("app.providers.openai_media.getproxies", lambda: {"http": "http://proxy.example:3128"})
+    lead_here = [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("127.0.0.1", server.port))]
+    monkeypatch.setattr(socket, "getaddrinfo", lambda *_asked, **_more: lead_here)
+    server.on("/v1/images/generations", reply({"data": [{"url": f"http://pictures.example:{server.port}/fox.png"}]}))
+    server.on("/fox.png", Answer([PNG], headers={"Content-Type": "image/png"}))
+    assert (await Adapter().draw(http, server.target(), FOX)).images == [Image(PNG, "image/png")]
+
+
+async def test_a_picture_that_moved_is_followed_without_the_key(server, http):
+    """Many keep pictures in a store somewhere else, and only say so when they are asked for one."""
+    elsewhere = f"http://localhost:{server.port}/store/fox.png?signature=abc"
+    server.on("/v1/images/generations", reply({"data": [{"url": f"{server.url}/made/fox.png"}]}))
+    server.on("/made/fox.png", Answer(status=302, headers={"Location": elsewhere}))
+    server.on("/store/fox.png", Answer([PNG], headers={"Content-Type": "image/png"}))
+    target = server.target(headers={"x-api-key": "a secret of the person"})
+    drawn = await Adapter().draw(http, target, FOX)
+    assert drawn.images == [Image(PNG, "image/png")]
+    asked, moved, found = server.received
+    assert moved.headers["authorization"] == f"Bearer {KEY}" and moved.headers["x-api-key"]
+    assert found.path == "/store/fox.png?signature=abc"
+    assert not {"authorization", "x-api-key"} & found.headers.keys()
+
+
+async def test_a_picture_that_moves_without_end_is_given_up(server, http):
+    server.on("/v1/images/generations", reply({"data": [{"url": f"{server.url}/fox.png"}]}))
+    server.on("/fox.png", Answer(status=302, headers={"Location": "/fox.png"}))
+    with pytest.raises(ProviderError, match="could not fetch it"):
+        await Adapter().draw(http, server.target(), FOX)
+    assert len(server.received) < 10
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [
+        reply({"error": "This link has expired"}, 403),
+        Answer([b"<html><title>This link has expired</title>"], headers={"Content-Type": "text/html"}),
+    ],
+)
+async def test_a_picture_that_is_gone_is_not_blamed_on_the_settings(server, http, answer):
+    server.on("/v1/images/generations", reply({"data": [{"url": f"{server.url}/fox.png"}]}))
+    server.on("/fox.png", answer)
+    with pytest.raises(ProviderError, match="Testhost made a picture, but Podium could not fetch it") as caught:
+        await Adapter().draw(http, server.target(), FOX)
+    assert "Settings" not in caught.value.message and "expired" in caught.value.detail
+
+
+async def test_one_picture_that_cannot_be_fetched_does_not_cost_the_others(server, http):
+    server.on("/v1/images/generations", reply({"data": [{"url": f"{server.url}/gone.png"}, {"b64_json": ENCODED}]}))
+    server.on("/gone.png", reply({"error": "Not found"}, 404))
+    assert (await Adapter().draw(http, server.target(), FOX)).images == [Image(PNG, "image/png")]
 
 
 @pytest.mark.parametrize("row", [{"url": PNG_URL}, {"b64_json": PNG_URL}])
@@ -213,6 +298,9 @@ async def test_a_picture_can_come_as_a_data_address(server, http, row):
         {"data": [{"revised_prompt": "A fox"}]},
         {"data": [None]},
         {"data": [{"b64_json": "", "respect_moderation": False}]},
+        {"data": 1},
+        {"data": [{"b64_json": 1, "url": ["x"]}]},
+        {"data": [{"b64_json": "\u00e4"}]},
     ],
 )
 async def test_an_answer_without_a_picture_is_an_error(server, http, answer):
@@ -220,6 +308,22 @@ async def test_an_answer_without_a_picture_is_an_error(server, http, answer):
     with pytest.raises(ProviderError, match="Testhost answered without a picture") as caught:
         await Adapter().draw(http, server.target(), FOX)
     assert caught.value.kind == "bad_response"
+
+
+@pytest.mark.parametrize(
+    "usage",
+    [
+        [],
+        {"input_tokens": "12", "output_tokens": None, "input_tokens_details": [4]},
+        {"input_tokens": -1, "output_tokens": float("nan"), "cost": float("nan")},
+        {"cost": -1, "input_tokens_details": {"cached_tokens": "x"}},
+        {"cost": True},
+    ],
+)
+async def test_a_picture_is_not_lost_over_a_strange_count_of_tokens(server, http, usage):
+    server.will(reply({"data": [{"b64_json": ENCODED, "media_type": 5}], "usage": usage}))
+    drawn = await Adapter().draw(http, server.target(), FOX)
+    assert drawn == Drawn([Image(PNG, "image/png")], Usage())
 
 
 async def test_a_refusal_keeps_the_words_of_the_provider(server, http):
@@ -258,6 +362,15 @@ async def test_xai_has_an_address_of_its_own_for_recordings(server, http):
     server.will(reply({"text": "Hello", "duration": 1.2}))
     written = await Adapter().transcribe(http, server.target(preset="xai"), "listen-1", WORDS)
     assert (written.text, server.request.path) == ("Hello", "/v1/stt")
+
+
+async def test_cohere_wants_to_hear_about_the_language_and_has_no_copy_of_openais_address(server, http):
+    server.will(reply({"text": "Hello"}))
+    target = server.target("/compatibility/v1", preset="cohere")
+    written = await Adapter().transcribe(http, target, "cohere-transcribe-2.0", WORDS)
+    assert (written.text, server.request.path) == ("Hello", "/v2/audio/transcriptions")
+    sent = form_of(server.request)
+    assert (sent["model"], sent["language"]) == (["cohere-transcribe-2.0"], ["auto"])
 
 
 @pytest.mark.parametrize("usage", [{"type": "duration", "seconds": 3}, None, "none", {"input_tokens": None}])

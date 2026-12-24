@@ -1,6 +1,7 @@
 """Pictures and dictation: for each the person chose one model, whichever model leads the chat."""
 
 import asyncio
+import logging
 from collections.abc import Awaitable
 from typing import Any
 
@@ -11,6 +12,8 @@ from app.providers.base import Drawing, Image, ModelInfo, ProviderError, Recordi
 from app.runtime import Runtime
 from app.services import connections, usage
 from app.services.user_settings import ModelRef
+
+logger = logging.getLogger(__name__)
 
 SECONDS = 300  # a large picture takes two minutes
 
@@ -53,6 +56,10 @@ async def _in_time(target: Target, answer: Awaitable[Any]) -> Any:
 
 async def _count(runtime: Runtime, me: Identity, target: Target, model: ModelInfo, used: Usage) -> None:
     """Many models for this are paid by the picture or by the minute, and then nobody tells tokens."""
-    if used.input or used.output or used.cost:
-        shown = {"input": used.input, "output": used.output, "cached": used.cached}
+    if not (used.input or used.output or used.cost):
+        return
+    shown = {"input": used.input, "output": used.output, "cached": used.cached}
+    try:
         await usage.add(runtime.db, me.user_id, target, model, shown | {"cost": usage.cost_of(model, used)})
+    except Exception:  # what was paid for is here, and must not be lost over the sum of the month
+        logger.exception("The tokens of %s could not be counted", model.id)
