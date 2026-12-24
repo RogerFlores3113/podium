@@ -11,6 +11,7 @@ import { promptsModule } from './prompts'
 import { pythonModule } from './python'
 import { searchModule } from './search'
 import { settingsModule } from './settings'
+import { shareModule } from './share'
 import { shortcutsModule } from './shortcuts'
 import { skillsModule } from './skills'
 import { toolsModule } from './tools'
@@ -26,6 +27,7 @@ export const builtIn: Module[] = [
   personalModule,
   appearanceModule,
   toolsModule,
+  shareModule,
   modulesModule,
   searchModule,
   webModule,
