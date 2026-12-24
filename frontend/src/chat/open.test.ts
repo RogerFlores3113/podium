@@ -1,8 +1,9 @@
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { me } from '../core/me'
 import { forgetAll, remember, remembered } from '../core/store'
+import { message } from '../testing/chats'
 import { signInAs } from '../testing/people'
-import { settled, withServer } from '../testing/server'
+import { settled, Stream, withServer } from '../testing/server'
 import { answering, chatOf, forgetChats, freshChat, keepWatch, look, onAnswered, preload, seen, unseen } from './open'
 
 const held = withServer()
@@ -91,6 +92,24 @@ test('replies made elsewhere are watched until they are done, and marked as not 
   seen('far')
   expect(unseen.get()).toEqual([])
   forget()
+})
+
+test('what another window asks is shown here too while it is answered, when its chat is on the page', async () => {
+  stop = keepWatch()
+  const other = new BroadcastChannel('podium')
+  chatOf('hidden')
+  const leave = chatOf('shown').attach()
+  await settled()
+  held.server.on('GET /runs/{run_id}/events', new Stream())
+  held.server.on('GET /chats/{chat_id}', { chat: { id: 'shown', settings: {}, leaf_id: 'a' }, messages: [message('q', null), message('a', 'q', { status: 'running' })], run_id: 'r' })
+  other.postMessage({ asked: 'hidden' })
+  other.postMessage({ asked: 'shown' })
+  await vi.waitFor(() => expect(chatOf('shown').state.get().run?.id).toBe('r'))
+  expect(chatOf('shown').state.get().leaf).toBe('a')
+  expect(chatOf('hidden').state.get().phase).toBe('loading')
+  expect(unseen.get()).toEqual([])
+  other.close()
+  leave()
 })
 
 test('signing out forgets every open chat', async () => {

@@ -360,12 +360,14 @@ export class LiveChat implements OpenChat {
   #take(frame: Frame): void {
     if (frame.type === 'text') return this.#write(frame.id, frame.index, frame.text)
     if (frame.type === 'snapshot') {
+      const isNew = this.state.get().run?.id === null
       this.#unheard = null
       this.#flush()
       this.#change(now => withMessages(now, frame.messages))
       if (frame.title !== null) this.#rename(frame.title)
       this.#changeRun({ id: frame.run_id, lost: false })
       this.watcher.began?.(this)
+      if (isNew) tellTabs({ asked: this.id })
       if (this.#stopWanted) this.stop()
       this.#settle()
       this.#leave()

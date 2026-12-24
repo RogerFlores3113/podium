@@ -583,6 +583,18 @@ test('a message that was being changed when the window closed is open for change
   expect((await loaded()).state.get().editing).toBeNull()
 })
 
+test('other windows hear of a question as soon as the server has it', async () => {
+  const heard: unknown[] = []
+  const other = new BroadcastChannel('podium')
+  other.addEventListener('message', ({ data }) => heard.push(data))
+  const live = await loaded()
+  live.send(words('Hi'))
+  await settled()
+  await stream.send(snapshot())
+  await vi.waitFor(() => expect(heard).toEqual([{ asked: 'c1' }]))
+  other.close()
+})
+
 test('other windows hear of a new name, also of one that was chosen by hand', async () => {
   const heard: unknown[] = []
   const other = new BroadcastChannel('podium')

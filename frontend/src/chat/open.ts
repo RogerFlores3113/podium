@@ -157,6 +157,7 @@ export function keepWatch(): () => void {
     () => window.removeEventListener('pagehide', closing),
     () => clearTimeout(timer),
     onNews(news => {
+      if ('asked' in news) return open.get(news.asked)?.refresh() // when it is on the page, the reply is followed here too
       if (!('chat' in news)) return
       open.get(news.chat)?.refresh()
       void look()
