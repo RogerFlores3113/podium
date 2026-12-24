@@ -29,6 +29,30 @@ async def test_the_same_contents_are_stored_once(storage):
     assert [file.name for file in storage.folder.rglob("*") if file.is_file()] == [HASH]
 
 
+async def test_the_storage_knows_what_it_holds(storage):
+    path = await storage.put("local", b"hello")
+    assert await storage.holds(path)
+    await storage.delete(path)
+    assert not await storage.holds(path)
+
+
+async def test_half_a_file_that_a_power_cut_left_is_replaced_by_the_next_copy(storage):
+    path = await storage.put("local", b"hello")
+    storage.locate(path).write_bytes(b"he")
+    await storage.put("local", b"hello")
+    assert await storage.get(path) == b"hello"
+
+
+async def test_a_full_disk_is_not_filled_with_half_files(storage, monkeypatch):
+    def fail(_file):
+        raise OSError("No space left on device")
+
+    monkeypatch.setattr("os.fsync", fail)
+    with pytest.raises(OSError, match="space"):
+        await storage.put("local", b"hello")
+    assert [file for file in storage.folder.rglob("*") if file.is_file()] == []
+
+
 async def test_deleting_twice_is_fine(storage):
     path = await storage.put("local", b"hello")
     await storage.delete(path)
@@ -83,6 +107,7 @@ async def test_a_hosted_podium_keeps_the_files_of_each_person_apart_in_a_bucket(
     path = await storage.put("ann", b"hello")
     assert client.objects == {("bucket", f"ann/{HASH}"): b"hello"}
     assert await storage.put("bob", b"hello") != path
+    assert (await storage.holds(path), await storage.holds("ann/else")) == (True, False)
     assert await storage.get(path) == b"hello"
     await storage.delete(path)
     with pytest.raises(FileNotFoundError):

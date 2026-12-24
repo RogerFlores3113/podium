@@ -31,6 +31,7 @@ READERS = 3  # files read at the same time
 MEMORY = 1024**3  # bytes one reader may use
 MAX_UNPACKED = 500 * 1024 * 1024  # bytes of one part of an Office file
 MAX_TEXT = 10_000_000  # characters. A book has about one million.
+MAX_PAGES = 20_000  # each one becomes a passage at least, and a small file can claim to have a million
 SMALL = 200_000  # bytes of plain text that are quicker read than handed over
 LEFT_OUT = "\n[The rest of this file is left out, because it is longer than Podium reads.]"
 
@@ -93,6 +94,7 @@ _ZIP_START = (b"PK\x03\x04", b"PK\x05\x06")
 _OLD_OFFICE_START = b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1"
 _UTF16_START = (codecs.BOM_UTF16_LE, codecs.BOM_UTF16_BE)
 _NOT_IN_TEXT = bytes(set(range(32)) - set(b"\b\t\n\f\r\x1b"))
+_ODF_TYPE = re.compile(re.escape(ODF) + "[a-z-]+")  # the file says it itself, and it goes into a header later
 _CONTROL = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
 
 
@@ -297,8 +299,16 @@ def _whole(kind: str, mime: str, pieces: Iterable[str]) -> Extracted:
 
 
 def _paged(kind: str, mime: str, pages: Iterable[str]) -> Extracted:
-    cleaned = [_clean(page).strip() for page in _limited(pages)]
+    cleaned = [_clean(page).strip() for page in _limited(_first(pages))]
     return Extracted(kind, mime, "\f".join(cleaned), cleaned)
+
+
+def _first(pages: Iterable[str]) -> Iterator[str]:
+    for number, page in enumerate(pages):
+        if number == MAX_PAGES:
+            yield LEFT_OUT
+            return
+        yield page
 
 
 def _limited(pieces: Iterable[str]) -> list[str]:
@@ -505,7 +515,9 @@ def _read_package(data: bytes) -> Extracted:
     with zipfile.ZipFile(io.BytesIO(data)) as archive:
         if "mimetype" in archive.namelist():
             mime = _open(archive, "mimetype").read(100).decode("ascii", "replace").strip()
-            return _read_opendocument(archive, mime) if mime.startswith(ODF) else Extracted("other", EPUB, "", None)
+            if _ODF_TYPE.fullmatch(mime):
+                return _read_opendocument(archive, mime)
+            return Extracted("other", EPUB, "", None)
         main = next(iter(_related(archive, "", "officeDocument")), "")
         if main.endswith(".bin"):
             raise Unreadable(OTHER_OFFICE)

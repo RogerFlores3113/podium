@@ -1,6 +1,7 @@
 """The routes for files: uploads with limits, and contents that cannot do anything in a browser."""
 
 import asyncio
+import tracemalloc
 import uuid
 
 import pytest
@@ -63,6 +64,23 @@ async def test_a_file_that_takes_long_comes_back_while_it_is_read(client, monkey
     monkeypatch.setattr("app.api.files.PATIENCE", 0.01)
     file = await add(client)
     assert (file["status"], file["tokens"]) == ("processing", None)
+
+
+async def test_an_upload_does_not_stay_in_memory_while_its_file_is_read(client, monkeypatch):
+    used = []
+
+    async def measure(*_):
+        used.append(tracemalloc.get_traced_memory()[0])
+
+    monkeypatch.setattr(files, "_start", lambda *_: None)
+    monkeypatch.setattr(files, "wait_until_read", measure)
+    form = {"file": ("a.bin", bytes(8_000_000))}
+    tracemalloc.start()
+    try:
+        await client.post("/api/files", files=form)
+    finally:
+        tracemalloc.stop()
+    assert used[0] < 8_000_000
 
 
 async def test_a_broken_file_is_added_with_a_sentence_about_it(client):
@@ -221,11 +239,16 @@ async def test_contents_from_another_storage_come_the_same_way(client, runtime, 
         async def get(self, path):
             return self.contents[path]
 
+        async def holds(self, path):
+            return path in self.contents
+
     monkeypatch.setattr("tempfile.tempdir", str(tmp_path / "copies"))
     (tmp_path / "copies").mkdir()
     monkeypatch.setattr(runtime, "storage", Elsewhere())
     answer = await content(client, key, "a.txt", b"0123456789", Range="bytes=2-4")
     assert (answer.status_code, answer.content) == (206, b"234")
+    for impossible, status in (("bytes=99-", 416), ("lines=1-2", 400)):
+        assert (await content(client, key, "a.txt", b"0123456789", Range=impossible)).status_code == status
     assert list((tmp_path / "copies").iterdir()) == []
 
 

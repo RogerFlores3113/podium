@@ -22,6 +22,8 @@ class Storage(Protocol):
 
     async def get(self, path: str) -> bytes: ...
 
+    async def holds(self, path: str) -> bool: ...
+
     async def delete(self, path: str) -> None:
         """Deleting something that is not there is fine."""
         ...
@@ -43,6 +45,9 @@ class FolderStorage:
     async def get(self, path: str) -> bytes:
         return await asyncio.to_thread(self.locate(path).read_bytes)
 
+    async def holds(self, path: str) -> bool:
+        return await asyncio.to_thread(self.locate(path).exists)
+
     async def delete(self, path: str) -> None:
         await asyncio.to_thread(self.locate(path).unlink, missing_ok=True)
 
@@ -50,11 +55,18 @@ class FolderStorage:
         digest = hashlib.sha256(data).hexdigest()
         path = f"{digest[:2]}/{digest}"
         file = self.locate(path)
-        if not file.exists():
+        if not file.exists() or file.stat().st_size != len(data):
             paths.private_dir(file.parent)
             draft = paths.private_file(file.with_name(f"{digest}.{secrets.token_hex(4)}"))
-            draft.write_bytes(data)
-            os.replace(draft, file)  # a crash leaves a draft behind, never half a file under a real name
+            try:
+                with draft.open("wb") as contents:
+                    contents.write(data)
+                    contents.flush()
+                    os.fsync(contents.fileno())  # else a power cut can leave half a file under the real name
+                os.replace(draft, file)
+            except BaseException:  # a full disk is not helped by half a file
+                draft.unlink(missing_ok=True)
+                raise
         return path
 
 
@@ -73,8 +85,18 @@ class S3Storage:
     async def get(self, path: str) -> bytes:
         return await asyncio.to_thread(self._read, path)
 
+    async def holds(self, path: str) -> bool:
+        return await asyncio.to_thread(self._is_there, path)
+
     async def delete(self, path: str) -> None:
         await asyncio.to_thread(self.client.delete_object, Bucket=self.bucket, Key=path)
+
+    def _is_there(self, path: str) -> bool:
+        try:
+            self.client.get_object(Bucket=self.bucket, Key=path)["Body"].close()
+        except self.client.exceptions.NoSuchKey:
+            return False
+        return True
 
     def _read(self, path: str) -> bytes:
         try:

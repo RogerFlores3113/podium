@@ -8,10 +8,11 @@ import asyncio
 import logging
 import re
 import uuid
-from contextlib import suppress
+from contextlib import nullcontext, suppress
 from itertools import batched
+from weakref import WeakKeyDictionary
 
-from sqlalchemy import ColumnElement, delete, func, insert, or_, select
+from sqlalchemy import ColumnElement, delete, func, insert, or_, select, text
 from sqlalchemy.dialects import postgresql, sqlite
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import defer
@@ -31,6 +32,7 @@ PAUSE = 60  # seconds between two looks for files that were not read to the end
 PATIENCE = 60  # seconds a message waits for a file that is still being read
 MOST_LOCAL, MOST_HOSTED = 100_000_000, 20_000_000  # bytes of one file
 PROJECT_FILES = 200
+AT_ONCE = 500  # passages written in one go. Everybody else who writes waits for that long
 LONGEST_NAME = 200
 
 FAIR_SHARE = 0.25  # of a model's context, for the text of one file
@@ -39,7 +41,7 @@ ALL_FILES = 0.6  # the most that all files of one message take together
 SMALLEST_SHARE = 8_000  # tokens, where the model can read that much
 USUAL_CONTEXT = 128_000  # for models nobody knows the context of
 MOST_PER_TOKEN = 8  # characters. Hardly any text has more, so a long one need not be counted to its end
-PDF_BYTES = 32_000_000
+PDF_BYTES = 22_000_000  # Anthropic takes 32 MB, and a file is a third larger on its way there
 PDF_PAGES, PDF_PAGES_OF_LARGE = 100, 600  # the second for models that read a million tokens
 
 NOT_READ = "Podium could not read this file. Delete it and add it again."
@@ -47,6 +49,8 @@ GONE = "The contents of this file are missing from Podium's storage. Delete it a
 
 _TYPE = re.compile(r"[a-z0-9.+-]+/[a-z0-9.+-]+")
 _at_work: dict[uuid.UUID, asyncio.Event] = {}  # files being read right now, with the sign that it is over
+# Large files in memory at the same time. One for each event loop, as in extract.py.
+_places: WeakKeyDictionary[asyncio.AbstractEventLoop, asyncio.Semaphore] = WeakKeyDictionary()
 
 
 def largest() -> int:
@@ -123,15 +127,10 @@ async def add(
     """Store what a person uploads: into a chat, a project, or the library. It is read in the background."""
     if not data:
         raise invalid(extract.EMPTY)
-    async with runtime.db.write() as session:
-        if chat_id:
-            await _open_chat(session, user_id, chat_id)
-        if project_id:
-            await _check_project(session, user_id, project_id)
     name = tidy_name(name) or "file"
     kind, mime = extract.recognise(data, name)
     place = {"conversation_id": chat_id, "project_id": project_id}
-    return await _store(runtime, user_id, name, kind, mime, data, place)
+    return await _store(runtime, user_id, name, kind, mime, data, place, opens_chat=chat_id is not None)
 
 
 async def keep(runtime: Runtime, user_id: str, chat_id: uuid.UUID, name: str, mime: str, data: bytes) -> File:
@@ -160,13 +159,17 @@ async def change(session: AsyncSession, user_id: str, file_id: uuid.UUID, change
 
 
 async def delete_with_contents(runtime: Runtime, which: ColumnElement[bool]) -> None:
-    """Delete the files that match, and their contents where no other file shares them."""
-    async with runtime.db.write() as session:
-        paths = set(await session.scalars(select(File.storage_path).where(which)))
-        await session.execute(delete(File).where(which))
-        still_used = set(await session.scalars(select(File.storage_path).where(File.storage_path.in_(paths))))
-    for path in paths - still_used:
-        await runtime.storage.delete(path)
+    """Delete the files that match, and their contents where no other file shares them. One after the other, because
+    a long file has many passages, and nobody else can write until they are gone."""
+    async with runtime.db.read() as session:
+        ids = list(await session.scalars(select(File.id).where(which)))
+    for file_id in ids:
+        async with runtime.db.write() as session:
+            path = await session.scalar(select(File.storage_path).where(File.id == file_id, which))
+            if path is not None:
+                await _claim(session, path)
+                await session.execute(delete(File).where(File.id == file_id))
+                await _delete_if_unused(runtime, session, path)
 
 
 def tidy_name(name: str) -> str:
@@ -177,7 +180,14 @@ def tidy_name(name: str) -> str:
 
 
 async def _store(
-    runtime: Runtime, user_id: str, name: str, kind: str, mime: str, data: bytes, place: dict[str, uuid.UUID | None]
+    runtime: Runtime,
+    user_id: str,
+    name: str,
+    kind: str,
+    mime: str,
+    data: bytes,
+    place: dict[str, uuid.UUID | None],
+    opens_chat: bool = False,
 ) -> File:
     path = await runtime.storage.put(user_id, data)
     file = File(
@@ -190,11 +200,37 @@ async def _store(
         status="ready" if kind == "image" else "processing",
         **place,
     )
-    async with runtime.db.write() as session:
-        session.add(file)
+    try:
+        async with runtime.db.write() as session:
+            if opens_chat:
+                await _open_chat(session, user_id, file.conversation_id)
+            if file.project_id:
+                await _check_project(session, user_id, file.project_id)
+            await _claim(session, path)
+            if not await runtime.storage.holds(path):  # the last file that shared them was deleted a moment ago
+                await runtime.storage.put(user_id, data)
+            session.add(file)
+    except Exception:
+        async with runtime.db.write() as session:
+            await _claim(session, path)
+            await _delete_if_unused(runtime, session, path)
+        raise
     if file.status == "processing":
         _start(runtime, file.id)
     return file
+
+
+async def _claim(session: AsyncSession, path: str) -> None:
+    """Until this transaction ends, no other one adds or deletes a file with these contents."""
+    await session.connection()  # begins it now and not with the first change. SQLite has only one writer at a time
+    if session.get_bind().dialect.name == "postgresql":
+        await session.execute(text("SELECT pg_advisory_xact_lock(hashtextextended(:path, 0))"), {"path": path})
+
+
+async def _delete_if_unused(runtime: Runtime, session: AsyncSession, path: str) -> None:
+    """Contents that were claimed before."""
+    if await session.scalar(select(File.id).where(File.storage_path == path).limit(1)) is None:
+        await runtime.storage.delete(path)
 
 
 async def _open_chat(session: AsyncSession, user_id: str, chat_id: uuid.UUID) -> None:
@@ -208,7 +244,7 @@ async def _open_chat(session: AsyncSession, user_id: str, chat_id: uuid.UUID) ->
 
 async def _check_project(session: AsyncSession, user_id: str, project_id: uuid.UUID) -> None:
     """That it is the person's own, and has room for one more file."""
-    project = await session.get(Project, project_id)
+    project = await session.get(Project, project_id, with_for_update=True)  # two at once would both see the last place
     if project is None or project.user_id != user_id:
         raise not_found("project")
     count = await session.scalar(select(func.count(File.id)).where(File.project_id == project_id))
@@ -265,23 +301,42 @@ async def _read_in(runtime: Runtime, file_id: uuid.UUID) -> str | None:
         file = await session.get(File, file_id)
     if file is None or file.status != "processing":
         return None
-    about, passages = await _look_into(runtime, file)
-    async with runtime.db.write() as session:
-        # Another process can have done the same, and the person can have deleted or renamed the file.
-        file = await session.get(File, file_id, with_for_update=True)
-        if file is None or file.status != "processing":
-            return None
-        for name, value in about.items():
-            setattr(file, name, value)
-        if passages:
-            await session.execute(delete(Chunk).where(Chunk.file_id == file_id))  # files of an older Podium have some
-            same = {"file_id": file_id, "user_id": file.user_id}
-            rows = [
-                {"content": piece.text, "page": piece.page, "chunk_index": index, **same}
-                for index, piece in enumerate(passages)
-            ]
-            await session.execute(insert(Chunk), rows)
+    # Only as many as are read at the same time, or a hundred waiting ones would all be in memory.
+    is_small = 0 < file.size <= extract.SMALL  # files of an older Podium have no size
+    async with nullcontext() if is_small else _place():
+        about, passages = await _look_into(runtime, file)
+    begun = complete = False
+    while not complete:
+        async with runtime.db.write() as session:
+            # Another process can have done the same, and the person can have deleted or renamed the file.
+            file = await session.get(File, file_id, with_for_update=True)
+            if file is None or file.status != "processing":
+                return None
+            if not begun:  # files of an older Podium have some, and those that a restart interrupted
+                await session.execute(delete(Chunk).where(Chunk.file_id == file_id))
+                begun = True
+            complete = await _add_passages(session, file, passages)
+            if complete:
+                for name, value in about.items():
+                    setattr(file, name, value)
     return file.user_id if passages else None
+
+
+def _place() -> asyncio.Semaphore:
+    return _places.setdefault(asyncio.get_running_loop(), asyncio.Semaphore(extract.READERS))
+
+
+async def _add_passages(session: AsyncSession, file: File, passages: list[chunks.Piece]) -> bool:
+    """The next few, after those that are there: another process may be adding the same ones. True when that is all."""
+    last = await session.scalar(select(func.max(Chunk.chunk_index)).where(Chunk.file_id == file.id))
+    start = 0 if last is None else last + 1
+    rows = [
+        {"content": piece.text, "page": piece.page, "chunk_index": index, "file_id": file.id, "user_id": file.user_id}
+        for index, piece in enumerate(passages[start : start + AT_ONCE], start)
+    ]
+    if rows:
+        await session.execute(insert(Chunk), rows)
+    return start + len(rows) >= len(passages)
 
 
 async def _look_into(runtime: Runtime, file: File) -> tuple[dict, list[chunks.Piece]]:
@@ -323,11 +378,11 @@ async def blocks_for(runtime: Runtime, file: File, model: ModelInfo, among: int 
     try:
         if file.kind == "image":
             return await _as_picture(runtime, file, model)
-        if file.kind == "pdf" and _takes_whole_pdf(file, model, among):
+        if file.kind == "pdf" and await asyncio.to_thread(_takes_whole_pdf, file, model, among):
             return [Pdf(await runtime.storage.get(file.storage_path), file.name, file.text or "")]
     except FileNotFoundError:
         return [Text(f"[{file.name}: {GONE}]")]
-    return [Text(_as_text(file, model, among))]
+    return [Text(await asyncio.to_thread(_as_text, file, model, among))]  # counting a book takes a while
 
 
 def text_of(file: File) -> str:
@@ -346,9 +401,11 @@ async def _as_picture(runtime: Runtime, file: File, model: ModelInfo) -> list[Bl
 
 def _takes_whole_pdf(file: File, model: ModelInfo, among: int) -> bool:
     """Whether the model reads PDFs, its provider takes one of this size, and the chat still has room beside it."""
-    if not model.pdfs or file.size > PDF_BYTES:
+    if not model.pdfs or file.size > PDF_BYTES / among:
         return False
     text, context = file.text or "", model.context or USUAL_CONTEXT
+    if len(text) > context * MOST_PER_TOKEN:
+        return False
     pages = file.page_count or len(text.encode()) // tokens.PDF_PAGE_BYTES + 1  # older files have no count
     if pages > (PDF_PAGES_OF_LARGE if context >= 1_000_000 else PDF_PAGES):
         return False
@@ -362,7 +419,10 @@ def _as_text(file: File, model: ModelInfo, among: int) -> str:
     context = model.context or USUAL_CONTEXT
     room = int(max(context * min(FAIR_SHARE, ALL_FILES / among), min(SMALLEST_SHARE, context / 2 / among)))
     shown = _beginning(text, room)
-    whole = f'<file name="{file.name}">\n{shown}\n</file>'
+    frame, inside = "file", f"{file.name}{shown}".lower()
+    while f"</{frame}" in inside:  # else a text could end it and speak for the person
+        frame += "-text"
+    whole = f'<{frame} name="{file.name}">\n{shown}\n</{frame}>'
     if len(shown) == len(text):
         return whole
     note = f"The file {file.name} is too long to be shown whole. "

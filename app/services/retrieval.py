@@ -10,10 +10,11 @@ import uuid
 from collections.abc import Sequence
 from contextlib import closing
 from dataclasses import dataclass
+from itertools import batched
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from sqlalchemy import case, select
+from sqlalchemy import ARRAY, Uuid, any_, case, literal, select
 from sqlalchemy.engine import make_url
 
 from app.auth import Identity
@@ -32,6 +33,7 @@ logger = logging.getLogger(__name__)
 
 PATIENCE = 20  # seconds for the vector of the question. After that only its words count
 DEPTH = 100  # places of each ranking that count
+IDS_AT_ONCE = 10_000  # neither database takes more than 32,766 values with one question
 MANY = 10_000  # passages looked up by their words, before those of other files are left out
 FLATNESS = 60  # of the usual formula for joining rankings. The higher, the less the very first places stand out
 SLAB = 50  # vectors compared at once: they still fit into the processor's own memory
@@ -94,12 +96,13 @@ def fuse(*rankings: list[int]) -> dict[int, float]:
 
 
 async def _names(db: Database, user_id: str, file_ids: list[uuid.UUID] | None) -> dict[uuid.UUID, str]:
-    wanted = (
-        File.id.in_(file_ids) if file_ids is not None else File.conversation_id.is_(None) & File.project_id.is_(None)
-    )
-    query = select(File.id, File.name).where(File.user_id == user_id, File.status == "ready", wanted)
+    if file_ids is None:
+        wanted = [File.conversation_id.is_(None) & File.project_id.is_(None)]
+    else:
+        wanted = [File.id.in_(some) for some in batched(file_ids, IDS_AT_ONCE, strict=False)]
+    query = select(File.id, File.name).where(File.user_id == user_id, File.status == "ready")
     async with db.read() as session:
-        return {file.id: file.name for file in await session.execute(query)}
+        return {file.id: file.name for which in wanted for file in await session.execute(query.where(which))}
 
 
 async def _best(db: Database, scores: dict[int, float], names: dict[uuid.UUID, str], limit: int) -> list[Passage]:
@@ -148,14 +151,12 @@ class _Comparison:
 
     def add(self, rows: Sequence[tuple[int, uuid.UUID | str, bytes | None]]) -> None:
         """Rows of passage, file and vector. Without a vector of the right model it is None."""
-        passages, files, vectors = zip(*rows, strict=True)
-        if None in vectors:
-            missing = {file for file, vector in zip(files, vectors, strict=True) if vector is None}
-            self.lacking |= {uuid.UUID(file) if isinstance(file, str) else file for file in missing}
-            rows = [row for row in rows if row[2] is not None]
-            passages, _, vectors = zip(*rows, strict=True) if rows else ((), (), ())
-        self._passages += passages
-        self._scores.append(embeddings.similarities(self._question, vectors))
+        missing = {file for _, file, vector in rows if vector is None}
+        self.lacking |= {uuid.UUID(file) if isinstance(file, str) else file for file in missing}
+        # Two servers can call different models by one name. Their vectors have another length and mean nothing here.
+        alike = [(passage, vector) for passage, _, vector in rows if vector and len(vector) == len(self._question)]
+        self._passages += [passage for passage, _ in alike]
+        self._scores.append(embeddings.similarities(self._question, [vector for _, vector in alike]))
 
     def nearest(self, count: int) -> list[int]:
         import numpy
@@ -185,7 +186,8 @@ def _compare_in_sqlite(url: str, model: str, question: bytes, file_ids: list[uui
 async def _compare_in_postgres(db: Database, model: str, question: bytes, file_ids: list[uuid.UUID]) -> _Comparison:
     comparison = _Comparison(question)
     vector = case((Chunk.embedding_model == model, Chunk.embedding))
-    rows = select(Chunk.id, Chunk.file_id, vector).where(Chunk.file_id.in_(file_ids))
+    searched = any_(literal(file_ids, ARRAY(Uuid)))  # one value, however many there are
+    rows = select(Chunk.id, Chunk.file_id, vector).where(Chunk.file_id == searched)
     async with db.read() as session:
         async for slab in (await session.stream(rows)).partitions(500):
             comparison.add(slab)

@@ -1,6 +1,7 @@
 """Finding passages by their words and by their meaning, and never those of somebody else."""
 
 import asyncio
+import uuid
 
 import pytest
 from sqlalchemy import select, update
@@ -104,6 +105,16 @@ async def test_only_the_given_files_are_searched_even_when_others_fit_far_better
     assert await texts(runtime, "apple", []) == []
 
 
+async def test_a_person_can_have_more_files_than_a_database_takes_values(runtime, model):
+    file = await add_file(runtime, "a.txt", "A dog.")
+    assert await texts(runtime, "dog", [file, *(uuid.uuid4() for _ in range(33_000))]) == ["A dog."]
+
+
+async def test_a_question_can_be_a_whole_page(runtime):
+    await add_file(runtime, "a.txt", "A dog.")
+    assert await texts(runtime, "dog " + " ".join(f"word{number}" for number in range(20_000))) == ["A dog."]
+
+
 async def test_the_files_of_another_person_are_never_found(runtime):
     async with runtime.db.write() as session:
         session.add(User(clerk_id="someone-else"))
@@ -182,6 +193,14 @@ async def test_the_meaning_only_counts_in_the_files_that_are_searched(runtime, m
 
 
 # ---- one ranking out of two ----
+
+
+async def test_vectors_of_another_length_do_not_count_as_a_hit(runtime, model):
+    """Two servers can call different models by the same name."""
+    await add_file(runtime, "a.txt", "nothing alike")
+    async with runtime.db.write() as session:
+        await session.execute(update(Chunk).values(embedding=bytes(16), embedding_model="custom/embed"))
+    assert await texts(runtime, "dog") == []
 
 
 def test_a_place_in_both_rankings_beats_the_first_place_in_one():

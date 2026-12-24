@@ -348,6 +348,12 @@ async def test_an_empty_page_between_others_keeps_the_page_numbers_right():
     assert (await extract(pdf("One", "", "Three"), "a.pdf")).pages == ["One", "", "Three"]
 
 
+async def test_of_a_file_with_very_many_pages_only_the_first_are_read(monkeypatch):
+    monkeypatch.setattr(module, "MAX_PAGES", 2)
+    found = module.read(pdf("One", "Two", "Three", "Four"), module.PDF)
+    assert found.pages == ["One", "Two", module.LEFT_OUT.strip()]
+
+
 async def test_a_locked_pdf_asks_for_a_copy_without_the_password():
     lock = "/Encrypt << /Filter /Standard /V 1 /R 2 /P -4 /O <{0}> /U <{0}> >> /ID [<00> <00>]".format("41" * 32)
     assert "password" in await refused(pdf("Secret", trailer=lock), "locked.pdf")
@@ -439,6 +445,14 @@ async def test_an_opendocument_text_gives_its_paragraphs():
     )
     found = await extract(odt(content), "letter.odt")
     assert found == Extracted("other", ODT, "Title\n\nOne\ttwo three\n\na\tb", None)
+
+
+@pytest.mark.parametrize("said", ["text\r\nSet-Cookie: a=b", "text\0", "Größe", ""])
+async def test_an_opendocument_file_cannot_name_just_any_type(said):
+    """The type goes into a header when the file is shown, and into a database that takes no zero bytes."""
+    data = package({"mimetype": f"{module.ODF}{said}", "META-INF/manifest.xml": "", "content.xml": "<a/>"})
+    assert "not one" in await refused(data, "letter.odt")
+    assert (await extract(data, "letter.zip")).mime == module.ZIP
 
 
 async def test_a_locked_opendocument_text_asks_for_a_copy_without_the_password():

@@ -14,9 +14,9 @@ from fastapi import APIRouter, Request
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, ConfigDict
 from sqlalchemy import Integer, Select, Text, cast, func, select
-from starlette.background import BackgroundTask
 from starlette.datastructures import FormData, UploadFile
 from starlette.formparsers import MultiPartException, MultiPartParser
+from starlette.types import Receive, Scope, Send
 
 from app import appkey
 from app.api.deps import App, Me
@@ -103,6 +103,7 @@ async def add_file(request: Request, app: App, me: Me) -> FileOut:
         data = await upload.read()
         name = upload.filename or ""
     file = await files.add(app, me.user_id, name, data, chat_id=chat_id, project_id=project_id)
+    del data  # it is in the storage, and would stay in memory for as long as the reading takes
     await files.wait_until_read(app, file, PATIENCE)
     return await _one(app, me.user_id, file.id)
 
@@ -164,13 +165,12 @@ async def get_content(file_id: uuid.UUID, app: App, key: str = "") -> FileRespon
         file = (await session.execute(columns.where(File.id == file_id, File.user_id == signed["user"]))).first()
     if file is None:
         raise not_found("file")
-    path, afterwards = await _on_disk(app, file.storage_path)
-    return FileResponse(
+    path, is_copy = await _on_disk(app, file.storage_path)
+    return (_FromCopy if is_copy else FileResponse)(
         path,
         media_type=file.mime or "application/octet-stream",
         filename=file.name,
         content_disposition_type="inline" if _is_harmless(file.kind, file.mime) else "attachment",
-        background=afterwards,
         headers={
             "Content-Security-Policy": LOCKED_PDF if file.kind == "pdf" else LOCKED,
             "Cache-Control": "private, max-age=31536000, immutable",  # a file never changes under its id
@@ -186,18 +186,27 @@ def _is_harmless(kind: str, mime: str) -> bool:
     return kind in ("image", "pdf", "audio") or mime.startswith("video/") or mime == "text/plain"
 
 
-async def _on_disk(app: Runtime, stored: str) -> tuple[Path, BackgroundTask | None]:
-    """A file on this computer to answer from, piece by piece, and what is to be done with it afterwards."""
+class _FromCopy(FileResponse):
+    """Deletes what it was made from, also when the browser asked for a part that is not there or went away."""
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        try:
+            await super().__call__(scope, receive, send)
+        finally:
+            os.unlink(self.path)
+
+
+async def _on_disk(app: Runtime, stored: str) -> tuple[Path, bool]:
+    """A file on this computer to answer from, piece by piece, and whether it is a copy for this answer only."""
     try:
         if isinstance(app.storage, FolderStorage):
             path = app.storage.locate(stored)
             await asyncio.to_thread(os.stat, path)
-            return path, None
+            return path, False
         data = await app.storage.get(stored)
     except FileNotFoundError as error:
         raise Problem(404, "not_found", files.GONE) from error
-    path = await asyncio.to_thread(_write_copy, data)
-    return path, BackgroundTask(path.unlink, missing_ok=True)
+    return await asyncio.to_thread(_write_copy, data), True
 
 
 def _write_copy(data: bytes) -> Path:
