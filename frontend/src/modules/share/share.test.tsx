@@ -69,6 +69,46 @@ test('what other apps can do is switched one by one', async () => {
   expect(window.server.to('PATCH /mcp/share')[1]!.body).toEqual({ tools: ['ask_model'] })
 })
 
+test('a token can be made as well where it belongs in the words and not in the command', async () => {
+  sharing.apps = [{ id: 'codex', name: 'Codex', ways: [{ kind: 'address', how: 'Set PODIUM_TOKEN to YOUR_TOKEN.', text: 'codex mcp add podium', format: 'shell' }] }]
+  const user = await window.visit('/settings/apps')
+  await user.click(await screen.findByRole('button', { name: 'Create a token' }))
+  expect(await screen.findByText('Set PODIUM_TOKEN to pod_secret_abcd.')).toBeTruthy()
+})
+
+test('two switches one right after the other are both kept', async () => {
+  const answers: (() => void)[] = []
+  const now = () => ({ ...sharing })
+  window.server.on('PATCH /mcp/share', async ({ body }) => {
+    sharing = { ...sharing, tools: sharing.tools.map(tool => ({ ...tool, enabled: body.tools.includes(tool.name) })) }
+    const saved = now()
+    await new Promise<void>(answer => answers.push(answer))
+    return saved
+  })
+  const user = await window.visit('/settings/apps')
+  await user.click(await screen.findByRole('switch', { name: 'Ask a model' }))
+  await user.click(screen.getByRole('switch', { name: 'Search chats' }))
+  answers[0]!()
+  await waitFor(() => expect(answers).toHaveLength(2))
+  answers[1]!()
+  expect(window.server.to('PATCH /mcp/share').map(({ body }) => body.tools)).toEqual([['search_chats', 'ask_model'], ['ask_model']])
+  await waitFor(() => expect(screen.getByRole('switch', { name: 'Search chats' }).getAttribute('aria-checked')).toBe('false'))
+  expect(screen.getByRole('switch', { name: 'Ask a model' }).getAttribute('aria-checked')).toBe('true')
+})
+
+test('what can be copied never holds a token that was removed, and says when nobody answers', async () => {
+  const user = await window.visit('/settings/apps')
+  await user.click(await screen.findByRole('radio', { name: 'By address' }))
+  await user.click(screen.getByRole('button', { name: 'Create a token' }))
+  await screen.findByText(/Bearer pod_secret_abcd/)
+  await user.click(screen.getByRole('switch', { name: 'Answer at an address' }))
+  expect(await screen.findByText('The token is in the text, but Podium does not answer at its address. Switch that on below.')).toBeTruthy()
+  await user.click(screen.getByRole('button', { name: 'Remove' }))
+  await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Remove' }))
+  expect(await screen.findByText(/Bearer YOUR_TOKEN/)).toBeTruthy()
+  expect(screen.getByRole('button', { name: 'Create a token' })).toBeTruthy()
+})
+
 test('a token is removed only after a question', async () => {
   tokens = [{ id: 't1', name: 'Cursor', hint: '…abcd', created_at: '2026-12-24T10:00:00Z', last_used_at: '2026-12-24T10:00:00Z' }]
   const user = await window.visit('/settings/apps')

@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { call, sentence } from '../../api/client'
-import { changed, setData, useData } from '../../api/data'
+import { changed, knownData, setData, useData } from '../../api/data'
 import type { NewToken, SharingChanges, Sharing, TokenOut, Way } from '../../api/schema'
 import { ago } from '../../core/format'
 import { toast } from '../../core/toasts'
@@ -24,7 +24,7 @@ export function SharePage() {
             <Rows label="What other apps can do">
               {sharing.tools.map(({ name, title, about, enabled }) => (
                 <Row key={name} item title={title} note={about}>
-                  <Switch label={title} on={enabled} onChange={on => void change({ tools: withTool(sharing, name, on) })} />
+                  <Switch label={title} on={enabled} onChange={on => void change(now => ({ tools: withTool(now, name, on) }))} />
                 </Row>
               ))}
             </Rows>
@@ -32,7 +32,7 @@ export function SharePage() {
           <Section title="Address">
             <Rows>
               <Row title="Answer at an address" note={<code>{sharing.address}</code>}>
-                <Switch label="Answer at an address" on={sharing.enabled} onChange={enabled => void change({ enabled })} />
+                <Switch label="Answer at an address" on={sharing.enabled} onChange={enabled => void change(() => ({ enabled }))} />
               </Row>
             </Rows>
           </Section>
@@ -45,9 +45,18 @@ export function SharePage() {
 
 const withTool = ({ tools }: Sharing, name: string, on: boolean) => tools.filter(tool => (tool.name === name ? on : tool.enabled)).map(tool => tool.name)
 
-async function change(changes: SharingChanges): Promise<boolean> {
+let saving: Promise<unknown> = Promise.resolve()
+
+/** One after the other: the tools are sent as a whole, so each change has to build on the one before. */
+function change(changes: (now: Sharing) => SharingChanges): Promise<boolean> {
+  const save = saving.then(() => saveNow(changes))
+  saving = save
+  return save
+}
+
+async function saveNow(changes: (now: Sharing) => SharingChanges): Promise<boolean> {
   try {
-    const saved = await call('PATCH /mcp/share', { body: changes })
+    const saved = await call('PATCH /mcp/share', { body: changes(knownData('GET /mcp/share')!) })
     setData('GET /mcp/share', undefined, () => saved)
     changed('/mcp/share')
     return true
@@ -64,17 +73,18 @@ function Connect({ sharing }: { sharing: Sharing }) {
   const { apps, enabled, placeholder } = sharing
   const [id, setId] = useState(apps[0]!.id)
   const [kind, setKind] = useState<Way['kind']>('program')
-  const [tokens, setTokens] = useState<Readonly<Record<string, string>>>({})
+  const [made, setMade] = useState<Readonly<Record<string, NewToken>>>({})
+  const { data: tokens } = useData('GET /tokens')
   const app = apps.find(one => one.id === id)!
   const way = app.ways.find(one => one.kind === kind) ?? app.ways[0]!
-  const token = tokens[id]
-  const needsToken = way.text.includes(placeholder)
+  const token = tokens?.some(one => one.id === made[id]?.id) ? made[id]!.token : null // it can be removed further down
+  const needsToken = `${way.how}${way.text}`.includes(placeholder)
   const inPlace = (text: string) => (token ? text.replaceAll(placeholder, () => token) : text)
 
   const make = async () => {
-    if (!enabled && !(await change({ enabled: true }))) return
-    const made = await createToken(app.name)
-    if (made) setTokens(now => ({ ...now, [id]: made.token }))
+    if (!enabled && !(await change(() => ({ enabled: true })))) return
+    const one = await createToken(app.name)
+    if (one) setMade(now => ({ ...now, [id]: one }))
   }
 
   return (
@@ -99,7 +109,9 @@ function Connect({ sharing }: { sharing: Sharing }) {
       {needsToken && (
         <div className="ways">
           {token ? (
-            <p className="section-note">The token is in the text. It is shown only now.</p>
+            <p className="section-note">
+              {enabled ? 'The token is in the text. It is shown only now.' : 'The token is in the text, but Podium does not answer at its address. Switch that on below.'}
+            </p>
           ) : (
             <>
               <Button onClick={() => void make()}>Create a token</Button>
@@ -115,6 +127,7 @@ function Connect({ sharing }: { sharing: Sharing }) {
 async function createToken(name: string): Promise<NewToken | null> {
   try {
     const made = await call('POST /tokens', { body: { name } })
+    setData('GET /tokens', undefined, now => [...now, made])
     changed('/tokens')
     return made
   } catch (error) {
