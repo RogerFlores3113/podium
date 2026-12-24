@@ -118,11 +118,15 @@ def named(found: list[File], name: str, what: str = "file with a text") -> list[
     same = [file for file in found if file.name == name]
     same = same or [file for file in found if file.name.casefold() == name.strip().casefold()]
     if not same:
-        names = list(dict.fromkeys(file.name for file in found))
-        more = f" and {len(names) - NAMES} more" if len(names) > NAMES else ""
-        there = f"There are: {', '.join(names[:NAMES])}{more}." if names else "There is none at all."
-        raise ToolFailed(f"No {what} is named {name!r}. {there}")
+        raise ToolFailed(f"No {what} is named {name!r}. {names_of(found)}")
     return same
+
+
+def names_of(found: list[File]) -> str:
+    """What a model is told when it did not know the right name."""
+    names = list(dict.fromkeys(file.name for file in found))
+    more = f" and {len(names) - NAMES} more" if len(names) > NAMES else ""
+    return f"There are: {', '.join(names[:NAMES])}{more}." if names else "There is none at all."
 
 
 async def _wait_for(runtime: Runtime, wanted: list[File]) -> None:

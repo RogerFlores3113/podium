@@ -42,7 +42,11 @@ BUILT_IN = (
     BuiltIn("save_memory", "Save memories", "Remembers something about you for later chats."),
     BuiltIn("use_skill", "Use skills", "Loads the instructions of a skill when a task fits it."),
     BuiltIn("create_image", "Make pictures", "Makes and changes pictures with the model you chose for them."),
-    BuiltIn("run_python", "Run Python", "Calculates, draws charts and makes files, on a separate computer at E2B."),
+    BuiltIn(
+        "run_python",
+        "Run Python",
+        "Calculates, works with your files, draws charts and makes new files, on a separate computer at E2B.",
+    ),
 )
 
 

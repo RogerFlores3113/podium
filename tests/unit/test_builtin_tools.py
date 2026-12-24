@@ -701,6 +701,7 @@ class Sandboxes:
     code: Callable[["FakeSandbox"], Awaitable[None]] | None = None
     refusal: Exception | None = None
     asked: list[dict] = field(default_factory=list)
+    made: list["FakeSandbox"] = field(default_factory=list)
     ran: list[str] = field(default_factory=list)
     killed: int = 0
 
@@ -714,8 +715,10 @@ class FakeSandbox:
         self.contents = {"already-there.txt": b"from the template"}
         self.folders = ["data"]
         self.claimed: dict[str, int] = {}  # sizes that are not true
+        self.touched: dict[str, int] = {}  # how often the code wrote the same into a file again
         self.execution = SimpleNamespace(error=None)
         self.files = self
+        self.e2b.made.append(self)
 
     @classmethod
     async def create(cls, **options) -> "FakeSandbox":
@@ -738,7 +741,17 @@ class FakeSandbox:
         assert path == "/home/user"
         found = [(name, Kind.FILE, self.claimed.get(name, len(data))) for name, data in self.contents.items()]
         found += [(name, Kind.DIR, 0) for name in self.folders]
-        return [SimpleNamespace(name=name, path=f"{path}/{name}", type=kind, size=size) for name, kind, size in found]
+        return [
+            SimpleNamespace(name=name, path=f"{path}/{name}", type=kind, size=size, modified_time=self._changed(name))
+            for name, kind, size in found
+        ]
+
+    def _changed(self, name) -> tuple:
+        return self.contents.get(name), self.touched.get(name, 0)
+
+    async def write(self, path, data, request_timeout):
+        assert request_timeout > 60, "E2B's own is too short for a large file"
+        self.contents[path.removeprefix("/home/user/")] = data
 
     async def read(self, path, format) -> AsyncIterator[bytes]:
         assert format == "stream"
@@ -841,6 +854,113 @@ async def test_files_and_charts_are_kept_with_the_chat(run, scope, e2b):
     assert answer.images == [Image(PNG, "image/png")]
     assert "Shown to the person and kept with this chat: chart-1.png, table.csv" in answer.text
     assert "Figure size" not in answer.text
+
+
+@pytest.fixture
+def stored(scope):
+    """Puts a file of the person somewhere: into the chat, or where `place` says."""
+
+    async def stored(name: str, data: bytes, user: str = "local", **place) -> File:
+        return await files.add(scope.runtime, user, name, data, **(place or {"chat_id": scope.chat.id}))
+
+    return stored
+
+
+def given_to(e2b) -> dict[str, bytes]:
+    """The files that Podium put into the last sandbox."""
+    return {name: data for name, data in e2b.made[-1].contents.items() if name != "already-there.txt"}
+
+
+@pytest.mark.parametrize(
+    "code",
+    [
+        "pd.read_csv('sales 2026.csv')",
+        'open("sales 2026.csv", "rb")',
+        "open('/home/user/sales 2026.csv')",
+        'Path(f"{folder}/sales 2026.csv")',
+        "!ls\nfor name in ['other.csv','sales 2026.csv']: print(name)",
+    ],
+)
+async def test_code_gets_the_files_it_names(run, e2b, stored, shown, code):
+    await stored("sales 2026.csv", b"a,b\n1,2\n")
+    await stored("not-named.csv", b"c,d\n")
+    answer = await run("run_python", code=code)
+    assert given_to(e2b) == {"sales 2026.csv": b"a,b\n1,2\n"}
+    assert answer.files == []  # it was only read
+    assert "Copying sales 2026.csv" in shown
+
+
+@pytest.mark.parametrize("code", ["open('old sales.csv')", "open('sales.csv.gz')", "sales.csv", "x = 1  # sales.csv"])
+async def test_a_file_is_not_sent_when_its_name_is_only_part_of_something_else(run, e2b, stored, code):
+    await stored("sales.csv", b"a,b\n")
+    await run("run_python", code=code)
+    assert given_to(e2b) == {}
+
+
+async def test_code_reaches_the_project_and_the_library_and_of_two_files_with_one_name_the_closest(
+    runtime, run, scope, e2b, stored
+):
+    async with runtime.db.write() as session:
+        project = Project(user_id="local", name="Sales")
+        session.add(project)
+    here = replace(scope, chat=Conversation(id=scope.chat.id, user_id="local", project_id=project.id))
+    await stored("both.csv", b"library", project_id=None)
+    await stored("both.csv", b"project", project_id=project.id)
+    await stored("prices.csv", b"library", project_id=None)
+    await stored("secret.csv", b"of somebody else", user="other", project_id=None)
+    code = "for name in ('both.csv', 'prices.csv', 'secret.csv'): print(open(name).read())"
+    await run("run_python", here, code=code)
+    assert given_to(e2b) == {"both.csv": b"project", "prices.csv": b"library"}
+    await run("run_python", scope, code=code)
+    assert given_to(e2b) == {"both.csv": b"library", "prices.csv": b"library"}
+
+
+async def test_a_file_that_the_code_changed_is_kept_as_a_new_one(run, scope, e2b, stored):
+    old = await stored("sales.csv", b"a,b\n1,2\n")
+    await stored("prices.csv", b"c\n")
+
+    async def code(sandbox):
+        sandbox.contents["sales.csv"] += b"3,4\n"
+
+    e2b.code = code
+    answer = await run("run_python", code="add('sales.csv', 'prices.csv')")
+    assert [(file.name, file.id == old.id) for file in answer.files] == [("sales.csv", False)]
+    assert await scope.runtime.storage.get(answer.files[0].storage_path) == b"a,b\n1,2\n3,4\n"
+    assert await scope.runtime.storage.get(old.storage_path) == b"a,b\n1,2\n"
+
+
+async def test_files_that_are_too_large_together_are_refused_before_anything_is_sent(run, e2b, stored, monkeypatch):
+    monkeypatch.setattr(files, "MOST_LOCAL", 10)
+    await stored("one.csv", b"123456")
+    await stored("two.csv", b"123456")
+    with pytest.raises(ToolFailed, match="two.csv, one.csv: too large for one run"):
+        await run("run_python", code="open('one.csv'), open('two.csv')")
+    assert e2b.asked == []
+    await run("run_python", code="open('one.csv')")
+    assert list(given_to(e2b)) == ["one.csv"]
+
+
+async def test_code_that_does_not_find_a_file_is_told_the_names_that_are_there(run, e2b, stored):
+    await stored("Sales 2026.csv", b"a,b\n")
+
+    async def code(sandbox):
+        sandbox.execution.error = SimpleNamespace(name=kind, value="", traceback=f"{kind}: sales.csv")
+
+    e2b.code, kind = code, "FileNotFoundError"
+    answer = await run("run_python", code="open('sales.csv')")
+    assert answer.failed
+    assert "FileNotFoundError: sales.csv" in answer.text
+    assert "when the code names it in full and in quotes. There are: Sales 2026.csv." in answer.text
+    kind = "ValueError"
+    assert "Sales 2026.csv" not in (await run("run_python", code="open('sales.csv')")).text
+
+
+async def test_a_file_whose_contents_are_gone_is_not_run_without(run, scope, e2b, stored):
+    file = await stored("sales.csv", b"a,b\n")
+    await scope.runtime.storage.delete(file.storage_path)
+    with pytest.raises(ToolFailed, match="sales.csv: The contents of this file are missing"):
+        await run("run_python", code="open('sales.csv')")
+    assert e2b.asked == []
 
 
 async def test_a_chart_that_is_no_picture_is_left_out(run, scope, e2b):

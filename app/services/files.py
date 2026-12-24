@@ -11,6 +11,7 @@ import uuid
 from collections.abc import Iterable
 from contextlib import nullcontext, suppress
 from itertools import batched
+from unicodedata import normalize
 from weakref import WeakKeyDictionary
 
 from sqlalchemy import ColumnElement, bindparam, delete, func, insert, or_, select, text
@@ -122,6 +123,7 @@ _NEWEST_FIRST = select(File).order_by(File.created_at.desc()).options(defer(File
 ONE_READABLE = select(File.id).where(*_READABLE).limit(1)
 ALL_READABLE = _NEWEST_FIRST.where(*_READABLE)
 ALL_PICTURES = _NEWEST_FIRST.where(*_IN_REACH, File.kind == "image")
+ALL_IN_REACH = _NEWEST_FIRST.where(*_IN_REACH)
 
 
 async def readable(session: AsyncSession, user_id: str, chat: Conversation) -> list[File]:
@@ -135,6 +137,11 @@ async def readable(session: AsyncSession, user_id: str, chat: Conversation) -> l
 async def pictures(session: AsyncSession, user_id: str, chat: Conversation) -> list[File]:
     """What a model can change or go by, in the same order."""
     return _closest_first(await session.scalars(ALL_PICTURES, _where(user_id, chat)))
+
+
+async def in_reach(session: AsyncSession, user_id: str, chat: Conversation) -> list[File]:
+    """All of them, also those that no model can read. In the same order."""
+    return _closest_first(await session.scalars(ALL_IN_REACH, _where(user_id, chat)))
 
 
 async def is_any_readable(session: AsyncSession, user_id: str, chat: Conversation) -> bool:
@@ -223,8 +230,10 @@ async def delete_lost_contents(runtime: Runtime) -> None:
 
 
 def tidy_name(name: str) -> str:
-    """Without folders and without signs nobody sees. The end stays, because it says what kind of file it is."""
-    last = name.replace("\\", "/").rstrip("/").rpartition("/")[2]
+    """Without folders and without signs nobody sees. The end stays, because it says what kind of file it is.
+
+    A Mac can write é as two signs. Models write one, and have to find the file by its name."""
+    last = normalize("NFC", name).replace("\\", "/").rstrip("/").rpartition("/")[2]
     visible = "".join(sign for sign in " ".join(last.split()) if sign.isprintable())
     return visible.strip()[-LONGEST_NAME:]
 

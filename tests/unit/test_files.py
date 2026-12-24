@@ -185,6 +185,7 @@ async def test_the_type_a_tool_gives_cannot_be_just_anything(runtime, said, kept
         ("Screenshot\u202f3.png", "Screenshot 3.png"),
         ("gpj.\u202efdp.exe\x00", "gpj.fdp.exe"),
         ("Übersicht 2026 文件.txt", "Übersicht 2026 文件.txt"),
+        ("Cafe\u0301.txt", "Caf\u00e9.txt"),
         (" \n", ""),
         ("x" * 300 + ".pdf", "x" * 196 + ".pdf"),
     ],
@@ -475,6 +476,15 @@ async def test_a_file_without_a_text_is_not_in_reach_unless_it_is_still_being_re
     assert await in_reach(runtime, chat) == []
     await save(runtime, a_file("report.pdf", kind="pdf", text=None, status="processing"))
     assert await in_reach(runtime, chat) == ["report.pdf"]
+
+
+async def test_files_that_no_model_can_read_are_in_reach_for_programs(runtime, chat):
+    await save(runtime, a_file("photo.jpg", kind="image", text=None), a_file("data.zip", kind="other", text=None))
+    async with runtime.db.read() as session:
+        found = [file.name for file in await files.in_reach(session, "local", chat)]
+        assert found[:2] == ["chat.txt", "project.txt"]
+        assert set(found[2:]) == {"library.txt", "photo.jpg", "data.zip"}
+        assert await files.in_reach(session, "nobody", chat) == []
 
 
 async def test_files_of_others_cannot_be_had(runtime):
