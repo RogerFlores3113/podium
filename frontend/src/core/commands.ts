@@ -27,7 +27,8 @@ export function startShortcuts(): () => void {
     const wanted = slot('command').find(item => keysFor(item).some(keys => matches(keys, event)) && (item.when?.() ?? true))
     if (!wanted) return
     event.preventDefault()
-    wanted.run()
+    // Held down a moment too long, "Send now" would go on to allow a tool that nobody has seen.
+    if (!event.repeat) wanted.run()
   }
   window.addEventListener('keydown', pressed)
   return () => window.removeEventListener('keydown', pressed)

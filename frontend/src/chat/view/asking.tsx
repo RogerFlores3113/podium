@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import type { Decision, ToolPart } from '../../api/types'
 import { command, keysFor } from '../../core/commands'
 import { shown } from '../../core/keys'
@@ -19,10 +19,18 @@ export function asking({ run, messages }: ChatState): string | null {
   return null
 }
 
+const NOTICED_MS = 400
+let shownLast = { wanted: '', since: 0 }
+
+/** A click or a key can still have been meant for the question before. It may decline this one, but not allow it. */
+const isTooFast = (wanted: string, decision: Decision): boolean =>
+  decision !== 'deny' && (shownLast.wanted !== wanted || Date.now() - shownLast.since < NOTICED_MS)
+
 /** Allows or declines what is asked. */
-export async function decide(chat: OpenChat, decision: Decision): Promise<void> {
-  const [id, at] = asking(chat.state.get())?.split('/') ?? []
-  if (id) await chat.answer(id, Number(at), decision)
+export async function decide(chat: OpenChat, decision: Decision, wanted = asking(chat.state.get())): Promise<void> {
+  if (!wanted || isTooFast(wanted, decision)) return
+  const [id, at] = wanted.split('/') as [string, string]
+  await chat.answer(id, Number(at), decision)
 }
 
 /** A tool that wants to do something asks here, always in the same place, and shows exactly what it would send. */
@@ -37,10 +45,11 @@ function Card({ chat, wanted }: { chat: OpenChat; wanted: string }) {
   const part = useStore(chat.state, now => now.messages.get(id)?.parts[Number(at)] as ToolPart | undefined)
   const view = useSlot('toolView').find(fill => part && fill.tools.includes(part.name))
   const [busy, setBusy] = useState(false)
+  useEffect(() => void (shownLast = { wanted, since: Date.now() }), [wanted])
   if (!part) return null
   const answer = async (decision: Decision) => {
     setBusy(true)
-    await chat.answer(id, Number(at), decision)
+    await decide(chat, decision, wanted)
     setBusy(false)
   }
   const allow = command('allowOnce')

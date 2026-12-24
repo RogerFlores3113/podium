@@ -65,3 +65,10 @@ test('a command can be run by its id, and one that does not exist is ignored', (
   expect(command('nothing')).toBeUndefined()
   expect(keysFor({ id: 'x', name: 'X', run() {} })).toEqual([])
 })
+
+test('a key that is held down runs its command once, and the browser still does not see it', () => {
+  add(search)
+  press()
+  expect(fireEvent.keyDown(document.body, { key: 'k', ctrlKey: true, repeat: true })).toBe(false)
+  expect(opened).toHaveBeenCalledOnce()
+})

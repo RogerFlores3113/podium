@@ -38,6 +38,9 @@ const tool = (more: Partial<ToolPart> = {}): ToolPart => ({
   ...more,
 })
 
+/** As long as it takes to notice a question. */
+const noticed = () => act(() => new Promise(done => setTimeout(done, 450)))
+
 /** A chat with two questions, the second one asked in two ways. */
 function garden() {
   const all = [
@@ -107,6 +110,7 @@ test('a tool that asks shows exactly what it would send, and plain Enter never a
   const card = within(screen.getByRole('group', { name: 'A tool asks' }))
   expect(card.getByText('Water plants').parentElement!.textContent).toBe('Water plants from Garden wants to run.')
   expect(screen.getByRole('group', { name: 'A tool asks' }).textContent).toContain('"bed": 2')
+  await noticed()
   await user.click(box())
   await user.keyboard('{Enter}')
   expect(window.server.to('POST /runs/{run_id}/answer')).toEqual([])
@@ -132,6 +136,7 @@ test('the keys for a tool belong to the message as soon as something is typed', 
   expect(window.server.to('POST /runs/{run_id}/answer')).toEqual([])
   expect(window.server.to('POST /runs/{run_id}/stop')).toHaveLength(1)
   expect(screen.queryByRole('button', { name: 'Always allow' })).toBeNull()
+  await noticed()
   await user.click(button('Allow in this chat'))
   expect(window.server.to('POST /runs/{run_id}/answer')[0]!.body.decision).toBe('chat')
 })
@@ -229,4 +234,31 @@ test('a temporary chat says that nothing is kept', async () => {
   expect(screen.getByRole('heading', { name: 'Temporary chat' })).toBeTruthy()
   await user.type(box(), 'Psst{Enter}')
   expect(talk.asked.chat.temporary).toBe(true)
+})
+
+test('a message that is half changed is still there after a look at another page', async () => {
+  garden()
+  const user = await window.visit('/c/c1')
+  await user.type(box(), '{ArrowUp}')
+  await user.type(screen.getByRole('textbox', { name: 'Your message' }), ' And later?')
+  await user.click(screen.getByRole('link', { name: 'Files' }))
+  act(() => history.back())
+  expect((await screen.findByRole<HTMLTextAreaElement>('textbox', { name: 'Your message' })).value).toBe('And in July? And later?')
+})
+
+test('a second click or key that comes too fast does not allow the next tool, which nobody has seen', async () => {
+  window.server.on('POST /runs/{run_id}/answer', null)
+  const user = await window.visit('/')
+  await user.type(box(), 'Water both{Enter}')
+  await talk.says(tool(), tool({ id: 't2', input: { bed: 'all' } }))
+  await noticed()
+  await user.click(button(/^Allow once/))
+  await talk.send({ type: 'part', id: talk.reply, index: 0, part: tool({ status: 'running' }) })
+  expect(screen.getByRole('group', { name: 'A tool asks' }).textContent).toContain('all')
+  await user.click(button(/^Allow once/))
+  await user.keyboard('{Control>}{Enter}{/Control}')
+  expect(window.server.to('POST /runs/{run_id}/answer')).toHaveLength(1)
+  await noticed()
+  await user.click(button(/^Allow once/))
+  expect(window.server.to('POST /runs/{run_id}/answer').map(({ body }) => body.index)).toEqual([0, 1])
 })
