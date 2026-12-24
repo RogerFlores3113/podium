@@ -171,6 +171,17 @@ test('a file that was taken out before Podium had copied it leaves no copy behin
   expect(held.server.to('DELETE /files/{file_id}').map(({ path }) => path)).toEqual(['/api/files/copy?unsent=true'])
 })
 
+test('a file chosen twice stays when the second one is taken out before Podium has answered', async () => {
+  held.server.on('POST /files/{file_id}/use', fileOut({ id: 'same', chat_id: 'c1' })).on('DELETE /files/{file_id}', null)
+  const made = box()
+  attachAgain(fileFound({ id: 'same' }), made)
+  await settled()
+  made.remove(attachAgain(fileFound({ id: 'same' }), made))
+  await settled()
+  expect(made.state.get().pieces).toMatchObject([{ part: { file_id: 'same' } }])
+  expect(held.server.to('DELETE /files/{file_id}')).toEqual([])
+})
+
 test('a file that was deleted meanwhile says so in the message', async () => {
   held.server.on('POST /files/{file_id}/use', () => refusal(404, 'not_found', 'This file does not exist any more.'))
   const made = box()

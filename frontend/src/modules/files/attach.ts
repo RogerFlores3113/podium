@@ -39,9 +39,9 @@ async function follow(id: string, composer: Composer, way: Way): Promise<void> {
   const letGo = composer.state.subscribe(() => !isThere() && stop.abort())
   try {
     const sent = await way(stop.signal, progress => composer.update(id, { progress }))
-    if (!isThere()) return dropFiles([partOf(sent)])
     // Without its part it can go, and the file stays for the piece that has it.
     if (pieces().some(({ part }) => part?.type === 'file' && part.file_id === sent.id)) return composer.remove(id)
+    if (!isThere()) return dropFiles([partOf(sent)])
     composer.update(id, { ...filePiece(partOf(sent)), id, progress: undefined })
     let now = sent
     while (now.status === 'processing' && isThere()) {
