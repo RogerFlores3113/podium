@@ -10,8 +10,8 @@ choose, and keeps your chats in one folder that belongs to you.
 
 ## Install
 
-You need [uv](https://docs.astral.sh/uv/getting-started/installation/) and, to build the interface once,
-[Node 24](https://nodejs.org).
+You need [uv](https://docs.astral.sh/uv/getting-started/installation/), [git](https://git-scm.com/downloads) and, to
+build the interface once, [Node 24](https://nodejs.org).
 
 ```bash
 uv tool install --managed-python --python 3.13 --compile-bytecode git+https://github.com/RogerFlores3113/podium
@@ -22,11 +22,13 @@ podium
 ```
 
 Your browser opens, and Podium offers what it found: keys in your environment, Ollama, LM Studio. Otherwise paste a
-key, and Podium recognises whose it is. There is no account, no database server and no Docker.
+key. Podium recognises most of them, and asks for the provider where it does not. There is no account, no database
+server and no Docker.
 
 `uv tool upgrade podium-chat` gets a newer version. When there is a
 [release](https://github.com/RogerFlores3113/podium/releases), you can install the address of its `.whl` file instead,
-which needs no Node. In Chrome and Edge you can install the page as an app with its own window.
+which needs neither git nor Node, and later the address of a newer one. In Chrome and Edge you can install the page as
+an app with its own window.
 
 ## Any model
 
@@ -36,9 +38,10 @@ which needs no Node. In Chrome and Edge you can install the page as an app with 
 | **On your computer** | Ollama, LM Studio, llama.cpp, vLLM, LiteLLM |
 | **Anything else** | Any address that speaks Chat Completions, Responses, Anthropic Messages, Gemini Interactions or Ollama's own API |
 
-The list of models comes from the provider while you use it, with sizes and prices. A new model is there on the day it
-comes out, and one that no list knows can be typed in. You choose the model and how hard it thinks for each message,
-and you can ask up to four models the same question and go on with the best answer.
+The list of models comes from each provider, anew every day, and at once with "Look again" in Settings, Models. Sizes
+and prices that a provider does not tell come from a list inside Podium, so a brand new model can be without them. One
+that no list knows can be typed in. You choose the model and how hard it thinks for each message, and you can ask up to
+four models the same question and go on with the best answer.
 
 ## What it does
 
@@ -47,18 +50,21 @@ and you can ask up to four models the same question and go on with the best answ
 - **Reading**: code with colours, tables, maths, diagrams, thinking and tool steps you can open, sources. Pages,
   drawings and documents that a model wrote open beside the chat.
 - **Files**: pictures, PDFs, Word, Excel, PowerPoint, EPUB, notebooks, text and code, in a message, in a project or in
-  your library.
+  your library. They open beside the chat, Excel and CSV as tables. The plus menu also has the files of earlier chats
+  and takes a screenshot.
 - **Projects** with their own instructions and files, **memories** you can read and change, **prompts** behind `/`, and
   **skills** that a model loads when they fit.
 - **Tools**: web search (the provider's own, DuckDuckGo, Tavily, Brave, Exa or your SearXNG), reading pages, searching
-  your files and earlier chats, Python in a sandbox. What can change something asks first.
-- **Pictures**: ask for one in any chat, and then for changes. Whichever model you talk to hands the drawing to the
+  your files and earlier chats, and Python that works on your files, on a computer of [E2B](https://e2b.dev) and with
+  your key for it. They run without asking, unless you choose "Ask first" in Settings, Tools. Once a chat holds text
+  from elsewhere, opening an unknown address and saving a memory need your yes, because such a text can give orders.
+- **Pictures**: ask for one in any chat, and then for changes. Every model that can use tools hands the drawing to the
   picture model you chose.
 - **Dictation**: speak instead of typing. A transcription model writes it down, at a provider or on your own computer.
 - **Costs**: what each model read, wrote and cost, today, in 30 days and in all.
 
-<kbd>⌘ K</kbd> finds every chat, setting and command, and <kbd>⌘ /</kbd> shows all shortcuts. On Windows and Linux it
-is <kbd>Ctrl</kbd>.
+<kbd>⌘ K</kbd> finds every chat, setting and command, and <kbd>⌘ /</kbd> shows all shortcuts. On Windows and Linux
+it is <kbd>Ctrl</kbd>.
 
 ## MCP, in both directions
 
@@ -66,9 +72,10 @@ is <kbd>Ctrl</kbd>.
 address. Podium shows the exact command before it runs, signs in where a server wants that, and asks before each new
 tool is used. A tool that changes later asks again.
 
-**Other apps use Podium.** In Settings, Other apps, copy one line into Claude Code, Claude Desktop, Cursor, Codex or any
-app that speaks MCP. They can then search your chats, files and memories, and ask your models. You switch each of these
-on by itself.
+**Other apps use Podium.** In Settings, Other apps, copy what Podium shows for yours: one line for Claude Code and
+Codex, a few lines of JSON for Claude Desktop, Cursor and any other app that speaks MCP. They can then search your chats
+and files, and read and save memories. Each of these has a switch. Asking your models is off at first, because that can
+cost money.
 
 ## Your data
 
@@ -82,10 +89,14 @@ prints the folder with everything: one SQLite file, your files, and the key that
 podium backup
 ```
 
-puts all of it into one file, and `podium restore <file>` brings it back. In Settings, Your data, you can import the
-export of ChatGPT or Claude and take out everything as Markdown and JSON.
+puts your chats, files, memories and settings into one file, and `podium restore <file>` goes back to it. On another
+computer your API keys only work if you made it with `--with-key`. Modules of your own and the file `.env` are not in
+it.
 
-Podium sends nothing anywhere except to the models, search engines and tool servers you connected.
+In Settings, Your data, you can import the export of ChatGPT or Claude and take out everything as Markdown and JSON.
+
+Podium sends nothing anywhere except to what you connected: models, search engines, tool servers, and E2B, where Python
+code runs with the files that it names. Web pages are opened when a model reads them for you.
 
 ## Make it yours
 
@@ -101,17 +112,22 @@ Podium only listens on your own computer. To reach it from others, choose a pass
 PODIUM_PASSWORD='a long one' podium --host 0.0.0.0
 ```
 
-The connection is not encrypted, so do this in a network you trust, for example Tailscale. Add the name you reach it by
-to `PODIUM_ALLOWED_HOSTS`.
+Then open `http://<the address of your computer>:7635` there. If you use a name instead of the address, add it to
+`PODIUM_ALLOWED_HOSTS`. The connection is not encrypted, so do this in a network you trust, for example Tailscale.
+Without https browsers allow neither dictation, nor screenshots, nor notifications.
 
-It also runs in a container. Local models of the same computer are then at `http://host.docker.internal:11434`. On Linux,
-Ollama has to be started with `OLLAMA_HOST=0.0.0.0` for that. Tool servers that need Node do not run inside.
+It also runs in a container, from a clone of this repository:
 
 ```bash
 PODIUM_PASSWORD='a long one' docker compose up
 ```
 
-All settings from the environment are in [.env.example](.env.example).
+Only your own computer reaches it, until you change `127.0.0.1:7635:7635` in `docker-compose.yml` to `7635:7635`. Models
+on the same computer are at `http://host.docker.internal:11434` then. On Linux, Ollama has to be started with
+`OLLAMA_HOST=0.0.0.0` for that. Tool servers that start with `npx`, `uvx` or `docker` do not run inside.
+
+The settings from the environment that most people need are in [.env.example](.env.example), and all of them in
+[app/config.py](app/config.py).
 
 ## Good to know
 
@@ -119,8 +135,8 @@ All settings from the environment are in [.env.example](.env.example).
   or Japanese sentence.
 - Traffic to models goes through the proxy in `HTTPS_PROXY`, if there is one. For a model server in your home network,
   add its address to `NO_PROXY`. Web search and reading pages do not use the proxy.
-- Pages that a model wrote run without access to the network or to Podium. In Chrome and Edge that also holds for
-  WebRTC. Other browsers do not offer a way to forbid that yet.
+- Pages that a model wrote never reach Podium, and reach only those sites that you allow. In Chrome and Edge that also
+  holds for WebRTC. Other browsers do not offer a way to forbid that yet.
 
 ## Work on Podium
 
@@ -132,8 +148,10 @@ git clone https://github.com/RogerFlores3113/podium && cd podium && uv sync --al
 npm --prefix frontend ci && npm --prefix frontend run build && uv run podium
 ```
 
-For work on the interface run `npm run dev` in `frontend` beside a running Podium. A pretend provider is included, so
-nothing here needs a key:
+For work on the interface run `npm run dev` in `frontend` beside a running Podium. The first time, get a link with
+`uv run podium --no-browser open`, and open it with the port 5173 in place of 7635.
+
+A pretend provider is included, so nothing here needs a key. It prints how to connect it:
 
 ```bash
 uv run python -m tests.fakes.playground --port 8199
@@ -143,6 +161,7 @@ uv run python -m tests.fakes.playground --port 8199
 | --- | --- |
 | Backend tests | `uv run pytest -n auto`. For Postgres too: `docker compose up -d db`, then set `PODIUM_TEST_POSTGRES` as in [.github/workflows/test.yml](.github/workflows/test.yml) |
 | Interface tests | `npm test` and `npm run check` in `frontend` |
+| Tests in a browser | `npx playwright install chromium` once, then `npm run build` and `npm run e2e` in `frontend` |
 | Types of the API | `npm run types` in `frontend`, after a change of the API |
 | Time that Podium itself adds | `uv run python -m scripts.measure` |
 | Search quality | `uv run python -m scripts.eval_retrieval` |
@@ -155,4 +174,4 @@ How it fits together is in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), and why
 
 Podium started as a multi-tenant assistant on AWS. What that took and taught is in
 [The version that ran on AWS](docs/aws-deployment.md). The hosted mode still exists, with accounts, guests, Postgres, S3
-and KMS. It is [paused](docs/PAUSED.md) to save money.
+and KMS. It is [paused](docs/PAUSED.md) to save money, and its chats can be brought into Podium on your computer.

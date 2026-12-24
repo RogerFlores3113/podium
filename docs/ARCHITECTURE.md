@@ -58,7 +58,7 @@ other apps ── /mcp ───────────► │ mcp/server.py   
 | `markdown/` | Reading and drawing text while it is written |
 | `ui/` | Buttons, dialogs, menus and fields, and the colours of every theme |
 | `shell/` | The frame. It knows slots, and no feature by name |
-| `modules/` | One folder for each feature. It fills slots, and can be switched off |
+| `modules/` | One folder for each feature. It fills slots, and can be switched off unless it is `fixed` |
 
 ## Contracts
 
@@ -98,12 +98,13 @@ network. It keeps running replies in memory, so exactly one process may serve a 
 - It listens on `127.0.0.1` and refuses requests with a foreign `Host` or `Origin` (`guard.py`). Sessions are tokens and
   not cookies, because every program on localhost shares cookies.
 - A key belongs to one connection and goes to its address only. The API never gives a key back.
-- Tools that can change something ask first. Once a chat holds texts from elsewhere, opening an unknown address and
-  saving a memory need your yes too, because such a text can give the model orders.
+- The tools of a tool server ask until you allow them, and again after they changed. Podium's own run without asking,
+  unless their rule in the settings says so. Once a chat holds texts from elsewhere, opening an unknown address and
+  saving a memory need your yes, because such a text can give the model orders.
 - Addresses that a page or a model chose are checked after their name is resolved (`addresses.py`), so they cannot lead
   into your network.
-- Pages that a model wrote run in a frame without an origin and under a policy that allows no network
-  (`frontend/public/preview.html`).
+- Pages that a model wrote run in a frame without an origin and under a policy that allows no network but the sites you
+  named (`preview_headers` in `app/pages.py`).
 - Files are read in a separate process with limits and without secrets (`services/extract.py`).
 
 ## What keeps it fast
@@ -118,6 +119,6 @@ browser has the same kind of test in `frontend/e2e/performance.spec.ts`.
   (`_Cursor` in `db.py`). Never open a session inside another one: there are few connections, and one for writing.
 - The messages of the chats used last stay in memory (`RunManager`). Loading a long chat takes longer than all else
   before a reply.
-- The first load of the interface is smaller than 150 kB. Pages, code colours, formulas and diagrams come when they are
-  needed.
+- The script of the first screen is smaller than 150 kB when it is packed, as other computers get it (`app/pages.py`).
+  Pages, code colours, formulas and diagrams come when they are needed.
 - While a reply is written, only its last block is parsed and drawn again, once per frame.
