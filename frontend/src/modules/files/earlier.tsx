@@ -10,7 +10,7 @@ import { Mark } from './mark'
 /** Every file that Podium has, for the message that is being written. */
 export function EarlierFiles({ composer, onClose }: { composer: Composer; onClose(): void }) {
   const [text, setText] = useState('')
-  const { files, hasMore, error } = useFiles(text, false)
+  const { files, isLooking, hasMore, error } = useFiles(text, false)
   const list = useList(files ?? [], file => {
     onClose()
     setTimeout(() => {
@@ -30,9 +30,9 @@ export function EarlierFiles({ composer, onClose }: { composer: Composer; onClos
         autoFocus // it opens because someone looks for something
         {...list.input}
       />
-      <div {...list.list} aria-label="Found" className="search-list">
+      <div {...list.list} aria-label="Found" className="search-list" aria-busy={isLooking}>
         {error && <p className="menu-title">{error.message}</p>}
-        {!error && files?.length === 0 && <p className="menu-title">{text.trim() ? 'No file is called that.' : 'No file yet.'}</p>}
+        {!error && !isLooking && files?.length === 0 && <p className="menu-title">{text.trim() ? 'No file is called that.' : 'No file yet.'}</p>}
         {files?.map(file => (
           <div key={file.id} className="menu-item file-choice" {...list.option(file)}>
             <Mark file={file} />
@@ -40,7 +40,7 @@ export function EarlierFiles({ composer, onClose }: { composer: Composer; onClos
             <span className="note cut">{`${ago(file.created_at)} · ${placeOf(file)}`}</span>
           </div>
         ))}
-        {hasMore && <p className="menu-title">There are more. Search to find them.</p>}
+        {hasMore && list.active && <p className="menu-title">There are more. Search to find them.</p>}
       </div>
     </Dialog>
   )

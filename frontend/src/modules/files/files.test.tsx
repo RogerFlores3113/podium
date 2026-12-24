@@ -1,4 +1,4 @@
-import { act, fireEvent, screen, within } from '@testing-library/react'
+import { act, fireEvent, renderHook, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, expect, test, vi } from 'vitest'
 import { changed } from '../../api/data'
 import type { FileFound, FileOut } from '../../api/schema'
@@ -9,6 +9,7 @@ import { chooseFiles, fileFound, fileOut, transfer } from '../../testing/files'
 import { someone } from '../../testing/people'
 import { refusal, settled } from '../../testing/server'
 import { withWindow } from '../../testing/window'
+import { useFiles } from './everywhere'
 
 const window = withWindow()
 afterEach(() => act(() => panel.set(null)))
@@ -323,6 +324,77 @@ test('the files of all chats have a page, with the way to each chat', async () =
   expect(rows()).toHaveLength(1)
   await user.click(screen.getByRole('button', { name: 'Menu of chart-7.png' }))
   expect(screen.getByRole('menuitem', { name: 'Move to Files, for every chat' })).toBeTruthy()
+})
+
+test('while the server looks for a name, nothing says that there is no such file', async () => {
+  let answer = (_page: object) => {}
+  withFiles(fileFound({ id: 'f1' }))
+  const user = await window.visit('/')
+  await user.click(screen.getByRole('button', { name: 'Add' }))
+  await user.click(screen.getByRole('menuitem', { name: 'Add an earlier file' }))
+  const chooser = within(await screen.findByRole('dialog', { name: 'Earlier files' }))
+  expect(chooser.getAllByRole('option')).toHaveLength(1)
+  window.server.on('GET /files/all', () => new Promise(resolve => (answer = resolve)))
+  await user.keyboard('old')
+  expect(chooser.queryByText('No file is called that.')).toBeNull()
+  expect(chooser.getByRole('listbox').getAttribute('aria-busy')).toBe('true')
+  await act(async () => {
+    answer({ files: [fileFound({ id: 'f2', name: 'old plan.pdf' })], more: false })
+    await settled()
+  })
+  expect(chooser.getByRole('option').textContent).toContain('old plan.pdf')
+})
+
+test('what the server finds is shown, also where it knows more about letters than the browser', async () => {
+  window.server.on('GET /files/all', { files: [fileFound({ name: 'Stra\u00dfenplan.pdf' })], more: false })
+  const user = await window.visit('/files')
+  await user.click(screen.getByRole('radio', { name: 'From chats' }))
+  await user.type(await screen.findByRole('textbox', { name: 'Search files' }), 'STRASSE')
+  await act(settled)
+  expect(rows()).toHaveLength(1)
+  await user.type(screen.getByRole('textbox', { name: 'Search files' }), 'x'.repeat(250))
+  await act(settled)
+  const asked = window.server.to('GET /files/all').map(({ path }) => new URL(path, 'http://podium').searchParams.get('text')!.length)
+  expect(Math.max(...asked)).toBe(200) // the server takes no more, and no name is longer
+})
+
+test('a search and more files that the server does not give are told, and can be asked for again', async () => {
+  withFiles(...Array.from({ length: 60 }, (_, index) => fileFound({ id: `f${index}`, name: `chart-${index}.png` })))
+  const user = await window.visit('/files')
+  await user.click(screen.getByRole('radio', { name: 'From chats' }))
+  const more = await screen.findByRole('button', { name: 'Show more' })
+  window.server.on('GET /files/all', () => refusal(500, 'internal', 'The disk is full.'))
+  await user.click(more)
+  expect((await screen.findByRole('alert')).textContent).toContain('The disk is full.')
+  expect(rows()).toHaveLength(50)
+  await user.type(screen.getByRole('textbox', { name: 'Search files' }), 'old')
+  await act(settled)
+  expect([screen.queryByText('No file is called that.'), screen.queryByRole('alert') !== null]).toEqual([null, true])
+  withFiles(fileFound({ name: 'old plan.pdf' }))
+  await user.click(screen.getByRole('button', { name: 'Try again' }))
+  expect(await screen.findByRole('button', { name: 'old plan.pdf' })).toBeTruthy()
+  expect(screen.queryByRole('alert')).toBeNull()
+})
+
+test('where the server gives no more files at once, a search is the way to the others', async () => {
+  withFiles(...Array.from({ length: 1100 }, (_, index) => fileFound({ id: `f${index}`, name: `chart-${index}.png` })))
+  const { result } = renderHook(() => useFiles('', true))
+  await act(settled)
+  for (let page = 2; page <= 20; page++) {
+    act(() => result.current.more!())
+    await act(settled)
+  }
+  expect(result.current.files).toHaveLength(1000)
+  expect([result.current.hasMore, result.current.more]).toEqual([true, null])
+})
+
+test('a file of a chat that is still being read is looked at again until it was read', async () => {
+  window.server.on('GET /files/all', { files: [fileFound({ status: 'processing' })], more: false })
+  const user = await window.visit('/files')
+  await user.click(screen.getByRole('radio', { name: 'From chats' }))
+  await screen.findByText(/Podium is reading it/)
+  window.server.on('GET /files/all', { files: [fileFound()], more: false })
+  await waitFor(() => expect(screen.queryByText(/Podium is reading it/)).toBeNull())
 })
 
 test('files that are added while those of chats are shown go where the page then looks', async () => {

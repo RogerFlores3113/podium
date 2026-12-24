@@ -7,6 +7,7 @@ import { command } from '../../core/commands'
 import { navigate } from '../../core/router'
 import { endToasts } from '../../core/toasts'
 import { chat, message } from '../../testing/chats'
+import { fileFound } from '../../testing/files'
 import { refusal, settled } from '../../testing/server'
 import { Talk, words } from '../../testing/talk'
 import { withWindow } from '../../testing/window'
@@ -130,6 +131,27 @@ test('a chat that could not be deleted comes back, with the reason', async () =>
   await act(settled)
   expect(screen.getByText('The disk is full.')).toBeTruthy()
   expect(row('Garden')).toBeTruthy()
+})
+
+test('the files of all chats are looked up again when one of the chats gets another name or is deleted', async () => {
+  window.server
+    .on('GET /files/all', () => ({ files: listed.map(({ id, title }) => fileFound({ id: `file of ${id}`, chat_id: id, place: title })), more: false }))
+    .on('PATCH /chats/{chat_id}', ({ body }) => (listed = [{ ...listed[0]!, ...body }, listed[1]!])[0]!)
+    .on('POST /chats/delete', () => ((listed = [listed[1]!]), null))
+  const user = await window.visit('/files')
+  await user.click(screen.getByRole('radio', { name: 'From chats' }))
+  const places = () => within(screen.getByRole('list', { name: 'Files' })).getAllByRole('link').map(({ textContent }) => textContent)
+  await waitFor(() => expect(places()).toEqual(['Garden', 'Kitchen']))
+  await choose(user, 'Garden', 'Rename')
+  await user.keyboard('{Control>}a{/Control}Beans{Enter}')
+  await act(settled)
+  expect(places()).toEqual(['Beans', 'Kitchen'])
+  await choose(user, 'Beans', 'Delete')
+  await act(async () => {
+    endToasts()
+    await settled()
+  })
+  expect(places()).toEqual(['Kitchen'])
 })
 
 test('a chat opens in a new window that knows nothing of this one', async () => {

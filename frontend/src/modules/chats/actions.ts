@@ -34,7 +34,9 @@ export async function changeChat(chat: Chat, changes: ChatChanges): Promise<void
 
 export async function rename(chat: Chat): Promise<void> {
   const title = await askFor({ title: 'Rename chat', label: 'Name', value: titleOf(chat), action: 'Save' })
-  if (title && title !== chat.title) await changeChat(chat, { title })
+  if (!title || title === chat.title) return
+  await changeChat(chat, { title })
+  changed('/files') // which say what chat they are from
 }
 
 export async function archive(chats: Chat[], archived: boolean): Promise<void> {
@@ -68,7 +70,7 @@ export function remove(chats: Chat[]): void {
     async remove() {
       await call('POST /chats/delete', { body: { ids } })
       forgetChats(ids)
-      changed('/chats')
+      changed('/chats', '/files') // theirs are gone too
     },
   })
 }

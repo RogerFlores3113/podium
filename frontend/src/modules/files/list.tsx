@@ -33,12 +33,7 @@ export function FileList({ project, nothing }: { project: string | null; nothing
   const coming = all.filter(one => one.project === project)
   // The server lists a file as soon as it has it, and until it is read the upload is not over.
   const isDouble = (file: FileOut) => file.status === 'processing' && coming.some(({ name }) => name === file.name)
-  const isReading = data?.some(({ status }) => status === 'processing') ?? false
-  useEffect(() => {
-    if (!isReading) return
-    const timer = setInterval(again, LOOK_MS)
-    return () => clearInterval(timer)
-  }, [isReading, again])
+  useReading(data, again)
 
   if (!files) return error && <Problem error={error} again={again} />
   if (!files.length && !coming.length) return <Nothing>{nothing}</Nothing>
@@ -59,12 +54,24 @@ export function FileList({ project, nothing }: { project: string | null; nothing
   )
 }
 
+/** Asks again for as long as Podium is still reading one of them. */
+function useReading(files: FileOut[] | undefined, again: () => void): void {
+  const isReading = files?.some(({ status }) => status === 'processing') ?? false
+  useEffect(() => {
+    if (!isReading) return
+    const timer = setInterval(again, LOOK_MS)
+    return () => clearInterval(timer)
+  }, [isReading, again])
+}
+
 /** Files of all chats, newest first. */
 export function ChatFiles() {
   const [text, setText] = useState('')
-  const { files, hasMore, more, error, again } = useFiles(text, true)
+  const { files, isLooking, hasMore, more, error, again } = useFiles(text, true)
+  useReading(files, again)
   if (!files) return error && <Problem error={error} again={again} />
-  if (!files.length && !text) return <Nothing>What you attach in chats, and what models make there, is listed here.</Nothing>
+  const isNothing = !files.length && !isLooking && !error
+  if (isNothing && !text) return <Nothing>What you attach in chats, and what models make there, is listed here.</Nothing>
   return (
     <>
       <TextField label="Search files" hideLabel placeholder="Search files" value={text} onChange={setText} />
@@ -73,12 +80,15 @@ export function ChatFiles() {
           <FileRow key={file.id} file={file} place={<Link to={addressOf(file.chat_id!)}>{placeOf(file)}</Link>} />
         ))}
       </Rows>
-      {!files.length && <Nothing>No file is called that.</Nothing>}
-      {hasMore && (
-        <Button className="more" onClick={more}>
+      {isNothing && <Nothing>No file is called that.</Nothing>}
+      {error && <Problem error={error} again={again} />}
+      {hasMore && !error && (more ? (
+        <Button className="more" aria-busy={isLooking} onClick={more}>
           Show more
         </Button>
-      )}
+      ) : (
+        <Nothing>There are more. Search to find them.</Nothing>
+      ))}
     </>
   )
 }
