@@ -48,6 +48,14 @@ test('going on without choosing asks all of them again, below the first reply', 
   expect(talk.asked.replies).toHaveLength(2)
 })
 
+test('a reply that was cut off goes on alone, with the model that wrote it', async () => {
+  const { talk, user } = await askTwo()
+  await talk.ends([words('Runner')], { status: 'stopped' })
+  await user.click(column('Fast 1').getByRole('button', { name: 'Continue' }))
+  expect(talk.asked).toMatchObject({ parent_id: window.server.to('POST /runs')[0]!.body.replies[0].id, message: { parts: [{ text: 'Continue where you stopped.' }] } })
+  expect(talk.asked.replies.map((reply: NewReply) => reply.model.model_id)).toEqual(['fast-1'])
+})
+
 test('a choice made while they are still being written is kept too', async () => {
   const { talk, user } = await askTwo()
   await talk.says(words('Runner'))

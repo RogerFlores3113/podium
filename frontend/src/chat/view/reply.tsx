@@ -1,9 +1,11 @@
 import { memo, useMemo } from 'react'
 import type { Message } from '../../api/types'
+import { isTouch } from '../../core/layout'
 import type { OpenChat } from '../../core/module'
 import { useStore } from '../../core/store'
 import { Button } from '../../ui/button'
 import { Problem } from '../../ui/page'
+import { choiceOf, knownOffers } from '../models'
 import { groupsOf } from '../steps'
 import { Actions } from './actions'
 import { PartView } from './parts'
@@ -27,7 +29,7 @@ export const Reply = memo(function Reply({ chat, id, compared }: { chat: OpenCha
       })}
       {isLive && !groups.length && <Waits message={message} since={began} />}
       <Ending chat={chat} message={message} />
-      {endedEarly(message) && <Continue chat={chat} message={message} />}
+      {endedEarly(message) && <Continue chat={chat} message={message} compared={compared} />}
       {!isLive && <Actions chat={chat} message={message} on="reply" compared={compared} />}
     </article>
   )
@@ -76,11 +78,17 @@ function endedEarly({ status, parts }: Message): boolean {
 }
 
 /** Only the newest reply goes on, and as a message that everybody can see. */
-function Continue({ chat, message }: { chat: OpenChat; message: Message }) {
+function Continue({ chat, message, compared }: { chat: OpenChat; message: Message; compared?: boolean }) {
   const isNewest = useStore(chat.state, now => now.leaf === message.id && !now.run)
   if (!isNewest) return null
+  const goOn = () => {
+    const own = choiceOf(message, knownOffers())
+    if (compared && own) chat.composer.choose([own]) // the others did not write it
+    if (!isTouch()) chat.composer.focus() // the button goes away
+    chat.send([{ type: 'text', text: 'Continue where you stopped.', step: 0 }])
+  }
   return (
-    <Button small onClick={() => chat.send([{ type: 'text', text: 'Continue where you stopped.', step: 0 }])}>
+    <Button small onClick={goOn}>
       Continue
     </Button>
   )

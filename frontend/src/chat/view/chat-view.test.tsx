@@ -104,6 +104,15 @@ test('what is not sent yet stays in the box when a reply goes on', async () => {
   expect(box().value).toBe('And then')
 })
 
+test('the button that lets a reply go on hands the focus over to the message box, because it goes away', async () => {
+  const user = await window.visit('/')
+  await user.type(box(), 'Count{Enter}')
+  await talk.ends([words('One, two')], { status: 'stopped' })
+  act(() => button('Continue').focus())
+  await user.keyboard('{Enter}')
+  expect(document.activeElement).toBe(box())
+})
+
 test('a reply that came to its end, was refused, or never began has nothing to continue', async () => {
   const user = await window.visit('/')
   await user.type(box(), 'Hello{Enter}')
