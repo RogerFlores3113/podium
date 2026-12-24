@@ -3,6 +3,7 @@
 import asyncio
 import json
 import uuid
+from dataclasses import replace
 
 import pytest
 from sqlalchemy import delete, select, update
@@ -572,6 +573,21 @@ async def test_a_model_that_never_stops_writing_is_stopped(chat, model, monkeypa
     assert reply["parts"][1]["text"] == "b" * 30
 
 
+async def test_a_tool_knows_what_the_model_has_read_before_the_call(chat, model, offer):
+    heard = []
+
+    async def look(context, _input):
+        heard.append(context.heard())
+        return ToolResult("See https://b.example/2")
+
+    offer(replace(tool("look"), run=look))
+    will_call(model, "look")
+    will_call(model, "look")
+    await chat.say("Try https://a.example/1")
+    assert [each.from_elsewhere for each in heard] == [False, True]
+    assert "a.example/1" in heard[0].text and "b.example/2" in heard[1].text
+
+
 async def test_a_tool_that_is_cut_off_from_inside_does_not_stop_the_reply(chat, model, offer):
     offer(tool("look", asyncio.CancelledError("Cancelled by cancel scope 7f")))
     will_call(model, "look")
@@ -627,6 +643,43 @@ async def test_a_tool_that_needs_a_yes_waits_for_it(chat, model, offer, runtime)
     assert ran == [{}]
     assert reply["parts"][0]["status"] == "denied"
     assert model.requests[-1].turns[-1].steps[0].outcomes[0].blocks == [Text("The user declined this tool call.")]
+
+
+async def nothing() -> None:
+    pass
+
+
+@pytest.mark.parametrize(("decision", "status"), [("allow", "done"), ("deny", "denied")])
+async def test_a_tool_can_ask_about_a_call_that_its_rule_allows(chat, model, offer, decision, status):
+    async def open_page(context, _input):
+        await context.confirm("This address is new.")
+        return ToolResult("A page")
+
+    offer(replace(tool("open", allow_always=nothing), run=open_page))
+    will_call(model, "open")
+    run = await chat.start("Go")
+    await until(lambda: run.waiting)
+    part = run.replies[0].parts[0]
+    assert (part["status"], part["why"]) == ("approval", "This address is new.")
+    assert not part["can_allow_always"], "it is allowed always, that changes nothing"
+    await run.answer(run.replies[0].message.id, 0, decision)
+    await follow(run)
+    assert run.replies[0].parts[0]["status"] == status
+
+
+async def test_nobody_is_asked_twice_about_the_same_call(chat, model, offer):
+    async def open_page(context, _input):
+        await context.confirm("This address is new.")
+        return ToolResult("A page")
+
+    offer(replace(tool("open", rule="ask"), run=open_page))
+    will_call(model, "open")
+    run = await chat.start("Go")
+    await until(lambda: run.waiting)
+    assert run.replies[0].parts[0]["why"] == ""
+    await run.answer(run.replies[0].message.id, 0, "allow")
+    await follow(run)
+    assert run.replies[0].parts[0]["status"] == "done"
 
 
 async def test_a_yes_for_the_chat_is_remembered_in_this_chat_only(chat, model, offer, runtime, ref):

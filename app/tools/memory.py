@@ -9,6 +9,8 @@ from app.services import memories
 from app.tools.base import Tool, ToolContext, ToolFailed, ToolResult, ToolScope
 from app.tools.web import id_of, ruled, text_of
 
+MIXED_CHAT = "The model has read texts from elsewhere in this chat. Keep this only if it is true."
+
 
 async def offer(scope: ToolScope) -> list[Tool]:
     if not scope.memory:
@@ -67,6 +69,8 @@ async def _save(me: Identity, context: ToolContext, given: dict) -> ToolResult:
     content, category = text_of(given, "content"), text_of(given, "category").lower()
     replaces = id_of(given, "replaces", "search_memories") if given.get("replaces") else None
     context.progress(content)
+    if context.heard().from_elsewhere:  # else a page could tell all later chats what to do
+        await context.confirm(MIXED_CHAT)
     try:
         memory = await memories.save(context.runtime, me, content, category, chat_id=context.chat_id, replaces=replaces)
     except Problem as problem:

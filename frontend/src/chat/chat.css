@@ -500,6 +500,10 @@ button.chip:hover {
   border-bottom: 1px solid var(--line);
   font-size: var(--fs-sm);
 }
+.asking-why {
+  margin-top: var(--space-1);
+  color: var(--muted);
+}
 .asking-sent {
   margin: var(--space-2) 0;
 }

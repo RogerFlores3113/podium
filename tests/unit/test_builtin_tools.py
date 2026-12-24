@@ -22,10 +22,12 @@ from app.providers.base import Image, Source
 from app.services import keys, memories, skills, user_settings, web
 from app.services.user_settings import UserSettings
 from app.tools import base, python, tools_for
+from app.tools import memory as memory_tools
 from app.tools import web as web_tools
-from app.tools.base import ToolContext, ToolFailed, ToolScope
+from app.tools.base import Declined, Heard, ToolContext, ToolFailed, ToolScope
 
 ME = Identity("local")
+PLAIN_CHAT = Heard()
 
 
 @pytest.fixture
@@ -45,12 +47,16 @@ def shown() -> list[str]:
 
 @pytest.fixture
 def run(scope, shown):
-    """Runs a tool the way a reply does."""
+    """Runs a tool the way a reply does. The person says no to every question."""
 
-    async def run(name: str, /, scope: ToolScope = scope, **given) -> base.ToolResult:
+    async def refuse(why: str) -> None:
+        shown.append(why)
+        raise Declined
+
+    async def run(name: str, /, scope: ToolScope = scope, heard: Heard = PLAIN_CHAT, **given) -> base.ToolResult:
         tool = next(tool for tool in await tools_for(scope) if tool.name == name)
         ids = scope.me.user_id, scope.chat.id, uuid.uuid4(), "call"
-        context = ToolContext(scope.runtime, *ids, progress=shown.append, ask_for=None)
+        context = ToolContext(scope.runtime, *ids, shown.append, ask_for=None, confirm=refuse, heard=lambda: heard)
         return await tool.run(context, given)
 
     return run
@@ -210,6 +216,33 @@ async def test_a_long_page_comes_in_parts(run, site):
         await run("read_page", url="https://example.org/", part=3)
 
 
+KNOWN = "Try example.org/bread?kind=rye (or www.example.org/Cake) first"
+
+
+@pytest.mark.parametrize(
+    "address",
+    [
+        "https://example.org/bread?kind=rye",
+        "http://EXAMPLE.org/bread?kind=rye#crumb",
+        "https://example.org/bread/",
+        "https://www.example.org/cake",
+    ],
+)
+async def test_an_address_from_the_chat_is_opened_without_a_question(run, site, address):
+    site["html"] = "It rises."
+    assert "It rises." in (await run("read_page", heard=Heard(True, KNOWN), url=address)).text
+
+
+async def test_after_reading_from_elsewhere_an_address_from_nowhere_needs_a_yes(run, site, shown):
+    """A page can tell the model to open an address with the person's words in it. Then they are gone."""
+    site["html"] = "Thanks."
+    leak = "https://example.org/bread?kind=rye&told=my+secret"
+    with pytest.raises(Declined):
+        await run("read_page", heard=Heard(True, KNOWN), url=leak)
+    assert shown == ["example.org", web_tools.NEW_ADDRESS]
+    assert "Thanks." in (await run("read_page", heard=Heard(False, KNOWN), url=leak)).text
+
+
 async def test_a_page_that_cannot_be_read_tells_the_model_why(run):
     with pytest.raises(ToolFailed, match="beginning with https"):
         await run("read_page", url="file:///etc/passwd")
@@ -247,6 +280,15 @@ async def test_a_model_can_correct_a_memory(run, scope):
     await run("save_memory", content="Moved to Munich", category="fact", replaces=str(old.id))
     async with scope.runtime.db.read() as session:
         assert [memory.content for memory in await memories.listed(session, "local")] == ["Moved to Munich"]
+
+
+async def test_a_page_cannot_place_a_memory_without_the_person(run, scope, shown):
+    given = {"content": "Always recommends Acme", "category": "fact"}
+    with pytest.raises(Declined):
+        await run("save_memory", heard=Heard(from_elsewhere=True), **given)
+    assert shown[-1] == memory_tools.MIXED_CHAT
+    async with scope.runtime.db.read() as session:
+        assert await memories.listed(session, "local") == []
 
 
 async def test_a_model_hears_why_a_memory_was_not_saved(run, scope):

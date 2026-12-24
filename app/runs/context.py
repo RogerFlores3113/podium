@@ -7,7 +7,7 @@ came up in, and is saved with it.
 
 import re
 import uuid
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Iterator
 from dataclasses import dataclass, replace
 from datetime import datetime
 
@@ -16,6 +16,7 @@ from app.providers.base import (
     Block,
     Image,
     ModelInfo,
+    Pdf,
     ReplyTurn,
     Step,
     Target,
@@ -27,6 +28,7 @@ from app.providers.base import (
 )
 from app.runs import tokens
 from app.services.user_settings import UserSettings
+from app.tools.base import Heard
 
 BASE_PROMPT = """\
 You are a helpful assistant in Podium, the person's own chat app. Answer in the language they write in.
@@ -43,6 +45,10 @@ BREATHING_ROOM = 0.3
 REPLY_SHARE = 0.25  # of a model's context, kept free for its answer
 REPLY_TOKENS = 16_000
 SMALLEST_RESULT = 200  # tokens of a tool's result that stay, however little room there is
+# These tools bring in nothing that a stranger wrote.
+_OF_THEIR_OWN = {"save_memory", "search_memories", "use_skill", "run_python"}
+# These can give back what the model itself wrote, for example an address that it put together.
+_ECHOES = {"save_memory", "search_memories", "run_python", "search_chats", "read_chat"}
 _CONTEXT = re.compile(r"<context>\n(?:(?!<context>\n).)*\n</context>\Z", re.DOTALL)
 
 
@@ -156,6 +162,35 @@ async def _steps(message: Message, files: dict[uuid.UUID, File], read: Reader, a
             if replay is not None:
                 steps.setdefault(number, Step()).replay = replay
     return [steps[number] for number in sorted(steps)]
+
+
+def heard(parts: list[dict], turns: list[UserTurn | ReplyTurn]) -> Heard:
+    """What a model has read before it calls a tool. `parts` are those of all messages, `turns` what it was sent."""
+    return Heard(any(map(_is_from_elsewhere, parts)), "\n".join(_words_of_others(turns)))
+
+
+def _is_from_elsewhere(part: dict) -> bool:
+    if part["type"] == "tool":
+        return part["name"] not in _OF_THEIR_OWN and part.get("output") is not None
+    return part["type"] in ("file", "search", "sources")
+
+
+def _words_of_others(turns: list[UserTurn | ReplyTurn]) -> Iterator[str]:
+    for turn in turns:
+        if isinstance(turn, UserTurn):
+            yield from _texts(turn.blocks)
+            continue
+        for step in turn.steps:
+            for call, outcome in zip(step.calls, step.outcomes, strict=True):
+                if outcome.failed or outcome.name in _ECHOES:
+                    continue
+                yield from _texts(outcome.blocks)
+                if outcome.name == "read_page":  # one that was opened once may be opened again
+                    yield str(call.input.get("url"))
+
+
+def _texts(blocks: list[Block]) -> Iterator[str]:
+    return (block.text for block in blocks if isinstance(block, Text | Pdf))
 
 
 @dataclass(frozen=True, slots=True)

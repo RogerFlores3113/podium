@@ -261,6 +261,7 @@ class Run:
             turns=await context.turns_of(
                 self.path, attached, known, read, context.author_of(order.target, order.model)
             ),
+            before=[part for message in self.path for part in message.parts],
             tools=tools,
             provider_search=provider_search,
             params=options.params,

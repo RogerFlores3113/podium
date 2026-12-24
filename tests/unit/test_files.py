@@ -602,7 +602,7 @@ def scope(runtime, chat, **about) -> ToolScope:
 
 async def call(runtime, chat, name, given):
     tool = next(tool for tool in await tools.offer(scope(runtime, chat)) if tool.name == name)
-    context = ToolContext(runtime, "local", chat.id, uuid.uuid4(), "call", progress=lambda _line: None, ask_for=None)
+    context = ToolContext(runtime, "local", chat.id, uuid.uuid4(), "call", lambda _line: None, None, None, None)
     return await tool.run(context, given)
 
 

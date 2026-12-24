@@ -56,6 +56,7 @@ class ToolPart(BaseModel):
     input: dict = {}
     status: ToolStatus = "pending"
     can_allow_always: bool = False
+    why: str = ""  # the person is asked although the rule allows the tool
     progress: str | None = None
     output: str | None = None
     data: dict | None = None

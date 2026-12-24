@@ -128,7 +128,7 @@ async def context(runtime) -> ToolContext:
     async with runtime.db.write() as session:
         chat = Conversation(id=new_id(), user_id="local", settings={})
         session.add(chat)
-    return ToolContext(runtime, "local", chat.id, new_id(), "call-1", progress=lambda line: None, ask_for=None)
+    return ToolContext(runtime, "local", chat.id, new_id(), "call-1", lambda line: None, None, None, None)
 
 
 async def kept(context: ToolContext, result) -> list[tuple]:

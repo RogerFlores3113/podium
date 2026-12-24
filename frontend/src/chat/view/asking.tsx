@@ -52,6 +52,7 @@ function Card({ chat, wanted }: { chat: OpenChat; wanted: string }) {
         {part.server ? ` from ${part.server.name} wants to run.` : ' wants to run.'}
         {view && lineOf(part).note && <span className="muted"> {lineOf(part).note}</span>}
       </p>
+      {part.why && <p className="asking-why">{part.why}</p>}
       <div className="asking-sent">
         <Sent input={part.input} />
       </div>

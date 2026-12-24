@@ -775,6 +775,7 @@ export interface ToolPart {
   input: Record<string, unknown>
   status: "pending" | "approval" | "running" | "done" | "error" | "denied" | "stopped"
   can_allow_always: boolean
+  why: string
   progress: string | null
   output: string | null
   data: Record<string, unknown> | null

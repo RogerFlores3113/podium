@@ -23,6 +23,7 @@ const ran = (more: Partial<ToolPart> = {}): ToolPart => ({
   input: { code: 'print(6 * 7)' },
   status: 'done',
   can_allow_always: true,
+  why: '',
   progress: null,
   output: '42\n',
   data: null,

@@ -14,6 +14,14 @@ from app.services.user_settings import UserSettings
 Rule = Literal["allow", "ask"]
 
 
+@dataclass(frozen=True, slots=True)
+class Heard:
+    """What the model has read in this chat before a call."""
+
+    from_elsewhere: bool = False  # some of it was written by neither the person nor the model
+    text: str = ""  # without the model's own words
+
+
 @dataclass(slots=True)
 class ToolContext:
     """The call that is being made, for tools that need to know more than their input."""
@@ -26,6 +34,9 @@ class ToolContext:
     progress: Callable[[str], None]  # a short line shown while the tool runs
     # Shows the call as one of another tool and gets the yes that one needs. Raises Declined.
     ask_for: Callable[["Tool"], Awaitable[None]]
+    # Asks about this very call although the rule allows the tool, and tells the person why. Raises Declined.
+    confirm: Callable[[str], Awaitable[None]]
+    heard: Callable[[], Heard]
 
 
 @dataclass(slots=True)

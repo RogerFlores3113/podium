@@ -5,7 +5,7 @@ import logging
 import time
 from collections.abc import Awaitable, Callable
 from contextlib import aclosing
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from functools import partial
 
 from app.db import now
@@ -61,6 +61,7 @@ class Brief:
     effort: str | None
     system: str
     turns: list
+    before: list[dict]  # the parts of all messages these turns are made of
     tools: list[Tool]
     provider_search: bool
     params: dict
@@ -124,7 +125,7 @@ class Reply:
             if not calls and done.reason != "pause":
                 self._explain(done.reason)
                 return
-            outcomes = await self._run_tools(calls, number)
+            outcomes = await self._run_tools(calls, turns)
             steps.append(Step(text, [call.call for call in calls], outcomes, done.replay))
             turns = [*self.brief.turns, ReplyTurn(steps)]
         self._notice("steps", f"Podium stopped after {MAX_STEPS} rounds of tools.")
@@ -209,12 +210,13 @@ class Reply:
 
     # ---- tools ----
 
-    async def _run_tools(self, calls: list["_Call"], number: int) -> list[ToolOutcome]:
+    async def _run_tools(self, calls: list["_Call"], turns: list) -> list[ToolOutcome]:
+        """`turns` is what the model had read when it made the calls."""
         async with asyncio.TaskGroup() as group:
-            tasks = [group.create_task(self._run_tool(call)) for call in calls]
+            tasks = [group.create_task(self._run_tool(call, turns)) for call in calls]
         return [task.result() for task in tasks]
 
-    async def _run_tool(self, call: "_Call") -> ToolOutcome:
+    async def _run_tool(self, call: "_Call", turns: list) -> ToolOutcome:
         ready = call.ready
         tool = next((tool for tool in self.brief.tools if tool.name == ready.name), None)
         if tool is None:
@@ -224,23 +226,29 @@ class Reply:
             return self._end_call(call, "error", ToolResult(text, failed=True))
         try:
             await self._get_yes(call, tool)
-            result = await self._try_tool(tool, call)
+            result = await self._try_tool(tool, call, turns)
         except Declined:
             return self._end_call(call, "denied", ToolResult(context.DECLINED, failed=True))
         ms = round((time.perf_counter() - call.began) * 1000)
         return self._end_call(call, "error" if result.failed else "done", result, ms)
 
-    async def _get_yes(self, call: "_Call", tool: Tool) -> None:
+    async def _get_yes(self, call: "_Call", tool: Tool, why: str = "") -> None:
         """Raises Declined. The person sees the tool that is about to run, which is not always the one called."""
-        shown = {"title": tool.title, "server": tool.server, "can_allow_always": tool.allow_always is not None}
+        always = tool.allow_always is not None
+        shown = {"title": tool.title, "server": tool.server, "can_allow_always": always, "why": why}
         if tool.rule == "ask":
             self._set_part(call.index, status="approval", **shown)
             if not await self._ask_person(call.index, tool):
                 raise Declined
+            call.agreed = True
         self._set_part(call.index, status="running", **shown)
         call.began = time.perf_counter()
 
-    async def _try_tool(self, tool: Tool, call: "_Call") -> ToolResult:
+    async def _confirm(self, call: "_Call", tool: Tool, why: str) -> None:
+        if not call.agreed:
+            await self._get_yes(call, replace(tool, rule="ask", allow_always=None), why)
+
+    async def _try_tool(self, tool: Tool, call: "_Call", turns: list) -> ToolResult:
         about = ToolContext(
             runtime=self.runtime,
             user_id=self.message.user_id,
@@ -249,6 +257,8 @@ class Reply:
             call_id=call.ready.id,
             progress=lambda line: self._set_part(call.index, progress=line),
             ask_for=partial(self._get_yes, call),
+            confirm=partial(self._confirm, call, tool),
+            heard=partial(context.heard, self.brief.before + self.parts, turns),
         )
         try:
             return await tool.run(about, call.ready.input)
@@ -494,6 +504,7 @@ class _Call:
     ready: ToolCallReady
     index: int  # of its part
     began: float = 0.0  # when it ran, without the time the person took to agree
+    agreed: bool = False  # the person said yes to it
 
     @property
     def call(self) -> ToolCall:

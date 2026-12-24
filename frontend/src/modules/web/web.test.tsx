@@ -48,7 +48,7 @@ test('a search shows the pages it found first, and what the model read when some
   const talk = new Talk(window.server)
   const user = await window.visit('/')
   await user.type(screen.getByRole('textbox', { name: 'Message' }), 'Beans?{Enter}')
-  const part = { type: 'tool', id: 't', name: 'web_search', title: 'Searching the web', server: null, input: { query: 'when to sow beans' }, status: 'done', can_allow_always: false, progress: null, output: '1. Beans in May', data: null, files: [], sources: [{ url: 'https://beans.example/may', title: 'Beans in May' }], ms: 900, step: 0 } as ToolPart
+  const part = { type: 'tool', id: 't', name: 'web_search', title: 'Searching the web', server: null, input: { query: 'when to sow beans' }, status: 'done', can_allow_always: false, why: '', progress: null, output: '1. Beans in May', data: null, files: [], sources: [{ url: 'https://beans.example/may', title: 'Beans in May' }], ms: 900, step: 0 } as ToolPart
   await talk.ends([part, words('In May.')])
   await user.click(screen.getByRole('button', { name: /^Searched the web/ }))
   expect(screen.getByRole('link', { name: 'Beans in May' }).getAttribute('href')).toBe('https://beans.example/may')

@@ -27,6 +27,7 @@ const tool = (more: Partial<ToolPart> = {}): ToolPart => ({
   input: { bed: 2 },
   status: 'approval',
   can_allow_always: true,
+  why: '',
   progress: null,
   output: null,
   data: null,
@@ -111,6 +112,14 @@ test('a tool that asks shows exactly what it would send, and plain Enter never a
   expect(window.server.to('POST /runs/{run_id}/answer')).toEqual([])
   await user.keyboard('{Control>}{Enter}{/Control}')
   expect(window.server.to('POST /runs/{run_id}/answer')[0]!.body).toEqual({ message_id: talk.reply, index: 0, decision: 'allow' })
+})
+
+test('a tool that is allowed says why it asks this time', async () => {
+  const user = await window.visit('/')
+  await user.type(box(), 'Look it up{Enter}')
+  await talk.says(tool({ why: 'This address came up nowhere in the chat.', can_allow_always: false }))
+  expect(screen.getByRole('group', { name: 'A tool asks' }).textContent).toContain('This address came up nowhere in the chat.')
+  expect(screen.queryByRole('button', { name: 'Always allow' })).toBeNull()
 })
 
 test('the keys for a tool belong to the message as soon as something is typed', async () => {
