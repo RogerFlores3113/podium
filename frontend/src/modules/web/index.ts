@@ -1,9 +1,9 @@
 import { current } from '../../chat/open'
 import { hostOf } from '../../chat/view/parts'
 import { told } from '../../chat/steps'
+import { lazily } from '../../core/lazily'
 import type { Module } from '../../core/module'
 import { WebButton } from './button'
-import { SearchEngine } from './engine'
 import { Results } from './results'
 
 export const webModule: Module = {
@@ -14,7 +14,7 @@ export const webModule: Module = {
   whenOff: { web: false },
   fills: {
     composerButton: [{ id: 'web', side: 'left', order: 20, view: WebButton }],
-    settingsPart: [{ id: 'web', page: 'tools', order: 20, view: SearchEngine }],
+    settingsPart: [{ id: 'web', page: 'tools', order: 20, view: lazily(() => import('./engine').then(module => module.SearchEngine)) }],
     command: [
       {
         id: 'web',
