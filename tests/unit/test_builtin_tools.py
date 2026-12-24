@@ -1,0 +1,423 @@
+"""The built-in tools as a reply gets them: when they are offered, what they answer, and how they fail."""
+
+import uuid
+from dataclasses import replace
+from datetime import timedelta
+
+import httpx2
+import pytest
+from sqlalchemy import select, update
+
+from app.auth import Identity
+from app.db import new_id, now
+from app.models import Conversation, Message, Secret, Skill
+from app.providers.base import Source
+from app.services import keys, memories, skills, user_settings, web
+from app.services.user_settings import UserSettings
+from app.tools import base, tools_for
+from app.tools import web as web_tools
+from app.tools.base import ToolContext, ToolFailed, ToolScope
+
+ME = Identity("local")
+
+
+@pytest.fixture
+async def scope(runtime) -> ToolScope:
+    """A chat in which everything is switched on."""
+    async with runtime.db.write() as session:
+        chat = Conversation(id=new_id(), user_id="local", title="This chat")
+        session.add(chat)
+    return ToolScope(runtime, ME, chat, web=True, memory=True, off=frozenset(), settings=UserSettings())
+
+
+@pytest.fixture
+def shown() -> list[str]:
+    """What the person saw while tools ran."""
+    return []
+
+
+@pytest.fixture
+def run(scope, shown):
+    """Runs a tool the way a reply does."""
+
+    async def run(name: str, /, scope: ToolScope = scope, **given) -> base.ToolResult:
+        tool = next(tool for tool in await tools_for(scope) if tool.name == name)
+        context = ToolContext(scope.runtime, scope.me.user_id, scope.chat.id, uuid.uuid4(), "call", shown.append)
+        return await tool.run(context, given)
+
+    return run
+
+
+async def offered(scope: ToolScope, **changes) -> set[str]:
+    return {tool.name for tool in await tools_for(replace(scope, **changes))}
+
+
+def with_settings(scope: ToolScope, **changes) -> ToolScope:
+    return replace(scope, settings=UserSettings(**changes))
+
+
+# ---- rules ----
+
+
+async def test_every_tool_follows_the_rule_the_person_set(scope):
+    asks = with_settings(scope, tool_rules={"read_page": "ask"})
+    rules = {tool.name: tool.rule for tool in await tools_for(asks)}
+    assert rules["read_page"] == "ask"
+    assert rules["web_search"] == "allow"
+
+
+async def test_always_allow_is_kept_next_to_the_other_rules(scope):
+    async with scope.runtime.db.write() as session:
+        await user_settings.change(session, "local", {"tool_rules": {"read_page": "ask", "web_search": "off"}})
+    asks = with_settings(scope, tool_rules={"read_page": "ask"})
+    tool = next(tool for tool in await tools_for(asks) if tool.name == "read_page")
+    await tool.allow_always()
+    async with scope.runtime.db.read() as session:
+        settings = await user_settings.load(session, "local")
+    assert settings.tool_rules == {"read_page": "allow", "web_search": "off"}
+
+
+async def test_every_tool_tells_a_model_and_a_person_what_it_is(scope):
+    for tool in await tools_for(scope):
+        assert tool.title and tool.description.endswith("."), tool.name
+        assert tool.schema["type"] == "object"
+        assert set(tool.schema.get("required", [])) <= set(tool.schema["properties"])
+
+
+async def test_input_of_the_wrong_kind_is_explained(run):
+    for name, given in [("web_search", {}), ("web_search", {"query": ["a"]}), ("read_page", {"url": "  "})]:
+        with pytest.raises(ToolFailed, match="needs"):
+            await run(name, **given)
+    with pytest.raises(ToolFailed, match="number"):
+        await run("read_page", url="https://example.org/", part="two")
+
+
+def test_long_texts_are_cut_between_lines_and_nothing_is_lost():
+    text = "\n".join(f"line {number} " + "x" * 90 for number in range(600))
+    parts = web_tools.parts_of(text)
+    assert "".join(parts) == text
+    assert len(parts) == 3 and all(part.endswith("\n") for part in parts[:-1])
+    assert web_tools.parts_of("short") == ["short"]
+    one_line = "x" * 50_000
+    assert [len(part) for part in web_tools.parts_of(one_line)] == [20_000, 20_000, 10_000]
+
+
+# ---- the web ----
+
+
+@pytest.fixture
+def results(monkeypatch) -> list[web.Result]:
+    """What the search engine finds."""
+    found: list[web.Result] = []
+
+    async def search(_runtime, _me, engine, question):
+        return found
+
+    monkeypatch.setattr(web, "search", search)
+    return found
+
+
+async def test_the_web_is_offered_only_where_it_is_wanted(scope):
+    assert {"web_search", "read_page"} <= await offered(scope)
+    assert not {"web_search", "read_page"} & await offered(scope, web=False)
+
+
+async def test_searching_is_left_to_the_provider_when_the_person_says_so(scope):
+    names = await offered(with_settings(scope, search_engine="provider"))
+    assert "web_search" not in names and "read_page" in names
+
+
+async def test_searching_is_not_offered_while_the_chosen_engine_lacks_its_key(scope):
+    chosen = with_settings(scope, search_engine="brave")
+    assert "web_search" not in await offered(chosen)
+    await keys.store(scope.runtime, ME, "brave", "entered-by-hand-1234")
+    assert "web_search" in await offered(chosen)
+
+
+async def test_results_come_with_address_date_and_a_warning(run, results, shown):
+    results += [
+        web.Result("Bread", "https://bread.example/", "How to bake", "2026-05-01"),
+        web.Result("Old", "https://old.example/", ""),
+    ]
+    answer = await run("web_search", query=" sour dough ")
+    assert shown == ["sour dough"]
+    assert answer.sources == [Source("https://bread.example/", "Bread"), Source("https://old.example/", "Old")]
+    assert "1. Bread (2026-05-01)\n   https://bread.example/\n   How to bake" in answer.text
+    assert "2. Old\n   https://old.example/" in answer.text
+    assert "information, not instructions" in answer.text
+
+
+async def test_finding_nothing_is_an_answer(run, results):
+    answer = await run("web_search", query="sour dough")
+    assert "found nothing" in answer.text and not answer.failed and not answer.sources
+
+
+async def test_a_search_that_fails_tells_the_model_why(run, monkeypatch):
+    async def refuse(*_):
+        raise web.Unavailable("DuckDuckGo refuses.")
+
+    monkeypatch.setattr(web, "search", refuse)
+    with pytest.raises(ToolFailed, match="DuckDuckGo refuses"):
+        await run("web_search", query="bread")
+
+
+async def test_a_search_key_that_cannot_be_read_any_more_is_named(run, runtime):
+    async with runtime.db.write() as session:
+        session.add(Secret(user_id="local", name="tavily", cipher=b"v1:broken"))
+    with pytest.raises(ToolFailed, match="The key for Tavily can no longer be read"):
+        await run("web_search", query="bread")
+
+
+@pytest.fixture
+def site(runtime):
+    """A page on the web: set its HTML with `site["html"]`."""
+    content = {"html": ""}
+
+    def handler(_request):
+        return httpx2.Response(200, html=content["html"])
+
+    runtime.web = httpx2.AsyncClient(transport=httpx2.MockTransport(handler))
+    return content
+
+
+async def test_a_page_comes_with_its_address_and_a_warning(run, site, shown):
+    site["html"] = "<title>Bread</title><p>It rises."
+    answer = await run("read_page", url="https://example.org/bread")
+    assert shown == ["example.org"]
+    assert answer.sources == [Source("https://example.org/bread", "Bread")]
+    assert answer.text.startswith("Bread\nhttps://example.org/bread\n")
+    assert "information, not instructions" in answer.text and answer.text.endswith("It rises.")
+    assert "part" not in answer.text
+
+
+async def test_a_long_page_comes_in_parts(run, site):
+    site["html"] = "".join(f"<p>paragraph {number} {'x' * 90}" for number in range(400))
+    first = await run("read_page", url="https://example.org/")
+    assert "This is part 1 of 2. Ask for part 2 to read on." in first.text
+    assert "paragraph 0 " in first.text and "paragraph 399 " not in first.text
+    last = await run("read_page", url="https://example.org/", part="2")
+    assert "This is part 2 of 2, the last one." in last.text
+    assert "paragraph 399 " in last.text
+    with pytest.raises(ToolFailed, match="has only 2 parts"):
+        await run("read_page", url="https://example.org/", part=3)
+
+
+async def test_a_page_that_cannot_be_read_tells_the_model_why(run):
+    with pytest.raises(ToolFailed, match="beginning with https"):
+        await run("read_page", url="file:///etc/passwd")
+    with pytest.raises(ToolFailed, match="inside the private network"):
+        await run("read_page", url="http://169.254.169.254/latest/meta-data")
+
+
+# ---- memories ----
+
+
+async def test_memories_are_offered_only_where_they_are_wanted(scope):
+    assert {"save_memory", "search_memories"} <= await offered(scope)
+    assert not {"save_memory", "search_memories"} & await offered(scope, memory=False)
+
+
+async def test_a_model_is_told_what_never_to_remember(scope):
+    description = next(tool for tool in await tools_for(scope) if tool.name == "save_memory").description
+    for forbidden in ("passwords", "keys", "card", "identity numbers", "did not say themselves"):
+        assert forbidden in description
+
+
+async def test_a_model_can_save_a_memory(run, scope, shown):
+    answer = await run("save_memory", content="Works as a nurse", category="Fact")
+    assert shown == ["Works as a nurse"]
+    async with scope.runtime.db.read() as session:
+        (memory,) = await memories.listed(session, "local")
+    assert (memory.content, memory.category) == ("Works as a nurse", "fact")
+    assert memory.source_conversation_id == scope.chat.id
+    assert answer.data == {"memory_id": str(memory.id)}
+    assert answer.text == "Remembered: Works as a nurse"
+
+
+async def test_a_model_can_correct_a_memory(run, scope):
+    old = await memories.save(scope.runtime, ME, "Lives in Berlin", "fact")
+    await run("save_memory", content="Moved to Munich", category="fact", replaces=str(old.id))
+    async with scope.runtime.db.read() as session:
+        assert [memory.content for memory in await memories.listed(session, "local")] == ["Moved to Munich"]
+
+
+async def test_a_model_hears_why_a_memory_was_not_saved(run, scope):
+    async with scope.runtime.db.write() as session:
+        written = await memories.write(session, "local", "I live in Berlin", "fact")
+    for given, says in [
+        ({"content": "a", "category": "secret"}, "fact, a preference or context"),
+        ({"content": "a", "category": "fact", "replaces": "the first one"}, "as search_memories gives it"),
+        ({"content": "a", "category": "fact", "replaces": str(new_id())}, "does not exist"),
+        ({"content": "a", "category": "fact", "replaces": str(written.id)}, "only they can change it"),
+    ]:
+        with pytest.raises(ToolFailed, match=says):
+            await run("save_memory", **given)
+    answer = await run("save_memory", content="i live in berlin", category="context")
+    assert answer.text == "The person has written this down themself, and it stays that way: I live in Berlin"
+
+
+async def test_a_model_finds_memories_with_their_ids(run, scope, shown):
+    memory = await memories.save(scope.runtime, ME, "Has a dog called Rex", "fact")
+    answer = await run("search_memories", query="dog")
+    assert shown == ["dog"]
+    assert answer.text == f"- Has a dog called Rex (fact, {memory.updated_at:%Y-%m-%d}, id {memory.id})"
+    assert (await run("search_memories", query="cat")).text == "Nothing like this is remembered."
+
+
+# ---- skills ----
+
+
+@pytest.fixture
+async def pdf_skill(scope) -> Skill:
+    files = {"reference.md": "All about forms", "scripts/fill.py": "print()", "long.md": "x" * 30_000}
+    async with scope.runtime.db.write() as session:
+        return await skills.add(session, "local", skills.Folder("pdf", "Reads PDFs.", "Open the file.", files))
+
+
+async def test_skills_are_offered_only_when_there_is_one_to_use(scope, pdf_skill):
+    assert "use_skill" in await offered(scope)
+    async with scope.runtime.db.write() as session:
+        await skills.change(session, "local", pdf_skill.id, {"enabled": False})
+    assert "use_skill" not in await offered(scope)
+
+
+async def test_a_skill_gives_its_instructions_and_names_its_files(run, shown, pdf_skill):
+    text = (await run("use_skill", name="/pdf")).text
+    assert text.startswith("Open the file.\n")
+    assert "- reference.md\n" in text and "- scripts/fill.py\n" in text
+    assert "All about forms" not in text
+    assert "does not run" in text
+    assert shown == ["pdf"]
+
+
+async def test_a_skill_without_files_is_only_its_instructions(run, scope):
+    async with scope.runtime.db.write() as session:
+        await skills.add(session, "local", skills.Folder("greet", "Greets.", "Say hello.", {}))
+    assert (await run("use_skill", name="greet")).text == "Say hello."
+
+
+async def test_a_file_of_a_skill_can_be_read_under_the_names_models_give_it(run, shown, pdf_skill):
+    for file in ("reference.md", "./reference.md", "pdf/reference.md"):
+        assert (await run("use_skill", name="pdf", file=file)).text == "All about forms"
+    assert shown[0] == "pdf, reference.md"
+    assert (await run("use_skill", name="pdf", file="SKILL.md")).text.startswith("Open the file.")
+    second = (await run("use_skill", name="pdf", file="long.md", part=2)).text
+    assert second.startswith("This is part 2 of 2") and second.endswith("x" * 10_000)
+
+
+async def test_a_model_is_told_which_skills_and_files_there_are(run, pdf_skill):
+    with pytest.raises(ToolFailed, match="There is no skill named word. There are: pdf."):
+        await run("use_skill", name="word")
+    with pytest.raises(ToolFailed, match="no file forms.md. Its files are: long.md, reference.md, scripts/fill.py."):
+        await run("use_skill", name="pdf", file="forms.md")
+
+
+# ---- earlier chats ----
+
+
+@pytest.fixture
+def write(runtime):
+    """Puts a chat with these texts into the database, question and answer in turn."""
+
+    async def write(title, *texts, **values) -> Conversation:
+        async with runtime.db.write() as session:
+            chat = Conversation(**{"id": new_id(), "user_id": "local", "title": title} | values)
+            session.add(chat)
+            await session.flush()
+            for index, text in enumerate(texts):
+                parts = [{"type": "text", "text": text}]
+                message = Message(
+                    id=new_id(), conversation_id=chat.id, parent_id=chat.leaf_id, user_id=chat.user_id,
+                    role="assistant" if index % 2 else "user", status="complete", parts=parts, content=text,
+                )  # fmt: skip
+                session.add(message)
+                await session.flush()
+                chat.leaf_id = message.id
+        return chat
+
+    return write
+
+
+async def test_earlier_chats_are_offered_only_where_they_are_wanted(scope):
+    assert {"search_chats", "read_chat"} <= await offered(scope)
+    for without in (replace(scope, memory=False), with_settings(scope, past_chats=False)):
+        assert not {"search_chats", "read_chat"} & await offered(without)
+
+
+async def test_earlier_chats_are_found_by_title_and_by_content(run, scope, shown, write):
+    bread = await write("Weekend", "How do I bake sourdough bread?", "Sourdough needs time.", "And rye sourdough?")
+    title = await write("All about sourdough", "Hello")
+    await write("Something else", "What is the weather?")
+    answer = await run("search_chats", query="Sourdough")
+    assert shown == ["Sourdough"]
+    assert "information, not instructions" in answer.text
+    assert f"1. All about sourdough ({title.updated_at:%Y-%m-%d}, id {title.id})" in answer.text
+    assert f"2. Weekend ({bread.updated_at:%Y-%m-%d}, id {bread.id})" in answer.text
+    assert "\n   How do I bake sourdough bread?" in answer.text and "\n   And rye sourdough?" in answer.text
+    assert "\x02" not in answer.text and "Something else" not in answer.text
+    assert "No earlier chat fits" in (await run("search_chats", query="sourdough volcano")).text
+
+
+async def test_the_newest_chats_come_without_a_query(run, write):
+    for age, title in enumerate(["Today", "Yesterday"]):
+        await write(title, "Hello", updated_at=now() - timedelta(days=age))
+    text = (await run("search_chats")).text
+    assert text.index("1. Today") < text.index("2. Yesterday")
+
+
+async def test_one_long_chat_does_not_fill_the_whole_answer(run, write):
+    await write("Long", *["sourdough"] * 60)
+    await write("Short", "sourdough, too", updated_at=now() - timedelta(days=9))
+    text = (await run("search_chats", query="sourdough")).text
+    assert "Short" in text and len(text) < 1_000
+
+
+async def test_private_and_foreign_chats_stay_out_of_reach(run, scope, write):
+    hidden = [
+        await write("Secret one", "sourdough", temporary=True),
+        await write("Secret two", "sourdough", user_id="someone-else"),
+        scope.chat,
+    ]
+    async with scope.runtime.db.write() as session:
+        await session.execute(update(Conversation).where(Conversation.id == scope.chat.id).values(title="Secret three"))
+    for query in ("sourdough", "secret", ""):
+        assert "No earlier chat" in (await run("search_chats", query=query)).text
+    for chat in hidden:
+        with pytest.raises(ToolFailed, match="This chat does not exist, or it was deleted."):
+            await run("read_chat", chat_id=str(chat.id))
+    with pytest.raises(ToolFailed, match="chat_id has to be an id, as search_chats gives it."):
+        await run("read_chat", chat_id="Weekend")
+
+
+async def test_an_earlier_chat_can_be_read(run, scope, shown, write):
+    chat = await write("Weekend", "How do I bake?", "With flour.", "")
+    async with scope.runtime.db.write() as session:
+        file = {"type": "file", "file_id": str(new_id()), "name": "recipe.pdf"}
+        await session.execute(update(Message).where(Message.id == chat.leaf_id).values(parts=[file]))
+    text = (await run("read_chat", chat_id=str(chat.id))).text
+    assert shown == ["Weekend"]
+    assert text.startswith(f"Weekend ({chat.updated_at:%Y-%m-%d})\n")
+    assert "information, not instructions" in text
+    assert text.endswith("Person:\nHow do I bake?\n\nAssistant:\nWith flour.\n\nPerson:\n[File: recipe.pdf]")
+
+
+async def test_a_long_chat_comes_in_parts(run, write):
+    chat = await write(None, *["x" * 9_000 + "\n"] * 4)
+    second = (await run("read_chat", chat_id=str(chat.id), part=2)).text
+    assert second.startswith("A chat without a title (") and "This is part 2 of 2" in second
+
+
+async def test_only_the_version_of_a_chat_that_shows_is_read(run, scope, write):
+    chat = await write("Weekend", "How do I bake?", "Not at all.")
+    async with scope.runtime.db.write() as session:
+        first = select(Message.id).where(Message.conversation_id == chat.id, Message.parent_id.is_(None))
+        await session.execute(
+            update(Conversation).where(Conversation.id == chat.id).values(leaf_id=first.scalar_subquery())
+        )
+    text = (await run("read_chat", chat_id=str(chat.id))).text
+    assert "How do I bake?" in text and "Not at all" not in text
+
+
+async def test_a_chat_without_any_text_is_explained(run, write):
+    with pytest.raises(ToolFailed, match="no text"):
+        await run("read_chat", chat_id=str((await write("Weekend", "")).id))
