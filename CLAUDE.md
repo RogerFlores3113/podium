@@ -106,9 +106,20 @@ Phase order and dependencies:
 5. Model Roster & Ollama — MODEL-01–05 (verify model IDs before merge)
 6. PR #14 Audit & Smoke Test — AUDIT-01–03 (runs last)
 
+## This codebase
+
+- How it fits together: `docs/ARCHITECTURE.md`. Why: `docs/plans/podium-harness.md`.
+- Checks: `uv run pytest -n auto`, `uv run ruff check app scripts tests`, and in
+  `frontend/` `npm test` and `npm run check`. No test needs a key or the network.
+- After a change of the HTTP API run `npm run types` in `frontend/`. CI compares.
+- `app/web` is the built interface. Git ignores it, `npm run build` makes it.
+- Rules of the interface: colours only through the tokens in `ui/`, colour marks
+  state, one primary button per view, short plain words, no em-dashes in texts.
+
 ## Alembic migration note
 
-Two migrations share the title "add tool call fields to messages":
+Migrations live in `app/migrations/versions`. Two of them share the title "add tool
+call fields to messages":
 - `ca316cd7fec5` — adds `tool_calls` (JSONB) and `tool_call_ids` (String)
 - `dc368990e622` — renames `tool_call_ids` → `tool_call_id` (singular)
 

@@ -3,6 +3,13 @@
 The live AWS deployment was torn down to stop billing. Everything needed to
 bring it back is preserved. This doc is the runbook for restarting.
 
+Podium was rebuilt after the pause. It now runs in one container that serves the
+interface, the API and the work in the background, so the steps below are fewer
+than what was torn down. **Nobody has run them against AWS yet**: the Terraform
+files were validated and applied to a pretend AWS, the container was tried on a
+quarter of a CPU with 512 MB, and the move of an old database was tested with
+made-up rows in the old layout.
+
 ## What was destroyed
 
 `terraform destroy` ran against `infra/` (backend: S3 bucket
@@ -45,6 +52,9 @@ unaffected (they use the cost-capped system key, not BYOK).
 
 ## How to restart
 
+Before you begin, make sure `infra/terraform.tfvars` still fits: `clerk_secret_key`
+is no longer used (Terraform only warns about it), everything else stays.
+
 1. **Restore the database** from the snapshot instead of letting Terraform
    create a fresh empty one:
    ```bash
@@ -62,17 +72,25 @@ unaffected (they use the cost-capped system key, not BYOK).
    terraform init
    terraform apply   # uses the existing terraform.tfvars
    ```
-   This recreates the VPC, ECS cluster/services, Valkey EC2 instance,
-   ECR repo, KMS key (new key — see tradeoff above), SSM parameters, and
-   CloudWatch/SNS monitoring.
+   This recreates the VPC, the ECS cluster with one service, ECR repo, KMS key
+   (new key — see tradeoff above), SSM parameters, and CloudWatch/SNS
+   monitoring. There is no worker and no Valkey any more.
 
-3. **Push a build** to trigger `.github/workflows/deploy.yml` (build + push
-   to ECR, force new ECS deployments), or run `workflow_dispatch` manually.
+3. **Deploy**: run the workflow `Deploy to AWS` by hand in GitHub's Actions tab.
+   It builds the image, pushes it to ECR and starts it. On its first start
+   Podium moves the old database to the new layout. This happens in one
+   transaction, so a failure leaves the old one as it was. The snapshot stays
+   your way back.
 
-4. **Turn the frontend back on** — in `frontend/maintenance.config.ts`, set
-   `MAINTENANCE_MODE = false`, commit, and push to `main`. Vercel redeploys
-   automatically; the maintenance page and its edge redirect
-   (`frontend/proxy.ts`) disappear once that flag flips.
+4. **Point the site at the container**: in Cloudflare, let the public name of the
+   tunnel lead to `http://localhost:8000`, as before. The same address now
+   serves the interface too. In Clerk, allow that name. People sign in there
+   with the accounts they had, and guests need `guest_jwt_secret` and
+   `openai_api_key`.
+
+5. **Retire the page on Vercel**: it only says that Podium is paused
+   (`frontend/offline`, `frontend/vercel.json`). Let its domain forward to the
+   new address, or delete the project.
 
 ## Verifying nothing is still billing
 

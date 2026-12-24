@@ -2,8 +2,8 @@
 
 Status: approved for autonomous execution on 2026-12-24 ("iterate until the task is
 complete to a high standard of quality, with no further input from me"). This document
-is still the contract. Anything built differently is listed in
-`docs/plans/podium-harness-done.md`.
+is still the contract. Decisions that changed while building are corrected here and marked
+"Changed"; the reasons stand in `docs/plans/podium-harness-done.md`.
 
 ## 1. Problem
 
@@ -76,7 +76,8 @@ listen on another interface without a password.
 
 `DATABASE_URL` is read only in hosted mode. Developers often have one in their shell or in
 the folder they happen to be in, and Podium must not write to it. Local mode uses
-`PODIUM_DATABASE_URL` if you want something other than the default file.
+`PODIUM_DATABASE_URL` if you want something other than the default file. For the same reason a
+`.env` file counts only in the data folder, never in the current one.
 
 ### 3.2 SQLite by default, Postgres when hosted
 
@@ -109,6 +110,8 @@ Rules that come from reading the vendors' own SDKs and specs:
 
 - Send only what the user set. Most 400s come from parameters a client adds to be safe. On
   a 400 that names a field we sent, drop it, retry once, remember it for that model.
+  Changed: what can be different next time, such as a value the model does not have, is
+  left out of this one request only. The rest is remembered until the model list is read again.
 - A stream that ends without the protocol's own end marker is an interrupted reply. It is
   kept, marked, and none of its tool calls run.
 - Reasoning goes back exactly as it came (signatures, encrypted items, tool-call extras),
@@ -157,6 +160,9 @@ one task per server that connects, reconnects and never lets a broken server hol
   after it was allowed asks again, because that is how a trusted server turns on you.
 - A call that lost its connection is never repeated on its own. The model is told that it may
   have run.
+- Changed: once a chat holds texts from elsewhere (a page, a file, an answer of a tool), reading a
+  page at an unknown address and saving a memory ask as well, although their rule allows them. A
+  text can give the model orders, and these two could carry words out or into every later chat.
 - When tool definitions take more than about 5% of the model's context, the model gets a tool to
   find them instead of all of them.
 
@@ -171,10 +177,12 @@ accepted.
 |---|---|---|
 | Keep Next.js as a server | No rewrite of routing | A second server to run on your computer for an app that has no server rendering |
 | Next.js static export | Familiar | No `/c/<id>` routes without knowing the ids, Clerk's Next package needs a server |
-| **Vite single-page app, served by FastAPI** | One process, one origin, no CORS, small bundle, instant dev server | The hosted site moves to static hosting settings |
+| **Vite single-page app, served by FastAPI** | One process, one origin, no CORS, small bundle, instant dev server | The site moves away from Vercel |
 
-The hosted frontend stays on Vercel through `frontend/vercel.json`, and the maintenance page
-stays up there until the backend returns.
+Changed: hosted Podium serves its interface itself too, so there is one address, no CORS and one
+thing to deploy. `CLERK_JWKS_URL` is all it needs to know about accounts: its host is Clerk's
+address for the page, and Clerk's public key is only that host in another spelling. On Vercel
+stays a page that says Podium is paused.
 
 ### 3.8 Markdown is parsed as it arrives
 
@@ -226,10 +234,10 @@ What can go wrong on a personal computer, and what stops it:
 |---|---|
 | A website you visit talks to Podium on localhost | Listens on 127.0.0.1 only. Requests with a foreign `Host` or `Origin` are refused. Sessions are bearer tokens, not cookies, because cookies are shared by every port on localhost |
 | Another program or person on the computer | Every request needs a session. The browser gets one through a one-time code from `podium`. The data folder and key file are readable by you only |
-| A stolen database file | Keys, headers and sign-ins are encrypted (AES-256-GCM) with a key that is not in the database. The API never returns a key, only its last four characters |
+| A stolen database file | Keys, headers and sign-ins are encrypted (changed: with Fernet, which is AES-128-CBC with HMAC-SHA256 and leaves nothing to get wrong, or with KMS when hosted) with a key that is not in the database. The API never returns a key, only its last four characters |
 | A key ends up at the wrong company | A key belongs to one connection and is only sent to its address. Changing the address asks for the key again. A test watches every request a chat makes |
 | Text from a page, file or tool gives the model orders | Tools that act ask first. Pictures from the web are not loaded, because their address can carry text away. Links show where they lead |
-| HTML written by a model | Runs in a sandboxed frame without an origin, under a policy that allows no network |
+| HTML written by a model | Runs in a sandboxed frame without an origin, under a policy that allows no network. WebRTC ignores such a policy, so a `Connection-Allowlist` closes it where the browser knows this header (Chrome and Edge) |
 | Hosted: people reach the server's own network | Only https to public addresses, checked after the name is resolved. No MCP programs, no modules from a folder. Limits per guest |
 
 `podium --host 0.0.0.0` needs a password, so nothing is shared with a network by accident.
@@ -238,6 +246,9 @@ What can go wrong on a personal computer, and what stops it:
 
 A Python package with the built interface inside. `uv tool install` puts `podium` on the path;
 from a clone, `uv run podium` does the same. No Node on the user's computer, no second process.
+Changed: on PyPI the name `podium` belongs to another project, so the package is `podium-chat`. It
+builds the interface while it is made, so installing from the repository's address works and needs
+Node, while the package of a release does not.
 
 | Option | For | Against |
 |---|---|---|
@@ -276,6 +287,7 @@ of chats and messages, so a send can be shown before the server answers and repe
 | `files`, `chunks` | Files with extracted text, and passages with optional vectors |
 | `mcp_servers`, `sign_ins` | Tool servers, their rules, their encrypted sign-ins |
 | `api_tokens`, `secrets` | Tokens for other apps (hashed), keys for search engines (encrypted) |
+| `usage_days` | What each model read, wrote and cost, by day. It stays right when chats are deleted |
 | `imports` | One row per imported file, so it can be taken back |
 
 ## 5. Contracts
@@ -287,7 +299,7 @@ The parts of Podium meet at five interfaces. Each is one file, and everything el
 | Provider events | `app/providers/base.py` | Adapters and the run engine |
 | Tools | `app/tools/base.py` | Built-in tools, MCP and the run engine |
 | Parts and frames | `app/runs/parts.py` | The run engine and the browser |
-| HTTP API | OpenAPI at `/api/openapi.json`, types generated into `frontend/src/api/schema.d.ts` | Backend and frontend |
+| HTTP API | OpenAPI at `/api/openapi.json`, types generated into `frontend/src/api/schema.ts` | Backend and frontend |
 | Modules | `frontend/src/core/module.ts` | The shell and every feature |
 
 **Provider events.** Text, reasoning, tool call started and ready, provider search, sources, image,
@@ -303,13 +315,14 @@ then `part` (put this part at this place), `text` (append), `message` (finished,
 |---|---|
 | `GET /api/welcome`, `POST /api/session`, `POST /api/guest/session`, `GET /api/me` | Signing in; everything the shell needs to start |
 | `POST /api/runs`, `GET /api/runs`, `GET /api/runs/{id}/events`, `POST /api/runs/{id}/stop`, `/answer` | Sending, following, stopping, allowing a tool |
-| `GET /api/chats`, `GET, PATCH /api/chats/{id}`, `POST /api/chats/delete`, `/change`, `/{id}/copy`, `GET /api/search` | The list, one chat with its whole tree, changes to one or many, branching, finding |
+| `GET, DELETE /api/chats`, `GET, PATCH /api/chats/{id}`, `POST /api/chats/delete`, `/change`, `/{id}/copy`, `GET /api/search` | The list, one chat with its whole tree, changes to one or many, branching, finding |
 | `GET /api/presets`, `GET /api/connections/detect`, `GET, POST, PATCH, DELETE /api/connections`, `/{id}/refresh`, `/{id}/load` | Models |
 | `GET, POST /api/files`, `GET, PATCH, DELETE /api/files/{id}`, `/{id}/content`, `/{id}/text` | Files |
 | `/api/projects`, `/api/prompts`, `/api/skills`, `/api/memories` | One list each, with the usual verbs |
 | `PATCH /api/settings`, `GET /api/tools`, `GET, PUT, DELETE /api/secrets/{name}` | Settings, built-in tools and their rules, search keys |
 | `/api/mcp/servers`, `/read`, `/{id}/restart`, `/{id}/sign-in`, `/{id}/log`, `/api/mcp/share`, `/api/tokens` | MCP in both directions |
-| `POST, GET, DELETE /api/imports`, `GET /api/export` | Data in and out |
+| `POST, GET, DELETE /api/imports`, `GET /api/export`, `GET /api/chats/{id}/export` | Data in and out |
+| `GET /api/usage`, `GET /api/modules` | What models cost, and modules of your own |
 | `/mcp` | The MCP server |
 
 Errors always look like `{"error": {"kind", "message", "detail"}}`. `message` is a sentence for the
@@ -327,13 +340,13 @@ Backend (`app/`):
 | Path | Change |
 |---|---|
 | `config.py`, `errors.py`, `auth.py`, `models.py`, `main.py`, `services/encryption.py` | Rewritten |
-| `paths.py`, `appkey.py`, `db.py`, `schema.py`, `search.py`, `guard.py`, `jobs.py`, `runtime.py`, `pages.py`, `cli.py` | New: data folder, key file, database, migrations at start, full-text search, request checks, background jobs, process state, serving the interface, the `podium` command |
+| `paths.py`, `appkey.py`, `db.py`, `schema.py`, `search.py`, `guard.py`, `addresses.py`, `pace.py`, `jobs.py`, `housekeeping.py`, `runtime.py`, `pages.py`, `cli.py`, `launch.py` | New: data folder, key file, database, migrations at start, full-text search, request checks, calls to addresses a stranger chose, limits, background jobs, clearing away, process state, serving the interface, the `podium` command |
 | `api/` | New, replaces `routers/`, `schemas.py`, `limiter.py` |
 | `providers/` | New: `base.py`, `http.py`, `openai_chat.py`, `openai_responses.py`, `anthropic.py`, `gemini.py`, `ollama.py`, `presets.py`, `catalog.json`, `discovery.py` |
 | `runs/` | New, replaces `services/agent.py`, `llm.py`, `critic.py`, `tokens.py`: `manager.py`, `reply.py`, `context.py`, `feed.py`, `parts.py`, `titles.py` |
 | `tools/` | Rewritten: web search, reading pages, files, past chats, memories, skills, Python (hosted sandbox) |
-| `mcp/` | New: `hub.py`, `paste.py`, `sign_in.py`, `server.py` |
-| `services/` | New: `connections.py`, `chats.py`, `files.py`, `extract.py`, `retrieval.py`, `memories.py`, `projects.py`, `prompts.py`, `skills.py`, `imports.py`, `exports.py`, `user_settings.py`, `storage.py`. Deleted: `ingestion.py`, `worker.py`, `guest_auth.py`, `memory.py` |
+| `mcp/` | New: `hub.py`, `connection.py`, `programs.py`, `tools.py`, `paste.py`, `sign_in.py`, `server.py`, `stdio.py`, `tokens.py` |
+| `services/` | New: `connections.py`, `chats.py`, `files.py`, `extract.py`, `retrieval.py`, `memories.py`, `projects.py`, `prompts.py`, `skills.py`, `imports.py`, `exports.py`, `backup.py`, `usage.py`, `guests.py`, `keys.py`, `web.py`, `user_settings.py`, `storage.py` and a few more. Deleted: `ingestion.py`, `worker.py`, `guest_auth.py`, `memory.py` |
 | `migrations/` | Moved from `alembic/`. The six old migrations unchanged, one new |
 | `eval/` | Kept, pointed at the new retrieval code |
 
@@ -346,10 +359,12 @@ Frontend (`frontend/`): Next.js project replaced by Vite.
 | `src/chat/` | Message tree, transcript, composer, streaming |
 | `src/markdown/` | Incremental parser, renderer, code highlighting |
 | `src/ui/` | Buttons, menus, dialogs, fields, toasts, tokens and themes |
-| `src/modules/*` | One folder per feature: models, chats, search, files, projects, prompts, skills, memory, web, mcp, panel, compare, usage, appearance, shortcuts, data, setup |
+| `src/shell/` | The frame with its slots, and the door |
+| `src/modules/*` | One folder per feature: chats, models, search, files, projects, prompts, skills, memory, web, tools, share, preview, diagrams, quote, compare, python, voice, notify, usage, appearance, shortcuts, modules, data and a few more |
 
-Also: `pyproject.toml`, `Dockerfile`, `docker-compose.yml`, `.env.example`, `.github/workflows/*`, `terraform/`
-(no worker, no Redis), `README.md`, `CLAUDE.md`, `docs/ARCHITECTURE.md` (new), `docs/PAUSED.md`, tests.
+Also: `pyproject.toml`, `Dockerfile`, `docker-compose.yml`, `.env.example`, `.github/workflows/*`, `infra/`
+(no worker, no Redis), `README.md`, `CLAUDE.md`, `docs/ARCHITECTURE.md` and `docs/aws-deployment.md` (new),
+`docs/PAUSED.md`, tests.
 
 ## 7. Done means
 
