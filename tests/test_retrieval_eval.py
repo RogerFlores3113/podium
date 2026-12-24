@@ -1,101 +1,65 @@
-"""Offline retrieval regression gate (EVAL-01, 20-02).
+"""The gate for the search: on a small set with known answers it must never get worse than it was.
 
-Ranks every golden query over the committed frozen vectors with exact numpy
-cosine and asserts mean MRR and mean hit-rate@5 stay at or above the committed
-baseline. Fully deterministic: no live embedding, no DB, no service imports — so
-it runs in CI under a fake key (sk-test-key) with no Postgres.
-
-Committed baseline (from real text-embedding-3-small embeddings, synthetic=false):
-    MRR        = 0.944444
-    hit_rate@5 = 1.000000
-    hit_rate@3 = 1.000000
-A maintainer may refresh these by running the live runner in --freeze mode with
-a real key, which rewrites both the vectors and the baseline block.
+The vectors are frozen, made once by text-embedding-3-small. `python -m scripts.eval_retrieval` shows the numbers.
 """
 
-import ast
 from pathlib import Path
 
-from app.eval.dataset import load_corpus, load_golden
-from app.eval.metrics import hit_rate_at_k, reciprocal_rank
-from app.eval.retrieval_eval import evaluate, load_frozen, rank_case
+import pytest
 
-# The offline path is fully deterministic, so the regression tolerance is tiny;
-# it only absorbs floating-point noise, not genuine metric drift.
-EPSILON = 1e-9
+from app.eval.dataset import load_corpus, load_frozen, load_golden
+from app.eval.metrics import reciprocal_rank
+from app.eval.retrieval_eval import evaluate, frozen_embedder, rank, store
+from app.services.chunks import split
 
-EVAL_DIR = Path(__file__).resolve().parent / "eval"
-CORPUS = load_corpus(EVAL_DIR / "corpus.json")
-GOLDEN = load_golden(EVAL_DIR / "golden.json")
-FROZEN = load_frozen(EVAL_DIR / "frozen_vectors.json")
+EPSILON = 1e-9  # for the last digit of a sum, not for a search that got worse
+
+SET = Path(__file__).parent / "eval"
+CORPUS = load_corpus(SET / "corpus.json")
+GOLDEN = load_golden(SET / "golden.json")
+FROZEN = load_frozen(SET / "frozen_vectors.json")
 
 
-def test_frozen_vectors_cover_every_corpus_id_and_query():
+@pytest.fixture
+def embedder():
+    return frozen_embedder(FROZEN, CORPUS)
+
+
+@pytest.fixture
+async def names(db, embedder):
+    return await store(db, CORPUS, embedder)
+
+
+def test_every_passage_and_question_has_a_frozen_vector():
     assert set(FROZEN["corpus"]) == set(CORPUS)
     assert set(FROZEN["queries"]) == {case.query for case in GOLDEN}
+    assert FROZEN["synthetic"] is False
 
 
-def test_mean_mrr_does_not_regress_below_baseline():
-    metrics = evaluate(FROZEN, GOLDEN)
-    assert metrics["mrr"] >= FROZEN["baseline"]["mrr"] - EPSILON
+def test_the_vectors_belong_to_passages_as_podium_cuts_them():
+    assert all(split(text) == [text] for text in CORPUS.values())
 
 
-def test_mean_hit_rate_at_5_does_not_regress_below_baseline():
-    metrics = evaluate(FROZEN, GOLDEN)
-    assert metrics["hit_rate_at_5"] >= FROZEN["baseline"]["hit_rate_at_5"] - EPSILON
+async def test_the_search_is_as_good_as_when_the_vectors_were_frozen(db, names, embedder):
+    scores = await evaluate(db, names, GOLDEN, embedder)
+    assert scores["mrr"] >= FROZEN["baseline"]["mrr"] - EPSILON
+    assert scores["hit_rate_at_5"] >= FROZEN["baseline"]["hit_rate_at_5"] - EPSILON
+    assert scores["hit_rate_at_3"] <= scores["hit_rate_at_5"]
 
 
-def test_metrics_are_reported_at_both_k_3_and_k_5():
-    metrics = evaluate(FROZEN, GOLDEN)
-    assert 0.0 <= metrics["hit_rate_at_3"] <= 1.0
-    assert 0.0 <= metrics["hit_rate_at_5"] <= 1.0
-    # hit-rate is monotonic in k: a hit within top-3 is also a hit within top-5.
-    assert metrics["hit_rate_at_5"] >= metrics["hit_rate_at_3"]
+async def test_words_alone_find_an_answer_to_every_question(db, names):
+    assert (await evaluate(db, names, GOLDEN, None))["hit_rate_at_5"] == 1
 
 
-def test_gate_has_teeth_reversing_a_ranking_lowers_reciprocal_rank():
-    """A degraded (reversed) ranking must score strictly worse — proving the
-    gate can actually fail when retrieval regresses."""
-    case = next(c for c in GOLDEN if len(c.relevant_ids) == 1)
-    correct = rank_case(FROZEN, case)
-    degraded = list(reversed(correct))
-    rr_correct = reciprocal_rank(correct, case.relevant_ids)
-    rr_degraded = reciprocal_rank(degraded, case.relevant_ids)
-    assert rr_degraded < rr_correct
+async def test_vectors_that_belong_to_other_passages_fall_through_the_gate(db):
+    first, *others = CORPUS
+    mixed_up = dict(zip([*others, first], FROZEN["corpus"].values(), strict=True))
+    wrong = frozen_embedder(FROZEN | {"corpus": mixed_up}, CORPUS)
+    scores = await evaluate(db, await store(db, CORPUS, wrong), GOLDEN, wrong)
+    assert scores["mrr"] < FROZEN["baseline"]["mrr"] - 0.05
 
 
-def test_gate_imports_no_live_openai_or_db_code():
-    """Isolation guard: the gate must import none of the live OpenAI / DB /
-    service / runner modules, so it collects and runs with no key and no DB.
-
-    Forbidden roots are assembled from fragments so this guard's own data does
-    not appear as bare module-path literals in the file (a literal substring
-    scan of the source must stay clean); the AST walk below is the real check.
-    """
-    source = Path(__file__).read_text()
-    forbidden = [
-        "app." + "services",
-        "app." + "config",
-        "open" + "ai",
-        "sql" + "alchemy",
-        "lite" + "llm",
-        "scri" + "pts",
-    ]
-    tree = ast.parse(source)
-    imported: list[str] = []
-    for node in ast.walk(tree):
-        if isinstance(node, ast.Import):
-            imported.extend(alias.name for alias in node.names)
-        elif isinstance(node, ast.ImportFrom) and node.module:
-            imported.append(node.module)
-    for module in imported:
-        for banned in forbidden:
-            assert not (module == banned or module.startswith(banned + ".")), (
-                f"gate imports forbidden live/OpenAI/DB module: {module}"
-            )
-
-
-def test_hit_rate_at_k_helper_is_the_shared_metric():
-    # Smoke check that the gate scores through the Plan 20-01 metric, not a clone.
-    assert hit_rate_at_k(["a", "b", "c"], {"b"}, 2) == 1.0
-    assert hit_rate_at_k(["a", "b", "c"], {"z"}, 2) == 0.0
+async def test_a_ranking_turned_around_scores_lower(db, names, embedder):
+    case = next(case for case in GOLDEN if len(case.relevant_ids) == 1)
+    found = await rank(db, names, case.query, embedder)
+    assert reciprocal_rank(found[::-1], case.relevant_ids) < reciprocal_rank(found, case.relevant_ids)
