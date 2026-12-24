@@ -6,6 +6,7 @@ Nobody waits for a server. A change is written down first, and the connection fo
 import asyncio
 import json
 import math
+import re
 import time
 import uuid
 from collections.abc import AsyncIterator, Callable
@@ -41,6 +42,7 @@ MOST = 30  # servers of one person
 QUIET = 600  # seconds after which hosted Podium closes the connections of somebody who left
 ROUND = 60  # seconds between two looks for them
 KMS_LIMIT = 4_096  # bytes
+HEADER_NAME = re.compile(r"[!#$%&'*+.^_`|~0-9A-Za-z-]+")
 
 NO_PROGRAMS = "Only a Podium on your own computer can start programs. Use a server with an address here."
 ONLY_HTTPS = "Podium on the web only connects to addresses that begin with https://."
@@ -106,7 +108,7 @@ class Hub:
     async def server(self, user_id: str, server_id: uuid.UUID) -> McpServer:
         self.touch(user_id)
         async with self._runtime.db.read() as session:
-            return await _mine(session, user_id, server_id)
+            return await _mine(session, user_id, server_id, to_change=False)
 
     def look(self, server: McpServer) -> Look:
         connection = self._connections.get((server.user_id, server.id))
@@ -343,8 +345,8 @@ class Hub:
 # ---- one server ----
 
 
-async def _mine(session: AsyncSession, user_id: str, server_id: uuid.UUID) -> McpServer:
-    server = await session.get(McpServer, server_id, with_for_update=True)
+async def _mine(session: AsyncSession, user_id: str, server_id: uuid.UUID, to_change: bool = True) -> McpServer:
+    server = await session.get(McpServer, server_id, with_for_update=to_change)
     if server is None or server.user_id != user_id:
         raise not_found("tool server")
     return server
@@ -394,6 +396,7 @@ async def _entered(server: McpServer, wanted: dict) -> tuple[dict, dict]:
     names = {}
     for what, (column, option) in SECRETS.items():
         if what in wanted:
+            _check_values(what, wanted[what] or {})
             values = await _merged(getattr(server, column), wanted[what])
             columns[column] = await _sealed(values)
             names[option] = sorted(values)
@@ -421,6 +424,20 @@ def _check(server: McpServer) -> None:
         raise invalid("Enter a command or an address.")
     elif settings.hosted:
         raise invalid(NO_PROGRAMS)
+
+
+def _check_values(what: str, values: dict[str, str | None]) -> None:
+    """Raises a Problem for what a program or a request cannot carry."""
+    for name, value in values.items():
+        if what == "env" and (not name or "=" in name):
+            raise invalid("A variable needs a name, and the name cannot have an equals sign in it.")
+        if what == "headers" and not (HEADER_NAME.fullmatch(name) and _is_plain(value or "")):
+            raise invalid("A header can only have plain letters, digits and signs, and its name no spaces.")
+
+
+def _is_plain(value: str) -> bool:
+    """A line break inside a value would begin another header."""
+    return value.isascii() and value.isprintable()
 
 
 def _check_url(address: str) -> None:

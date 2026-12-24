@@ -6,6 +6,7 @@ import time
 from collections.abc import Awaitable, Callable
 from contextlib import aclosing
 from dataclasses import dataclass
+from functools import partial
 
 from app.db import now
 from app.errors import Problem
@@ -38,7 +39,7 @@ from app.runs.feed import Feed
 from app.runs.parts import complete, message_out
 from app.runtime import Runtime
 from app.services import connections, files
-from app.tools.base import Tool, ToolContext, ToolFailed, ToolResult
+from app.tools.base import Declined, Tool, ToolContext, ToolFailed, ToolResult
 
 logger = logging.getLogger(__name__)
 
@@ -60,7 +61,7 @@ class Brief:
     tools: list[Tool]
     provider_search: bool
     params: dict
-    context_limit: int | None = None  # the person's own, for example to save memory on a local model
+    context_limit: int | None = None  # the person's own, for example to save tokens
 
 
 class Reply:
@@ -210,15 +211,23 @@ class Reply:
         if ready.broken is not None:
             text = f"The arguments were not a JSON object, so the tool did not run: {ready.broken[:500]}"
             return self._end_call(call, "error", ToolResult(text, failed=True))
-        if tool.rule == "ask":
-            self._set_part(call.index, status="approval")
-            if not await self._ask_person(call.index, tool):
-                return self._end_call(call, "denied", ToolResult(context.DECLINED, failed=True))
-        self._set_part(call.index, status="running")
-        began = time.perf_counter()
-        result = await self._try_tool(tool, call)
-        ms = round((time.perf_counter() - began) * 1000)
+        try:
+            await self._get_yes(call, tool)
+            result = await self._try_tool(tool, call)
+        except Declined:
+            return self._end_call(call, "denied", ToolResult(context.DECLINED, failed=True))
+        ms = round((time.perf_counter() - call.began) * 1000)
         return self._end_call(call, "error" if result.failed else "done", result, ms)
+
+    async def _get_yes(self, call: "_Call", tool: Tool) -> None:
+        """Raises Declined. The person sees the tool that is about to run, which is not always the one called."""
+        shown = {"title": tool.title, "server": tool.server, "can_allow_always": tool.allow_always is not None}
+        if tool.rule == "ask":
+            self._set_part(call.index, status="approval", **shown)
+            if not await self._ask_person(call.index, tool):
+                raise Declined
+        self._set_part(call.index, status="running", **shown)
+        call.began = time.perf_counter()
 
     async def _try_tool(self, tool: Tool, call: "_Call") -> ToolResult:
         about = ToolContext(
@@ -228,9 +237,12 @@ class Reply:
             message_id=self.message.id,
             call_id=call.ready.id,
             progress=lambda line: self._set_part(call.index, progress=line),
+            ask_for=partial(self._get_yes, call),
         )
         try:
             return await tool.run(about, call.ready.input)
+        except Declined:
+            raise
         except ToolFailed as error:
             return ToolResult(str(error), failed=True)
         except Exception as error:
@@ -447,10 +459,11 @@ class _Thinking:
     since: float
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(slots=True)
 class _Call:
     ready: ToolCallReady
     index: int  # of its part
+    began: float = 0.0  # when it ran, without the time the person took to agree
 
     @property
     def call(self) -> ToolCall:

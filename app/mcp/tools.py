@@ -24,10 +24,11 @@ def model_name(server: str, tool: str) -> str:
     """
     name = f"{server}__{tool}"
     clear = "__" not in server and not server.endswith("_") and not tool.startswith("_")
-    if clear and re.fullmatch(rf"[A-Za-z0-9_-]{{1,{LONGEST_NAME}}}", name):
+    if clear and re.fullmatch(rf"[A-Za-z_][A-Za-z0-9_-]{{0,{LONGEST_NAME - 1}}}", name):
         return name
     mark = hashlib.sha256(f"{server}\0{tool}".encode()).hexdigest()[:8]
     plain = re.sub(r"[^A-Za-z0-9_-]+", "_", f"{server[:30]}__{tool}")
+    plain = re.sub(r"^(?![A-Za-z_])", "_", plain)  # Gemini refuses a digit or a dash at the beginning
     return f"{plain[: LONGEST_NAME - 9]}_{mark}"
 
 
@@ -101,8 +102,8 @@ async def _keep(result: ToolResult, context: ToolContext, name: str, mime: str, 
     if "." not in name:
         name += ".wav" if mime == "audio/wav" else mimetypes.guess_extension(mime) or ""  # Python knows x-wav only
     file = await files.keep(context.runtime, context.user_id, context.chat_id, name[-200:], mime, data)
-    result.files.append(file.id)
+    result.files.append(file)
     if file.kind == "image":
         result.images.append(Image(data, mime))
         return f"[{file.name}]"
-    return f"[{file.name}: a file for the person, kept with this chat. You cannot open it.]"
+    return f"[{file.name}: a file for the person, kept with this chat]"

@@ -124,7 +124,7 @@ class Run:
             Reply(runtime, message, self.feed, partial(self._brief, order), partial(self._ask, message.id))
             for message, order in zip(replies, orders, strict=True)
         ]
-        self._allowed: set[str] = set(chat.settings.get("allowed_tools", []))
+        self._allowed: set[str] = set(chat.settings.get("allowed_tools", []))  # as _yes_for writes them
         self._questions: dict[tuple[uuid.UUID, int], _Question] = {}  # by message and part
         self._tasks: list[asyncio.Task] = []
         self._naming: asyncio.Task | None = None
@@ -152,14 +152,14 @@ class Run:
         question = self._questions.get((message_id, index))
         if question is None or question.answer.done():
             raise not_found("question")
-        name = question.tool.name
+        yes = _yes_for(question.tool)
         if decision == "always" and question.tool.allow_always:
             await question.tool.allow_always()
         if decision in ("chat", "always"):
-            self._allowed.add(name)
+            self._allowed.add(yes)
             await self._remember_allowed()
         for waiting in self._questions.values():
-            same = waiting is question or (waiting.tool.name == name and name in self._allowed)
+            same = waiting is question or (_yes_for(waiting.tool) == yes and yes in self._allowed)
             if same and not waiting.answer.done():
                 waiting.answer.set_result(decision != "deny")
 
@@ -170,7 +170,7 @@ class Run:
                 chat.settings = chat.settings | {"allowed_tools": sorted(self._allowed)}
 
     async def _ask(self, message_id: uuid.UUID, index: int, tool: Tool) -> bool:
-        if tool.name in self._allowed:
+        if _yes_for(tool) in self._allowed:
             return True
         question = _Question(tool, asyncio.get_running_loop().create_future())
         self._questions[message_id, index] = question
@@ -454,6 +454,11 @@ class RunManager:
             raise Problem(409, "already_sent", "This message was sent already. Reload the chat to see the reply.")
         session.add_all(messages)
         await session.flush()
+
+
+def _yes_for(tool: Tool) -> str:
+    """What a yes for the whole chat covers: this tool, and only as long as it stays the same."""
+    return f"{tool.name}@{tool.version}" if tool.version else tool.name
 
 
 def _busy() -> Problem:

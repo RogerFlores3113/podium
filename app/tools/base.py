@@ -24,6 +24,8 @@ class ToolContext:
     message_id: uuid.UUID
     call_id: str
     progress: Callable[[str], None]  # a short line shown while the tool runs
+    # Shows the call as one of another tool and gets the yes that one needs. Raises Declined.
+    ask_for: Callable[["Tool"], Awaitable[None]]
 
 
 @dataclass(slots=True)
@@ -44,8 +46,13 @@ class Tool:
     schema: dict
     run: Callable[[ToolContext, dict], Awaitable[ToolResult]]
     rule: Rule = "allow"
+    version: str = ""  # changes with the tool, so that a yes for a whole chat ends when it becomes another one
     server: dict | None = None  # {"id", "name"} of the MCP server it comes from
     allow_always: Callable[[], Awaitable[None]] | None = None  # saves "Always allow". None: not offered.
+
+
+class Declined(Exception):
+    """The person does not want this call."""
 
 
 class ToolFailed(Exception):

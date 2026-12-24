@@ -28,11 +28,19 @@ def test_a_name_says_the_server_and_the_tool():
 
 @pytest.mark.parametrize(
     "server, tool",
-    [("My Files", "read"), ("files", "read.all"), ("f" * 64, "read"), ("files", "r" * 128), ("文件", "读")],
+    [
+        ("My Files", "read"),
+        ("files", "read.all"),
+        ("f" * 64, "read"),
+        ("files", "r" * 128),
+        ("文件", "读"),
+        ("1password", "get"),
+        ("-x", "get"),
+    ],
 )
 def test_every_name_is_one_that_all_providers_take(server, tool):
     name = tools.model_name(server, tool)
-    assert re.fullmatch(r"[A-Za-z0-9_-]{1,64}", name)
+    assert re.fullmatch(r"[A-Za-z_][A-Za-z0-9_-]{0,63}", name)
     assert "__" in name
 
 
@@ -52,6 +60,10 @@ def test_different_tools_never_share_a_name():
         ("x" * 63 + "y", "read"),
         ("a", "x" * 64),
         ("a", "x" * 65),
+        ("1password", "get"),
+        ("_1password", "get"),
+        ("1" * 64, "get"),
+        ("_" + "1" * 63, "get"),
     ]
     assert len({tools.model_name(*pair) for pair in pairs}) == len(pairs)
 
@@ -111,12 +123,12 @@ async def context(runtime) -> ToolContext:
     async with runtime.db.write() as session:
         chat = Conversation(id=new_id(), user_id="local", settings={})
         session.add(chat)
-    return ToolContext(runtime, "local", chat.id, new_id(), "call-1", progress=lambda line: None)
+    return ToolContext(runtime, "local", chat.id, new_id(), "call-1", progress=lambda line: None, ask_for=None)
 
 
 async def kept(context: ToolContext, result) -> list[tuple]:
     async with context.runtime.db.read() as session:
-        found = [await session.get(File, file_id) for file_id in result.files]
+        found = [await session.get(File, file.id) for file in result.files]
     return [(file.name, file.mime, file.kind) for file in found]
 
 
