@@ -99,6 +99,15 @@ async def test_what_cannot_be_a_key_is_refused(runtime, typed):
     assert problem.value.kind == "invalid"
 
 
+async def test_a_whole_document_pasted_as_a_key_is_refused(runtime, monkeypatch):
+    """KMS, which encrypts keys when hosted, takes 4096 bytes and breaks off with an error of its own."""
+    monkeypatch.setattr(keys, "encrypt", lambda _secret: pytest.fail("this is too long to encrypt"))
+    for name, typed in (("brave", "k" * 5_000), ("searxng", "https://example.com/" + "a" * 5_000)):
+        with pytest.raises(Problem, match="too long") as refused:
+            await keys.store(runtime, ME, name, typed)
+        assert refused.value.kind == "invalid"
+
+
 async def test_searxng_takes_an_address(runtime):
     await keys.store(runtime, ME, "searxng", "http://127.0.0.1:8888/?q=copied#from-the-browser")
     assert await keys.value_of(runtime, ME, "searxng") == "http://127.0.0.1:8888"

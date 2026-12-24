@@ -46,6 +46,8 @@ async def load(session: AsyncSession, user_id: str) -> UserSettings:
     """Values an older or newer Podium stored and this one cannot read fall back to the default."""
     stored = await session.scalar(select(User.settings).where(User.clerk_id == user_id)) or {}
     known = {name: value for name, value in stored.items() if name in UserSettings.model_fields}
+    if isinstance(rules := known.get("tool_rules"), dict):  # a tool that is off stays off, whatever another one says
+        known["tool_rules"] = {tool: rule for tool, rule in rules.items() if _is_valid("tool_rules", {tool: rule})}
     readable = {name: value for name, value in known.items() if _is_valid(name, value)}
     return UserSettings(**readable)
 
@@ -60,6 +62,8 @@ def _is_valid(name: str, value: Any) -> bool:
 
 async def change(session: AsyncSession, user_id: str, changes: dict) -> UserSettings:
     """Set the given values and keep the rest. Inside `ui`, too; null there removes a key."""
+    # Two windows can do this at the same time. The second one has to see what the first one wrote.
+    await session.execute(select(User.clerk_id).where(User.clerk_id == user_id).with_for_update())
     current = (await load(session, user_id)).model_dump(mode="json")
     ui = current["ui"] | changes.get("ui", {})
     merged = current | changes | {"ui": {key: value for key, value in ui.items() if value is not None}}

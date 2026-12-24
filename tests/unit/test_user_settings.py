@@ -1,5 +1,7 @@
 """Settings survive changes of Podium and of each other."""
 
+import asyncio
+
 import pytest
 from sqlalchemy import update
 
@@ -42,3 +44,22 @@ async def test_a_change_that_makes_no_sense_changes_nothing(runtime):
         async with runtime.db.write() as session:
             await user_settings.change(session, "local", {"about": "x", "name_chats": "never"})
     assert (await load(runtime)).about == "A baker"
+
+
+async def test_a_rule_this_version_does_not_know_takes_no_other_rule_with_it(runtime):
+    await store(runtime, {"tool_rules": {"python": "off", "web_search": "on Sundays"}})
+    assert (await load(runtime)).tool_rules == {"python": "off"}
+
+
+async def test_two_windows_that_change_something_at_the_same_moment_both_count(runtime):
+    async def change(changes):
+        async with runtime.db.write() as session:
+            await user_settings.change(session, "local", changes)
+
+    async with runtime.db.write() as session:
+        await user_settings.change(session, "local", {"about": "A baker"})
+        second = asyncio.create_task(change({"memory": False}))
+        await asyncio.sleep(0.1)  # long enough to read what is about to change
+    await second
+    settings = await load(runtime)
+    assert (settings.about, settings.memory) == ("A baker", False)

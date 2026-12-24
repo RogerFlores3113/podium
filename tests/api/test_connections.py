@@ -16,6 +16,7 @@ from app.models import Connection
 from app.providers import adapter_for, discovery
 from app.providers.base import ModelInfo, Price, ProviderError, Reasoning
 from app.providers.catalog import known
+from app.providers.model_lists import MOST_MODELS
 from app.providers.presets import PRESETS
 from app.services import connections
 from app.services.user_settings import ModelRef
@@ -221,6 +222,17 @@ async def test_a_key_of_another_company_is_not_sent(client, add, provider):
     assert provider.asked == []
     connection = await add()
     await refusal(client.patch(f"/api/connections/{connection['id']}", json={"key": "sk-ant-0123456789"}))
+    assert [asked.key for asked in provider.asked] == [KEY]
+
+
+async def test_a_key_of_another_company_in_the_environment_is_not_sent_either(client, add, provider, monkeypatch):
+    monkeypatch.setenv("OPENAI_API_KEY", "sk-or-v1-0123456789")
+    body = {"preset": "openai", "key_env": "OPENAI_API_KEY"}
+    error = await refusal(client.post("/api/connections", json=body))
+    assert error["kind"] == "bad_key" and "OpenRouter" in error["message"] and "sk-or" not in str(error)
+    assert provider.asked == []
+    connection = await add()
+    await refusal(client.patch(f"/api/connections/{connection['id']}", json={"key_env": "OPENAI_API_KEY"}))
     assert [asked.key for asked in provider.asked] == [KEY]
 
 
@@ -607,6 +619,11 @@ async def test_a_failed_refresh_keeps_the_list_and_says_why(client, add, provide
     assert "last_error" not in (await client.post(f"/api/connections/{added['id']}/refresh")).json()
 
 
+async def test_an_endless_list_is_cut_before_it_is_kept(client, add, provider):
+    provider.answer = [ModelInfo(id=f"model-{number}") for number in range(MOST_MODELS + 5)]
+    assert len(ids(await add(preset="custom", base_url="https://example.com/v1"))) == MOST_MODELS
+
+
 @pytest.fixture
 def overtaken(client, provider):
     """Sends a request, moves the connection to another server while the first one still waits, then lets it go on."""
@@ -640,6 +657,31 @@ async def test_a_key_for_the_old_server_does_not_arrive_at_the_new_one_late(clie
     assert (late.status_code, late.json()["error"]["kind"]) == (409, "changed_meanwhile")
     [connection] = await listed(client)
     assert (connection["base_url"], connection["key_hint"]) == ("https://example.org/v1", "9876")
+
+
+async def test_two_changes_at_the_same_moment_both_count(add, runtime):
+    added = await add()
+    connection_id = uuid.UUID(added["id"])
+    await connections.remember_quirk(runtime.db, added["id"], "small", "temperature")
+    async with runtime.db.write() as session:
+        row = await connections.get_connection(session, "local", connection_id, to_change=True)
+        row.quirks = row.quirks | {"small": ["temperature", "top_p"]}
+        second = asyncio.create_task(connections.remember_quirk(runtime.db, added["id"], "small", "tools"))
+        await asyncio.sleep(0.1)  # long enough to read what is about to change
+    await second
+    async with runtime.db.read() as session:
+        assert await session.scalar(select(Connection.quirks)) == {"small": ["temperature", "top_p", "tools"]}
+
+
+async def test_a_change_waits_for_another_one_that_is_being_saved(client, add, provider, runtime):
+    """Else the key that was tried out at the old server is stored beside the address of the new one."""
+    path = f"/api/connections/{(await add(preset='custom', base_url='https://example.com/v1'))['id']}"
+    async with runtime.db.write() as session:
+        row = await connections.get_connection(session, "local", uuid.UUID(path.rpartition("/")[2]), to_change=True)
+        row.base_url = "https://example.org/v1"
+        late = asyncio.create_task(client.patch(path, json={"key": "for-the-old-server-only"}))
+        await asyncio.sleep(0.2)
+    assert (await late).status_code == 409
 
 
 # ---- removing, loading, looking around ----
@@ -791,6 +833,31 @@ async def test_a_chat_can_use_a_model_that_is_in_no_list(add, runtime):
     assert (await resolve("never-heard-of"))[1] == ModelInfo(id="never-heard-of", name="never-heard-of")
 
 
+async def test_a_connection_that_is_switched_off_is_not_used(client, add, runtime):
+    added = await add()
+    await client.patch(f"/api/connections/{added['id']}", json={"enabled": False})
+    async with runtime.db.read() as session:
+        with pytest.raises(Problem, match="OpenAI is switched off") as refused:
+            ref = ModelRef(connection_id=added["id"], model_id="gpt-6.2-sol")
+            await connections.resolve(session, Identity("local"), ref)
+    assert refused.value.status == 409
+
+
+async def test_everything_else_goes_on_while_a_key_is_opened(add, runtime, monkeypatch):
+    """Hosted, another server opens the key, and that can take a while."""
+    added = await add()
+    monkeypatch.setattr(connections, "decrypt", lambda _cipher: time.sleep(0.2) or KEY)
+    async with runtime.db.read() as session:
+        ref = ModelRef(connection_id=added["id"], model_id="gpt-6.2-sol")
+        resolving = asyncio.create_task(connections.resolve(session, Identity("local"), ref))
+        turns = 0
+        while not resolving.done():
+            await asyncio.sleep(0.01)
+            turns += 1
+        assert (await resolving)[0].key == KEY
+    assert turns > 5
+
+
 async def test_connections_from_an_older_podium_offer_the_models_of_the_catalog(client, runtime):
     async with runtime.db.write() as session:
         address = {"protocol": "openai-responses", "base_url": "https://api.openai.com/v1"}
@@ -825,6 +892,26 @@ async def test_a_real_server_is_asked_and_the_catalog_adds_the_rest(
     [model] = added["models"]
     assert (model["id"], model["name"]) == (PRESETS[preset].first_model, expected)
     assert model["context"] >= 1_000_000 and model["price"] and model["reasoning"]["efforts"]
+
+
+async def test_numbers_that_are_none_do_not_make_the_connections_unreadable(client, monkeypatch):
+    monkeypatch.setattr(connections, "adapter_for", adapter_for)
+    odd = b'{"data": [{"id": "m", "context_length": 1e999, "pricing": {"prompt": "1e999", "completion": "1"}}]}'
+    async with ModelServer() as server:
+        server.on("/v1/models", reply(odd))
+        added = await client.post("/api/connections", json={"base_url": f"{server.url}/v1"})
+    assert added.status_code == 201, added.text
+    assert [ids(connection) for connection in await listed(client)] == [["m"]]
+
+
+async def test_a_list_nobody_can_read_does_not_replace_the_last_good_one(client, monkeypatch):
+    monkeypatch.setattr(connections, "adapter_for", adapter_for)
+    async with ModelServer() as server:
+        server.on("/v1/models", reply({"data": [{"id": "m"}]}))
+        added = (await client.post("/api/connections", json={"base_url": f"{server.url}/v1"})).json()
+        server.on("/v1/models", reply({"data": [{"model": "m"}, {"model": "n"}]}))
+        refreshed = (await client.post(f"/api/connections/{added['id']}/refresh")).json()
+    assert ids(refreshed) == ["m"] and refreshed["last_error"]["kind"] == "bad_response"
 
 
 # ---- speed ----

@@ -94,3 +94,19 @@ async def test_a_helper_whose_connection_is_gone_is_passed_over(runtime, connect
     chat = Conversation(settings={"model": {"connection_id": str(connection.id), "model_id": "big"}})
     assert (await ask.helper_for(runtime, ME, UserSettings(helper_model=gone), chat))[1].id == "big"
     assert await ask.helper_for(runtime, ME, UserSettings(helper_model=gone), Conversation(settings={})) is None
+
+
+async def test_a_helper_that_is_switched_off_is_passed_over(runtime, connection):
+    async with runtime.db.write() as session:
+        off = Connection(
+            user_id="local", name="B", preset="custom", protocol="openai-chat", base_url="http://b", enabled=False
+        )
+        session.add(off)
+    helper = UserSettings(helper_model=ModelRef(connection_id=off.id, model_id="small"))
+    chat = Conversation(settings={"model": {"connection_id": str(connection.id), "model_id": "big"}})
+    assert (await ask.helper_for(runtime, ME, helper, chat))[1].id == "big"
+
+
+@pytest.mark.parametrize("stored", ["gpt-4o", {"model_id": "gpt-4o"}, {"connection_id": "1", "model_id": "x"}])
+async def test_a_chat_whose_model_cannot_be_read_has_no_helper(runtime, stored):
+    assert await ask.helper_for(runtime, ME, UserSettings(), Conversation(settings={"model": stored})) is None

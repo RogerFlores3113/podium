@@ -16,6 +16,8 @@ from app.models import Secret
 from app.runtime import Runtime
 from app.services.encryption import UnreadableSecret, decrypt, encrypt, hint
 
+LONGEST = 4_000  # characters of a key. KMS takes 4096 bytes
+
 
 @dataclass(frozen=True, slots=True)
 class Service:
@@ -123,6 +125,8 @@ def _from_environment(service: Service) -> str:
 
 
 def _checked(service: Service, value: str) -> str:
+    if len(value) > LONGEST:
+        raise invalid("This is too long. Copy only the key or the address.")
     if service.is_address:
         try:
             return str(web_address(value).copy_with(query=None, fragment=None)).rstrip("/")

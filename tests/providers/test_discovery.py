@@ -91,6 +91,12 @@ async def test_both_names_of_googles_key_are_known_and_it_is_offered_once(http, 
     assert [found.key_env for found in await detect(http, [])] == ["GEMINI_API_KEY"]
 
 
+async def test_a_variable_with_the_key_of_another_company_is_not_offered(http, monkeypatch):
+    """Many programs only read OPENAI_API_KEY, so people put the key of a gateway there."""
+    monkeypatch.setenv("OPENAI_API_KEY", "sk-or-v1-0123456789")
+    assert await detect(http, []) == []
+
+
 async def test_a_provider_that_is_connected_is_not_offered_again(http, monkeypatch):
     monkeypatch.setenv("OPENAI_API_KEY", "sk-proj-0123456789")
     monkeypatch.setenv("MISTRAL_API_KEY", "0123456789")

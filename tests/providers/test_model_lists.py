@@ -5,7 +5,7 @@ import pytest
 
 from app.providers.base import ProviderError, Target
 from app.providers.catalog import complete
-from app.providers.model_lists import list_models
+from app.providers.model_lists import MOST_MODELS, list_models
 from app.providers.presets import PRESETS
 from tests.providers.wire import KEY, Answer, reply
 
@@ -968,6 +968,9 @@ async def test_a_model_that_thinks_gets_its_levels_from_the_catalog(server, http
         [{"id": "ok", "pricing": "free", "architecture": None, "context_length": 0}],
         [{"id": "ok", "pricing": {"prompt": "soon", "completion": None}, "input_modalities": None}],
         [{"id": "ok", "name": None, "context_length": "a lot"}],
+        [{"id": "ok", "context_length": float("inf"), "pricing": {"prompt": "inf", "completion": "1"}}],
+        [{"id": "ok", "context_length": float("nan"), "shutdown_date": 1e300}],
+        [{"id": "ok", "shutdown_date": 1_766_275_200_000}],  # thousandths of a second
     ],
 )
 async def test_one_odd_entry_does_not_hide_the_others(server, http, rows):
@@ -1007,6 +1010,20 @@ async def test_an_address_that_answers_something_else_is_not_a_model_server(serv
     error = await failure(said(server, http, "custom", "/v1", {"/v1/models": payload}))
     assert error.kind == "bad_response"
     assert error.message == "The address of Testhost does not look like a model server. Check it in Settings."
+
+
+async def test_a_list_in_which_nothing_makes_sense_is_no_empty_list(server, http):
+    error = await failure(said(server, http, "custom", "/v1", {"/v1/models": {"data": [{"model": "a"}, "b"]}}))
+    assert error.kind == "bad_response"
+
+
+async def test_a_list_of_nothing_but_models_that_cannot_be_asked_is_an_empty_one(server, http):
+    assert await said(server, http, "groq", "/v1", {"/v1/models": {"data": [{"id": "old", "active": False}]}}) == []
+
+
+async def test_only_the_beginning_of_an_endless_list_is_read(server, http):
+    server.on("/v1/models", reply({"data": [{"id": str(number)} for number in range(MOST_MODELS + 5)]}))
+    assert len(await list_models(http, server.target())) == MOST_MODELS
 
 
 # ---- servers without a list ----

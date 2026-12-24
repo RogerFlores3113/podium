@@ -4,6 +4,7 @@ A reader sets only what its list really says. What is set here counts more than 
 Podium, so a guess would hide something that is known.
 """
 
+import math
 import re
 from collections.abc import Callable
 from contextlib import suppress
@@ -18,6 +19,7 @@ from app.providers.http import bearer, get_json, post_json, refusal
 
 Row = dict[str, Any]
 Reader = Callable[[Row], dict[str, Any] | None]  # what is known of one model. None: it cannot be asked.
+MOST_MODELS = 10_000  # of one list. The longest real ones have a thousand, and everybody waits while one is read.
 
 
 @dataclass(frozen=True, slots=True)
@@ -121,12 +123,16 @@ async def _list_at(http: httpx2.AsyncClient, target: Target, place: Place) -> li
         return []
     if not isinstance(rows, list):
         raise refusal(target, 200, {}, b"")
-    return _read(rows, place.read)
+    return _read(target, rows[:MOST_MODELS], place.read)
 
 
-def _read(rows: list, read: Reader) -> list[ModelInfo]:
-    """Every model once. An entry nobody can make sense of must not hide the others."""
+def _read(target: Target, rows: list, read: Reader) -> list[ModelInfo]:
+    """Every model once. An entry nobody can make sense of must not hide the others.
+
+    When there is no other, this is not an empty list but a failure, which leaves the last good list as it is.
+    """
     models: dict[str, ModelInfo] = {}
+    understood = False
     for row in rows:
         with suppress(AttributeError, KeyError, TypeError, ValueError):
             if facts := read(row):
@@ -134,6 +140,9 @@ def _read(rows: list, read: Reader) -> list[ModelInfo]:
                 if known.get("name") == known["id"]:
                     del known["name"]  # the catalog may have a better one
                 models.setdefault(known["id"], ModelInfo(**known))
+            understood = True
+    if rows and not understood:
+        raise refusal(target, 200, {}, b"")
     return list(models.values())
 
 
@@ -189,14 +198,18 @@ def _has(words: Any, wanted: str) -> bool | None:
 
 def _count(*values: Any) -> int | None:
     """The first one that is a number of something. Lists write 0 or null when they do not know."""
-    return next((int(value) for value in values if isinstance(value, int | float) and value > 0), None)
+    return next((int(value) for value in values if isinstance(value, int | float) and 0 < value < math.inf), None)
 
 
 def _day(value: Any) -> str | None:
-    """2026-12-24, from seconds since 1970 or from a longer text."""
+    """2026-12-24, from seconds since 1970 or from a longer text. None for a number that is no day."""
     if not value:
         return None
-    return value[:10] if isinstance(value, str) else datetime.fromtimestamp(value, UTC).date().isoformat()
+    if isinstance(value, str):
+        return value[:10]
+    with suppress(OverflowError, OSError, ValueError):
+        return datetime.fromtimestamp(value, UTC).date().isoformat()
+    return None
 
 
 def _price(scale: float, **amounts: Any) -> Price | None:
@@ -204,7 +217,7 @@ def _price(scale: float, **amounts: Any) -> Price | None:
     dollars = {}
     for name, amount in amounts.items():
         with suppress(TypeError, ValueError):
-            if (value := round(float(amount) * scale, 6)) >= 0:
+            if 0 <= (value := round(float(amount) * scale, 6)) < math.inf:
                 dollars[name] = value
     return Price(**dollars) if {"input", "output"} <= dollars.keys() else None
 

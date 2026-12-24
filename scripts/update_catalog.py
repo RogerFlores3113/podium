@@ -141,6 +141,8 @@ def _kind(model: dict, preset: Preset) -> str:
     kind = model.get("type", "chat")
     if kind not in ("chat", "embedding", "image"):
         return "other"
+    if kind == "chat" and not all("text" in model["modalities"][way] for way in ("input", "output")):
+        return "other"  # it cleans up a recording or looks at videos, and models.dev has no type for that
     # `api` lists every way to call a model. On Azure it is the person who chooses the protocol.
     other_way = "api" in model and API[preset.protocol] not in model["api"] and preset.base_url
     return "other" if kind == "chat" and other_way else kind

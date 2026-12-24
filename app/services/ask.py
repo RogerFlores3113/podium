@@ -48,14 +48,13 @@ async def helper_for(
     runtime: Runtime, me: Identity, settings: UserSettings, chat: Conversation
 ) -> tuple[Target, ModelInfo] | None:
     """The model for small jobs: the one the person chose for them, else the chat's own."""
-    own = chat.settings.get("model")
-    wanted = [settings.helper_model, ModelRef(**own) if own else None]
+    wanted = [settings.helper_model, chat.settings.get("model")]
     async with runtime.db.read() as session:
         for ref in filter(None, wanted):
             try:
-                return await connections.resolve(session, me, ref)
-            except Problem:
-                continue  # its connection was removed, or its key is gone
+                return await connections.resolve(session, me, ModelRef.model_validate(ref))
+            except (Problem, ValueError):
+                continue  # its connection was removed or switched off, its key is gone, or nobody can read this
     return None
 
 

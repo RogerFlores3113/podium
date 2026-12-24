@@ -12,7 +12,7 @@ import httpx2
 
 from app.config import environment_value, settings
 from app.providers.http import is_local
-from app.providers.presets import PRESETS
+from app.providers.presets import PRESETS, Preset, preset_for_key
 
 PORTS = (11434, 1234, 8080, 8000)  # of Ollama, LM Studio, llama.cpp and vLLM, unless somebody changed them
 PATHS = ("/v1/models", "/api/tags", "/api/v1/models", "/api/v0/models")
@@ -41,10 +41,15 @@ async def detect(http: httpx2.AsyncClient, connected: Iterable[tuple[str, str]])
 def _keys(connected: set[str]) -> list[Found]:
     found = []
     for preset in PRESETS.values():
-        key_env = next((name for name in preset.key_env if environment_value(name)), None)
+        key_env = next((name for name in preset.key_env if _is_key_of(preset, environment_value(name))), None)
         if key_env and preset.base_url and preset.id not in connected:
             found.append(Found(preset.id, preset.name, preset.base_url, key_env=key_env))
     return found
+
+
+def _is_key_of(preset: Preset, value: str) -> bool:
+    """Many programs only read OPENAI_API_KEY, so people put keys of other companies there."""
+    return bool(value) and preset_for_key(value) in (None, preset)
 
 
 # ---- runtimes ----

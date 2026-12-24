@@ -24,6 +24,7 @@ from app.providers import adapter_for
 from app.providers.base import ModelInfo, ProviderError, Target
 from app.providers.catalog import complete, known
 from app.providers.http import is_local
+from app.providers.model_lists import MOST_MODELS
 from app.providers.presets import PRESETS, Preset, preset_for_key
 from app.runtime import Runtime
 from app.services.encryption import UnreadableSecret, decrypt, encrypt, hint
@@ -38,8 +39,11 @@ ENDINGS = ("/chat/completions", "/responses", "/messages", "/api/chat", "/api/ge
 NO_LIST = {"unknown_model", "bad_response", "invalid_request", "overloaded"}  # what a wrong path can look like
 
 
-async def get_connection(session: AsyncSession, user_id: str, connection_id: uuid.UUID) -> Connection:
-    connection = await session.get(Connection, connection_id)
+async def get_connection(
+    session: AsyncSession, user_id: str, connection_id: uuid.UUID, to_change: bool = False
+) -> Connection:
+    """`to_change` waits for others who are changing it, and lets nobody else until this transaction ends."""
+    connection = await session.get(Connection, connection_id, with_for_update=to_change)
     if connection is None or connection.user_id != user_id:
         raise not_found("connection")
     return connection
@@ -68,7 +72,7 @@ async def create(runtime: Runtime, me: Identity, fields: dict, save_anyway: bool
     connection = Connection(id=new_id(), user_id=me.user_id, preset=preset.id, enabled=True, quirks={}, models=[])
     _set(connection, {"name": _usual_name(preset, columns["base_url"])} | columns)
     if not save_anyway:
-        _refuse_foreign_key(connection, given["key"])
+        _refuse_foreign_key(connection, given)
     _set_with_models(connection, await _look(runtime, connection, save_anyway))
     async with runtime.db.write() as session:
         last = await session.scalar(select(func.max(Connection.position)).where(Connection.user_id == me.user_id))
@@ -96,12 +100,12 @@ async def change(
         changed |= {"models": [], "models_at": None, "last_error": None, "quirks": {}}  # these are about the old server
     _set(connection, changed)
     if not save_anyway:
-        _refuse_foreign_key(connection, given.get("key"))
+        _refuse_foreign_key(connection, given)
     tried = not changed.keys().isdisjoint(ACCESS)
     if tried:
         changed |= await _look(runtime, connection, save_anyway)
     async with runtime.db.write() as session:
-        connection = await get_connection(session, me.user_id, connection_id)
+        connection = await get_connection(session, me.user_id, connection_id, to_change=True)
         if tried and _access(connection) != before:  # a key tried out at one server must not end up with another
             message = "This connection was changed somewhere else at the same time. Look at it, then try again."
             raise Problem(409, "changed_meanwhile", message)
@@ -120,7 +124,7 @@ async def refresh(runtime: Runtime, me: Identity, connection_id: uuid.UUID) -> C
     before = _access(connection)
     found = await _look(runtime, connection, save_anyway=True)
     async with runtime.db.write() as session:
-        connection = await get_connection(session, me.user_id, connection_id)
+        connection = await get_connection(session, me.user_id, connection_id, to_change=True)
         if _access(connection) == before:  # else this is the list of the old server
             _set_with_models(connection, found)
     return connection
@@ -271,9 +275,10 @@ def _out_of_reach() -> Problem:
     return invalid(f"Hosted Podium only reaches https addresses on the internet. {here}")
 
 
-def _refuse_foreign_key(connection: Connection, key: str | None) -> None:
+def _refuse_foreign_key(connection: Connection, given: dict) -> None:
     """A key that is plainly from another company is not even shown to this one."""
-    preset, owner = _preset_of(connection), preset_for_key(key or "")
+    key = environment_value(given["key_env"]) if given.get("key_env") else given.get("key") or ""
+    preset, owner = _preset_of(connection), preset_for_key(key)
     if owner and owner is not preset and connection.base_url == preset.base_url:
         raise Problem(422, "bad_key", f"This key belongs to {owner.name}. Enter a key from {preset.name}.")
 
@@ -307,7 +312,7 @@ async def _look(runtime: Runtime, connection: Connection, save_anyway: bool) -> 
         if not save_anyway:
             raise _as_problem(error) from error
         return {"last_error": _storable({"kind": error.kind, "message": error.message, "detail": error.detail})}
-    rows = _storable(_in_order(connection, complete(connection.preset, models)))
+    rows = _storable(_in_order(connection, complete(connection.preset, models[:MOST_MODELS])))
     return {"base_url": address, "models": rows, "models_at": now(), "last_error": None}
 
 
@@ -418,13 +423,16 @@ async def header_names(connection: Connection) -> list[str]:
 async def resolve(session: AsyncSession, me: Identity, ref: ModelRef) -> tuple[Target, ModelInfo]:
     """Where to send a request for this model, and what is known about it."""
     connection = await get_connection(session, me.user_id, ref.connection_id)
-    return target_for(connection), find_model(connection, ref.model_id)
+    if not connection.enabled:
+        message = f"{connection.name} is switched off. Switch it on in Settings, or pick another model."
+        raise Problem(409, "switched_off", message, connection_id=str(connection.id))
+    return await asyncio.to_thread(target_for, connection), find_model(connection, ref.model_id)
 
 
 async def remember_quirk(db: Database, connection_id: str, model_id: str, quirk: str) -> None:
     """The model refused a field. Not sending it again saves a failed request every time."""
     async with db.write() as session:
-        connection = await session.get(Connection, uuid.UUID(connection_id))
+        connection = await session.get(Connection, uuid.UUID(connection_id), with_for_update=True)
         if connection is None:
             return
         before = connection.quirks.get(model_id, [])

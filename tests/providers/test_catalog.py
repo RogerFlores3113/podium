@@ -200,6 +200,15 @@ def test_models_that_do_not_chat_say_what_they_are_and_little_more(clone):
     assert clone.facts("openai", "check") == {"name": "Big One", "kind": "other"}
 
 
+@pytest.mark.parametrize("line", ['input = ["video"]', 'output = ["audio"]'])
+def test_whoever_reads_or_writes_no_text_does_not_chat(clone, line):
+    """models.dev has no type for some of them, and then they look like the others."""
+    name = line.split()[0]
+    lines = [line if one.startswith(f"{name} = [") else one for one in LAB.splitlines()]
+    clone.write("providers/nvidia/models/odd.toml", "\n".join(lines))
+    assert clone.facts("nvidia", "odd") == {"name": "Big One", "kind": "other"}
+
+
 def test_a_model_on_its_way_out_says_so(clone):
     clone.write("providers/xai/models/old.toml", 'status = "deprecated"\n' + LAB)
     clone.write("providers/xai/models/new.toml", 'status = "beta"\n' + LAB)
@@ -249,6 +258,11 @@ def test_the_snapshot_holds_only_what_a_model_can_have():
                 order = [LEVELS.index(effort) for effort in model.reasoning.efforts]
                 assert all(one < other for one, other in pairwise(order)), where
                 assert model.reasoning.default in (None, "none", *model.reasoning.efforts), where
+
+
+def test_every_chat_model_in_the_snapshot_says_how_much_it_reads():
+    models = [model for preset in PRESETS for model in known(preset) if model.kind == "chat"]
+    assert [model.id for model in models if not model.context] == []
 
 
 def test_the_licence_of_the_data_is_kept():
