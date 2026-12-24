@@ -45,7 +45,7 @@ class Playground:
     def __init__(self, delay: float):
         self.delay = delay  # seconds between two tokens
         self.seen: list[dict] = []  # every request, newest last
-        self.left = 0  # streams that ended because nobody listened any more
+        self.left: list[float] = []  # when streams ended because nobody listened any more
 
     async def models(self, _request: Request) -> Response:
         return JSONResponse({"object": "list", "data": [{"id": id, "name": name} for id, name in MODELS.items()]})
@@ -56,19 +56,21 @@ class Playground:
         data = [{"index": index, "embedding": _embedding(text)} for index, text in enumerate(texts)]
         return JSONResponse({"data": data, "usage": {"prompt_tokens": 1}})
 
-    async def requests(self, _request: Request) -> Response:
-        return JSONResponse({"seen": self.seen[-50:], "left": self.left})
+    async def requests(self, request: Request) -> Response:
+        last = int(request.query_params.get("last", 50))
+        return JSONResponse({"seen": self.seen[-last:], "left": self.left})
 
     async def chat(self, request: Request) -> Response:
         body = await request.json()
-        self.seen.append(body | {"at": time.time()})
+        entry = body | {"at": time.time()}
+        self.seen.append(entry)
         asked = _last_words(body["messages"])
         if match := re.search(r"\bfail (\d{3})\b", asked):
             status = int(match[1])
             error = {"message": f"The playground was told to answer {status}.", "code": "playground"}
             return JSONResponse({"error": error}, status, headers={"Retry-After": "7"} if status == 429 else None)
         headers = {"Cache-Control": "no-store"}
-        return StreamingResponse(self._stream(body, asked), media_type="text/event-stream", headers=headers)
+        return StreamingResponse(self._stream(entry, asked), media_type="text/event-stream", headers=headers)
 
     async def _stream(self, body: dict, asked: str):
         done = False
@@ -77,6 +79,7 @@ class Playground:
                 await asyncio.sleep(float(match[1]))
             written = 0
             async for delta, finish in self._deltas(body, asked):
+                body.setdefault("answered", time.time())
                 written += 1
                 yield _event({"choices": [{"index": 0, "delta": delta, "finish_reason": finish}]})
             usage = USAGE | {"completion_tokens": written, "total_tokens": USAGE["prompt_tokens"] + written}
@@ -84,7 +87,8 @@ class Playground:
             yield b"data: [DONE]\n\n"
             done = True
         finally:
-            self.left += not done
+            if not done:
+                self.left.append(time.time())
 
     async def _deltas(self, body: dict, asked: str):
         model, messages = body["model"], body["messages"]
@@ -137,10 +141,10 @@ def _tool_for(model: str, tools: list[dict] | None, asked: str) -> dict | None:
 
 
 def _last_words(messages: list[dict]) -> str:
+    """What the person wrote last, without the date and the memories that Podium puts under it."""
     content = next((message["content"] for message in reversed(messages) if message["role"] == "user"), "")
-    if isinstance(content, str):
-        return content
-    return " ".join(block.get("text", "") for block in content)
+    text = content if isinstance(content, str) else " ".join(block.get("text", "") for block in content)
+    return re.sub(r"\s*<context>.*?</context>", "", text, flags=re.DOTALL)
 
 
 def _embedding(text: str) -> list[float]:
