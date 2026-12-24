@@ -4,13 +4,13 @@ import time
 from importlib.metadata import version
 from typing import Literal
 
-from fastapi import APIRouter
+from fastapi import APIRouter, Request
 from pydantic import BaseModel
 from sqlalchemy import text
 
 from app import appkey
 from app.api.deps import App, Me
-from app.auth import DAY, SESSION_SECONDS, files_purpose, new_guest
+from app.auth import DAY, SESSION_SECONDS, files_purpose
 from app.config import settings
 from app.errors import Problem
 from app.launch import health_proof
@@ -77,10 +77,12 @@ async def sign_in(body: SignIn, app: App) -> Session:
 
 
 @router.post("/guest/session")
-async def sign_in_as_guest(app: App) -> Session:
+async def sign_in_as_guest(app: App, request: Request) -> Session:
     if not settings.hosted:
         raise Problem(404, "not_found", "Only hosted Podium has guests.")
-    token, ends = await new_guest(app.db)
+    # Cloudflare stands in front and says who called. What it says cannot be made up from outside.
+    place = request.headers.get("cf-connecting-ip") or (request.client.host if request.client else "")
+    token, ends = await app.door.let_in(app.db, place)
     return Session(token=token, ends=ends)
 
 

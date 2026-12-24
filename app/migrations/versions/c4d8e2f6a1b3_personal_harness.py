@@ -230,6 +230,7 @@ def _create_new_tables() -> None:
 
 def _extend_users_and_conversations() -> None:
     op.add_column("users", _json("settings", "{}"))
+    op.add_column("users", sa.Column("replies_asked", sa.Integer(), nullable=False, server_default="0"))
 
     op.alter_column("conversations", "user_id", type_=sa.String(100))
     for column in (

@@ -27,6 +27,7 @@ class User(Base):
     email: Mapped[str | None] = mapped_column(String(500))
     is_guest: Mapped[bool] = mapped_column(default=False, server_default="false")
     settings: Mapped[dict] = mapped_column(default=dict, server_default="{}")
+    replies_asked: Mapped[int] = mapped_column(default=0, server_default="0")  # by a guest, who can have only so many
     created_at: Mapped[datetime] = mapped_column(default=now)
 
 

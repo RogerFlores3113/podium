@@ -25,7 +25,7 @@ from app.config import settings
 from app.errors import Problem, invalid, not_found, signed_out
 from app.models import File, Message
 from app.runtime import Runtime
-from app.services import files, projects
+from app.services import files, guests, projects
 from app.services.storage import FolderStorage
 
 router = APIRouter(tags=["files"])
@@ -103,6 +103,8 @@ async def add_file(request: Request, app: App, me: Me) -> FileOut:
             raise _too_large()
         data = await upload.read()
         name = upload.filename or ""
+    async with app.db.read() as session:
+        await guests.check_room(session, me, len(data))
     file = await files.add(app, me.user_id, name, data, chat_id=chat_id, project_id=project_id)
     del data  # it is in the storage, and would stay in memory for as long as the reading takes
     await files.wait_until_read(app, file, PATIENCE)

@@ -114,12 +114,14 @@ async def change(
 
 
 async def remove(runtime: Runtime, me: Identity, connection_id: uuid.UUID) -> None:
+    _refuse_guests(me)
     async with runtime.db.write() as session:
         await session.delete(await get_connection(session, me.user_id, connection_id))
 
 
 async def refresh(runtime: Runtime, me: Identity, connection_id: uuid.UUID) -> Connection:
     """The newest list. When there is none to be had, the old one stays and `last_error` says why."""
+    _refuse_guests(me)
     connection = await _read(runtime, me, connection_id)
     before = _access(connection)
     found = await _look(runtime, connection, save_anyway=True)
@@ -269,7 +271,7 @@ def _preset_of(connection: Connection) -> Preset:
 
 def _refuse_guests(me: Identity) -> None:
     if me.guest:
-        raise Problem(403, "guests_cannot", "Guests cannot add models. Sign in to use your own.")
+        raise Problem(403, "guests_cannot", "Guests cannot change models. Sign in to use your own.")
 
 
 def _out_of_reach() -> Problem:
@@ -428,7 +430,19 @@ async def resolve(session: AsyncSession, me: Identity, ref: ModelRef) -> tuple[T
     if not connection.enabled:
         message = f"{connection.name} is switched off. Switch it on in Settings, or pick another model."
         raise Problem(409, "switched_off", message, connection_id=str(connection.id))
+    if me.guest and ref.model_id not in (model["id"] for model in connection.models):
+        raise not_found("model")  # the server pays, so it also chooses
     return await asyncio.to_thread(target_for, connection), find_model(connection, ref.model_id)
+
+
+def lent(user_id: str) -> Connection:
+    """What a guest chats with: one model, on the key of the server."""
+    preset = PRESETS["openai"]
+    about = {"protocol": preset.protocol, "base_url": preset.base_url, "key_env": "OPENAI_API_KEY"}
+    connection = Connection(id=new_id(), user_id=user_id, preset=preset.id, name="Podium", enabled=True, **about)
+    connection.options, connection.quirks = {}, {}
+    connection.models = [_row(model) for model in complete(preset.id, [ModelInfo(id=settings.chat_model)])]
+    return connection
 
 
 async def remember_quirk(db: Database, connection_id: str, model_id: str, quirk: str) -> None:

@@ -24,7 +24,7 @@ from app.runs.parts import UserPart, file_ids, message_out, plain_text, settled,
 from app.runs.reply import Brief, Reply
 from app.runs.titles import title_for
 from app.runtime import Runtime
-from app.services import chats, connections, files, memories, projects, usage, user_settings
+from app.services import chats, connections, files, guests, memories, projects, usage, user_settings
 from app.services.user_settings import ModelRef, UserSettings
 from app.tools import tools_for
 from app.tools.base import Tool, ToolScope
@@ -444,6 +444,7 @@ class RunManager:
                 for reply in wanted.replies
             ]
         async with db.write() as session:
+            await guests.count_replies(session, me, len(orders))
             chat = await self._open_chat(session, me, wanted)
             path = await chats.branch(session, chat.id, wanted.parent_id)
             if wanted.parent_id and not path:

@@ -1,0 +1,117 @@
+"""Trying hosted Podium without an account: one model on the key of the server, and an end to everything."""
+
+import asyncio
+import uuid
+
+import pytest
+from sqlalchemy import func, select
+
+from app import config
+from app.models import User
+from app.providers.base import Done, TextDelta
+from app.services import guests
+from tests.fakes.scripted import ScriptedAdapter
+
+
+@pytest.fixture(autouse=True)
+def hosted(monkeypatch):
+    monkeypatch.setattr(config.settings, "podium_mode", "hosted")
+    monkeypatch.setattr(config.settings, "guest_jwt_secret", "s" * 32)
+    monkeypatch.setattr(config.settings, "openai_api_key", "key-of-the-server")
+    monkeypatch.setenv("OPENAI_API_KEY", "key-of-the-server")
+
+
+@pytest.fixture
+def model(monkeypatch):
+    scripted = ScriptedAdapter()
+    monkeypatch.setattr("app.runs.reply.adapter_for", lambda _protocol: scripted)
+    return scripted
+
+
+@pytest.fixture
+async def guest(visitor):
+    session = (await visitor.post("/api/guest/session")).json()
+    visitor.headers["Authorization"] = f"Bearer {session['token']}"
+    return visitor
+
+
+async def ask(guest, model_id=None, replies=1) -> dict:
+    """Asks in a new chat. Returns the answer of the server."""
+    [connection] = (await guest.get("/api/connections")).json()
+    model = {"connection_id": connection["id"], "model_id": model_id or connection["models"][0]["id"]}
+    body = {
+        "chat_id": str(uuid.uuid4()),
+        "message": {"id": str(uuid.uuid4()), "parts": [{"type": "text", "text": "Hi"}]},
+        "replies": [{"id": str(uuid.uuid4()), "model": model} for _ in range(replies)],
+    }
+    return await guest.post("/api/runs", json=body)
+
+
+async def test_a_guest_chats_with_the_one_model_of_the_server(guest, model):
+    [connection] = (await guest.get("/api/connections")).json()
+    assert connection["name"] == "Podium"
+    assert [offered["id"] for offered in connection["models"]] == [config.settings.chat_model]
+    assert "key-of-the-server" not in str(connection)
+    model.will(TextDelta("Hello"), Done("stop"))
+    assert "Hello" in (await ask(guest)).text
+    assert not (await guest.get("/api/me")).json()["abilities"]["connections"]
+
+
+async def test_the_server_pays_so_it_also_chooses_the_model(guest, model):
+    assert (await ask(guest, model_id="gpt-6.2-sol")).status_code == 404
+    [connection] = (await guest.get("/api/connections")).json()
+    path = f"/api/connections/{connection['id']}"
+    for method, address in (("POST", f"{path}/refresh"), ("DELETE", path), ("PATCH", path)):
+        body = {"name": "Mine"} if method == "PATCH" else None
+        assert (await guest.request(method, address, json=body)).status_code == 403
+    assert model.requests == []
+
+
+async def test_after_the_last_reply_a_guest_has_to_sign_in(guest, model, monkeypatch):
+    monkeypatch.setattr(config.settings, "guest_max_messages_per_session", 3)
+    model.will(TextDelta("One"), Done("stop"))
+    assert (await ask(guest)).status_code == 200
+    assert (await guest.delete("/api/chats")).status_code == 204
+    refused = await ask(guest, replies=3)
+    assert (refused.status_code, refused.json()["error"]["kind"]) == (429, "guest_limit_reached")
+    model.will(TextDelta("Two"), Done("stop"))
+    model.will(TextDelta("Three"), Done("stop"))
+    assert (await ask(guest, replies=2)).status_code == 200, "what was refused does not count"
+    assert (await ask(guest)).status_code == 429
+
+
+async def test_asking_in_many_chats_at_once_gives_no_more(guest, model, monkeypatch):
+    monkeypatch.setattr(config.settings, "guest_max_messages_per_session", 2)
+    for _ in range(2):
+        model.will(TextDelta("Yes"), Done("stop"))
+    answers = await asyncio.gather(*(ask(guest) for _ in range(5)))
+    assert sorted(answer.status_code for answer in answers) == [200, 200, 429, 429, 429]
+
+
+async def test_a_guest_can_keep_only_so_much(guest, monkeypatch):
+    monkeypatch.setattr(guests, "FILES", 10)
+    assert (await guest.post("/api/files", files={"file": ("a.txt", b"12345678")})).status_code == 200
+    refused = await guest.post("/api/files", files={"file": ("b.txt", b"123")})
+    assert (refused.status_code, refused.json()["error"]["kind"]) == (413, "guest_limit_reached")
+    assert (await guest.post("/api/files", files={"file": ("c.txt", b"12")})).status_code == 200
+
+
+async def test_one_place_cannot_send_guests_without_end(visitor, runtime, monkeypatch):
+    monkeypatch.setattr(guests.Door, "FROM_ONE_PLACE", 2)
+    monkeypatch.setattr(guests.Door, "TOGETHER", 3)
+
+    async def ring(place) -> int:
+        return (await visitor.post("/api/guest/session", headers={"CF-Connecting-IP": place})).status_code
+
+    assert [await ring("1.1.1.1") for _ in range(3)] == [200, 200, 429]
+    assert [await ring("2.2.2.2"), await ring("3.3.3.3")] == [200, 429]
+    async with runtime.db.read() as session:
+        assert await session.scalar(select(func.count()).where(User.is_guest)) == 3
+    monkeypatch.setattr(guests.Door, "HOUR", 0)
+    assert await ring("1.1.1.1") == 200
+
+
+async def test_without_a_key_of_the_server_there_are_no_guests(visitor, monkeypatch):
+    monkeypatch.setattr(config.settings, "openai_api_key", "")
+    refused = await visitor.post("/api/guest/session")
+    assert (refused.status_code, refused.json()["error"]["kind"]) == (503, "no_guests")

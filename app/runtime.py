@@ -20,9 +20,10 @@ HEADERS = {"User-Agent": "Podium"}
 
 class Runtime:
     def __init__(self, port: int):
-        # Both need this class to describe what they are given.
+        # The first two need this class to describe what they are given. The last is only for hosted Podium.
         from app.mcp.hub import Hub
         from app.runs.manager import RunManager
+        from app.services.guests import Door
 
         self.port = port
         self.data_dir = paths.data_dir()
@@ -32,6 +33,7 @@ class Runtime:
         self.web = web_client()
         self.jobs = Jobs()
         self.desk = SignInDesk()
+        self.door = Door()
         self.runs = RunManager(self)
         self.mcp = Hub(self)
 
