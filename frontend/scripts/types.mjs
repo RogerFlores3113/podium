@@ -35,10 +35,13 @@ export function generate(spec) {
   )
   // What Podium answers always has every field. In what is sent to it, a field with a default can be left out.
   const answered = reach(schemas, operations.map(operation => operation.responses))
+  // Except where a route leaves out whatever is empty.
+  const thin = reach(schemas, operations.filter(operation => operation['x-without-empty']).map(operation => operation.responses))
 
-  const fields = (schema, complete, indent) =>
+  const canBeEmpty = value => (value.anyOf ?? []).some(option => option.type === 'null')
+  const fields = (schema, complete, indent, isThin = false) =>
     Object.entries(schema.properties ?? {}).map(([name, value]) => {
-      const optional = !complete && !(schema.required ?? []).includes(name)
+      const optional = complete ? isThin && canBeEmpty(value) : !(schema.required ?? []).includes(name)
       return `${comment(value.description, indent)}${indent}${property(name)}${optional ? '?' : ''}: ${type(value, complete, indent)}\n`
     })
 
@@ -68,7 +71,7 @@ export function generate(spec) {
       const complete = answered.has(name)
       const open = schema.additionalProperties ? '  [other: string]: unknown\n' : ''
       return schema.properties && !schema.anyOf
-        ? `${comment(schema.description)}export interface ${name} {\n${fields(schema, complete, '  ').join('')}${open}}\n`
+        ? `${comment(schema.description)}export interface ${name} {\n${fields(schema, complete, '  ', thin.has(name)).join('')}${open}}\n`
         : `${comment(schema.description)}export type ${name} = ${type(schema, complete)}\n`
     })
 

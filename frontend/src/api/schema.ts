@@ -76,13 +76,13 @@ export interface ConnectionOut {
   local: boolean
   has_key: boolean
   key_hint: string
-  key_env: string | null
+  key_env?: string | null
   header_names: string[]
   options: Record<string, unknown>
   models: ModelInfo[]
-  models_at: string | null
+  models_at?: string | null
   enabled: boolean
-  last_error: Refusal | null
+  last_error?: Refusal | null
 }
 
 export interface Copy {
@@ -133,6 +133,11 @@ export interface Health {
   proof: string
 }
 
+export interface Imported {
+  skills: SkillOut[]
+  notes: string[]
+}
+
 export interface Link {
   url: string
   title: string
@@ -151,6 +156,25 @@ export interface MeOut {
   settings: UserSettings
   files_key: string
   abilities: Abilities
+}
+
+/** Only the fields that are sent are changed. */
+export interface MemoryChanges {
+  content?: string | null
+  category?: "fact" | "preference" | "context" | null
+  waiting?: false | null
+}
+
+export interface MemoryOut {
+  id: string
+  category: "fact" | "preference" | "context"
+  content: string
+  waiting: boolean
+  origin: string
+  chat_id: string | null
+  edited: boolean
+  created_at: string
+  updated_at: string
 }
 
 export interface MessageFound {
@@ -186,18 +210,18 @@ export interface ModelInfo {
   id: string
   name: string
   kind: "chat" | "embedding" | "image" | "other"
-  context: number | null
-  max_output: number | null
-  images: boolean | null
-  pdfs: boolean | null
-  tools: boolean | null
-  reasoning: Reasoning | null
+  context?: number | null
+  max_output?: number | null
+  images?: boolean | null
+  pdfs?: boolean | null
+  tools?: boolean | null
+  reasoning?: Reasoning | null
   web_search: boolean
-  price: Price | null
-  released: string | null
-  ends: string | null
-  loaded: boolean | null
-  size: number | null
+  price?: Price | null
+  released?: string | null
+  ends?: string | null
+  loaded?: boolean | null
+  size?: number | null
   note: string
 }
 
@@ -238,9 +262,25 @@ export interface NewConnection {
   save_anyway?: boolean
 }
 
+export interface NewMemory {
+  content: string
+  category?: "fact" | "preference" | "context"
+}
+
 export interface NewMessage {
   id: string
   parts: (TextPart | FilePart | QuotePart | SkillPart)[]
+}
+
+export interface NewProject {
+  name: string
+  instructions?: string
+  settings?: Record<string, unknown>
+}
+
+export interface NewPrompt {
+  name: string
+  content: string
 }
 
 export interface NewReply {
@@ -263,11 +303,33 @@ export interface NewRun {
   time_zone?: string
 }
 
+export interface NewSkill {
+  name: string
+  description: string
+  body: string
+  files?: Record<string, string>
+}
+
+export interface NewToken {
+  id: string
+  name: string
+  hint: string
+  created_at: string
+  last_used_at: string | null
+  token: string
+}
+
 /** Something Podium itself has to say about the reply. */
 export interface NoticePart {
   type: "notice"
   kind: string
   text: string
+}
+
+export interface OtherApp {
+  id: string
+  name: string
+  ways: Way[]
 }
 
 /** A new part, or a new version of one. */
@@ -296,8 +358,49 @@ export interface PresetOut {
 export interface Price {
   input: number
   output: number
-  cached: number | null
-  cache_write: number | null
+  cached?: number | null
+  cache_write?: number | null
+}
+
+/** What an app on this computer starts instead of calling the address. It needs no token. */
+export interface Program {
+  command: string
+  args: string[]
+  env: Record<string, string>
+}
+
+/** Only the fields that are sent are changed. */
+export interface ProjectChanges {
+  name?: string | null
+  instructions?: string | null
+  pinned?: boolean | null
+  settings?: Record<string, unknown> | null
+}
+
+export interface ProjectOut {
+  id: string
+  name: string
+  instructions: string
+  settings: Record<string, unknown>
+  pinned_at: string | null
+  chats: number
+  files: number
+  created_at: string
+  updated_at: string
+}
+
+/** Only the fields that are sent are changed. */
+export interface PromptChanges {
+  name?: string | null
+  content?: string | null
+}
+
+export interface PromptOut {
+  id: string
+  name: string
+  content: string
+  created_at: string
+  updated_at: string
 }
 
 /** A passage the person selected and replies to. */
@@ -310,7 +413,7 @@ export interface QuotePart {
 /** How a model's thinking can be set. No efforts means: on or off is all there is. */
 export interface Reasoning {
   efforts: string[]
-  default: string | null
+  default?: string | null
   can_turn_off: boolean
 }
 
@@ -356,9 +459,55 @@ export interface Session {
   ends: number | null
 }
 
+/** What other apps can use. */
+export interface Share {
+  on: boolean
+  tools: string[] | null
+}
+
+export interface SharedTool {
+  name: string
+  title: string
+  about: string
+  enabled: boolean
+}
+
+export interface Sharing {
+  enabled: boolean
+  tools: SharedTool[]
+  address: string
+  program: Program | null
+  placeholder: string
+  apps: OtherApp[]
+}
+
+/** Only the fields that are sent are changed. */
+export interface SharingChanges {
+  enabled?: boolean | null
+  tools?: string[] | null
+}
+
 export interface SignIn {
   code?: string | null
   password?: string | null
+}
+
+/** Only the fields that are sent are changed. */
+export interface SkillChanges {
+  name?: string | null
+  description?: string | null
+  body?: string | null
+  files?: Record<string, string> | null
+  enabled?: boolean | null
+}
+
+export interface SkillOut {
+  id: string
+  name: string
+  description: string
+  enabled: boolean
+  created_at: string
+  updated_at: string
 }
 
 /** A skill the person picked with /name. Its instructions go along with the message. */
@@ -400,6 +549,18 @@ export interface TitleFrame {
   type: "title"
   chat_id: string
   title: string
+}
+
+export interface TokenIn {
+  name: string
+}
+
+export interface TokenOut {
+  id: string
+  name: string
+  hint: string
+  created_at: string
+  last_used_at: string | null
 }
 
 /** `output` is exactly what the model read. `data` is for the interface only. */
@@ -451,13 +612,33 @@ export interface UserSettings {
   past_chats: boolean
   search_engine: string
   tool_rules: Record<string, "allow" | "ask" | "off">
+  share: Share
   ui: Record<string, unknown>
+}
+
+/** One way to connect an app: what to do, and the text to do it with. */
+export interface Way {
+  kind: "program" | "address"
+  how: string
+  text: string
+  format: "shell" | "json"
 }
 
 export interface Welcome {
   mode: "local" | "hosted"
   version: string
   takes_password: boolean
+}
+
+export interface WholeSkill {
+  id: string
+  name: string
+  description: string
+  enabled: boolean
+  created_at: string
+  updated_at: string
+  body: string
+  files: Record<string, string>
 }
 
 export interface Routes {
@@ -501,4 +682,32 @@ export interface Routes {
   /** A new chat with everything up to one message. */
   "POST /chats/{chat_id}/copy": { args: { chat_id: string; body: Copy }; answer: ChatOut }
   "GET /search": { args: { q: string }; answer: Found }
+  /** Pinned ones first, then the ones used last. */
+  "GET /projects": { args: object; answer: ProjectOut[] }
+  "POST /projects": { args: { body: NewProject }; answer: ProjectOut }
+  "PATCH /projects/{project_id}": { args: { project_id: string; body: ProjectChanges }; answer: ProjectOut }
+  /** Its chats stay and leave the project. Its files are deleted. */
+  "DELETE /projects/{project_id}": { args: { project_id: string }; answer: void }
+  "GET /prompts": { args: object; answer: PromptOut[] }
+  "POST /prompts": { args: { body: NewPrompt }; answer: PromptOut }
+  "PATCH /prompts/{prompt_id}": { args: { prompt_id: string; body: PromptChanges }; answer: PromptOut }
+  "DELETE /prompts/{prompt_id}": { args: { prompt_id: string }; answer: void }
+  "GET /skills": { args: object; answer: SkillOut[] }
+  "POST /skills": { args: { body: NewSkill }; answer: WholeSkill }
+  "GET /skills/{skill_id}": { args: { skill_id: string }; answer: WholeSkill }
+  "PATCH /skills/{skill_id}": { args: { skill_id: string; body: SkillChanges }; answer: WholeSkill }
+  "DELETE /skills/{skill_id}": { args: { skill_id: string }; answer: void }
+  /** Takes a SKILL.md, or a .zip or .skill archive with one or several skills. Same names are replaced. */
+  "POST /skills/import": { args: { body: FormData }; answer: Imported }
+  /** Newest first. `q` keeps those that contain every typed word. */
+  "GET /memories": { args: { q?: string }; answer: MemoryOut[] }
+  "POST /memories": { args: { body: NewMemory }; answer: MemoryOut }
+  "DELETE /memories": { args: object; answer: void }
+  "PATCH /memories/{memory_id}": { args: { memory_id: string; body: MemoryChanges }; answer: MemoryOut }
+  "DELETE /memories/{memory_id}": { args: { memory_id: string }; answer: void }
+  "GET /mcp/share": { args: object; answer: Sharing }
+  "PATCH /mcp/share": { args: { body: SharingChanges }; answer: Sharing }
+  "GET /tokens": { args: object; answer: TokenOut[] }
+  "POST /tokens": { args: { body: TokenIn }; answer: NewToken }
+  "DELETE /tokens/{token_id}": { args: { token_id: string }; answer: void }
 }

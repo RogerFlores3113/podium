@@ -26,6 +26,14 @@ test('what the server answers has every field, what it is sent may leave out def
   expect(types).toContain('export interface NewCat {\n  name: string\n  lives?: number\n  mood?: "calm" | "wild" | null\n}')
 })
 
+test('where the server leaves out what is empty, such fields may be missing', () => {
+  const thin = structuredClone(document)
+  thin.components.schemas.Cat.properties.mood = { anyOf: [{ type: 'string' }, { type: 'null' }] }
+  expect(generate(thin)).toContain('  mood: string | null\n')
+  thin.paths['/api/cats/{id}'].get['x-without-empty'] = true
+  expect(generate(thin)).toContain('  lives: number\n  mood?: string | null\n')
+})
+
 test('each route says what it takes and what it answers', () => {
   const types = generate(document)
   expect(types).toContain('"GET /cats/{id}": { args: { id: string }; answer: Cat }')

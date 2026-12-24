@@ -4,6 +4,7 @@ import type { MessageOut, NewMessage } from './schema'
 export type {
   ChatOut as Chat,
   ConnectionOut as Connection,
+  Detected,
   ErrorOut as Failure,
   FilePart,
   Link,
@@ -15,6 +16,7 @@ export type {
   NewReply,
   NewRun,
   NoticePart,
+  PresetOut as Preset,
   QuotePart,
   ReasoningPart,
   RunOptions,

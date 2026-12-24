@@ -109,7 +109,8 @@ class ModelToLoad(BaseModel):
 
 
 # Hundreds of models with a dozen fields each: what is not known is left out of the answer.
-WITHOUT_EMPTY = {"response_model_exclude_none": True}
+# The mark tells frontend/scripts/types.mjs that these fields can be missing.
+WITHOUT_EMPTY = {"response_model_exclude_none": True, "openapi_extra": {"x-without-empty": True}}
 
 
 @router.get("/presets")

@@ -13,6 +13,7 @@ const SETTINGS: UserSettings = {
   past_chats: true,
   search_engine: 'auto',
   tool_rules: {},
+  share: { on: false, tools: null },
   ui: {},
 }
 
