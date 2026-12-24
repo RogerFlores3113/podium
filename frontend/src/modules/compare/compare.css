@@ -6,9 +6,11 @@
   gap: var(--space-5);
   width: var(--wide);
   margin-left: calc((100% - var(--wide)) / 2);
+  padding-inline: 8px; /* messages reach this far out of their column */
   overflow-x: auto;
   overscroll-behavior-x: contain;
   scroll-snap-type: x proximity;
+  scroll-padding-inline: 8px;
 }
 .compare-one {
   min-width: 0;
