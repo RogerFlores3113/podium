@@ -114,6 +114,19 @@ test('in a narrow window a panel covers the page and takes the focus', async () 
   expect(main().hasAttribute('inert')).toBe(false)
 })
 
+test('Esc in a panel closes only the panel, and beside it the key is for the page', async () => {
+  const user = await held.visit('/files')
+  act(() => modules.set(now => [beside, ...now])) // its Esc is asked before the one of the panel, like the one that stops a reply
+  hide()!.focus()
+  act(() => openPanel('note', 'Beans'))
+  await user.keyboard('{Escape}')
+  expect(escaped).toHaveBeenCalledOnce()
+  within(screen.getByRole('complementary', { name: 'Beans' })).getByRole('button', { name: 'Close' }).focus()
+  await user.keyboard('{Escape}')
+  expect(screen.queryByRole('complementary', { name: 'Beans' })).toBeNull()
+  expect(escaped).toHaveBeenCalledOnce()
+})
+
 test('a panel nobody can show does not lock the page', async () => {
   width.matches = true
   await held.visit('/files')

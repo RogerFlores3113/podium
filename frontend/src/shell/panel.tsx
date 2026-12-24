@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react'
+import { useEffect, useLayoutEffect, useRef, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react'
 import { closePanel, leavePanel, panel, panelWidth, useNarrow, type PanelContent } from '../core/layout'
 import type { Slots } from '../core/module'
 import { useSlot } from '../core/registry'
@@ -33,6 +33,15 @@ export function Panel({ fill, content }: Shown) {
   useLayoutEffect(() => {
     if (narrow) box.current!.focus() // it covers the page
   }, [narrow])
+  useEffect(() => {
+    const pressed = (event: globalThis.KeyboardEvent) => {
+      if (event.key !== 'Escape' || event.defaultPrevented || !box.current!.contains(document.activeElement)) return
+      event.preventDefault() // a reply that is being written goes on
+      closePanel()
+    }
+    document.addEventListener('keydown', pressed)
+    return () => document.removeEventListener('keydown', pressed)
+  }, [])
   const drag = (event: PointerEvent<HTMLElement>) => {
     if (event.currentTarget.hasPointerCapture(event.pointerId)) panelWidth.set(within(innerWidth - event.clientX))
   }
