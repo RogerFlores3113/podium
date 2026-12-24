@@ -76,11 +76,12 @@ Podium's parts meet at a few places, and everything behind them can change.
 
 - **A provider** that speaks one of the five protocols: an entry in `providers/presets.py`. If it differs in details, a
   profile in `providers/profiles.py`.
-- **A tool**: a `Tool` in `app/tools/`, listed where the others are in `app/tools/__init__.py`.
+- **A tool**: a `Tool` in `app/tools/`, listed where the others are in `app/tools/__init__.py`. Its line in `BUILT_IN`
+  in `app/api/tools.py` puts it into Settings, where it can be switched off or made to ask.
 - **A feature of the interface**: a folder in `frontend/src/modules/` that exports a `Module`, listed in
   `modules/index.ts`. Without a build it also works as [a file of your own](modules.md).
-- **A theme**: a block in `frontend/src/ui/themes.css`. A test holds it to the same colours as the others, and to enough
-  contrast.
+- **A theme**: a block in `frontend/src/ui/themes.css`, and its name in `frontend/src/modules/window/index.ts`. Tests
+  hold it to the same colours as the others, and to enough contrast.
 - **A setting**: a field in `services/user_settings.py`. Settings are one JSON value, so that needs no migration.
 - **A table or column**: `app/models.py` and a migration. New local databases are made from the models, all others are
   moved forward when Podium starts.
