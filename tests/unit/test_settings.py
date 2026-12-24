@@ -53,6 +53,7 @@ def test_hosted_mode_without_a_database_stops_with_a_reason():
 
 def test_extra_host_names_are_a_comma_separated_list():
     assert make(podium_allowed_hosts="podium.lan, desk.local:7635").allowed_hosts == ["podium.lan", "desk.local"]
+    assert make(podium_allowed_hosts="[fd00::1], [fd00::2]:7635").allowed_hosts == ["[fd00::1]", "[fd00::2]"]
     assert make().allowed_hosts == []
 
 

@@ -7,6 +7,7 @@ give it away: `Host` (after DNS rebinding it still names the attacker's site) an
 from starlette.datastructures import Headers, MutableHeaders
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
+from app.config import host_name
 from app.errors import Problem, answer
 
 LOOPBACK = {"127.0.0.1", "localhost", "[::1]"}
@@ -21,17 +22,12 @@ HEADERS = {
 }
 
 
-def host_name(host: str) -> str:
-    """The name in a Host header, without the port."""
-    return host.lower() if host.endswith("]") else host.lower().rsplit(":", 1)[0]
-
-
 class Guard:
     """`hosts` None means any name, for hosted Podium behind its own proxy."""
 
     def __init__(self, app: ASGIApp, hosts: set[str] | None, origins: set[str] = frozenset()):
         self.app = app
-        self.hosts = None if hosts is None else {host.lower() for host in hosts}
+        self.hosts = hosts
         self.origins = origins
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:

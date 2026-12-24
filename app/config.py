@@ -12,6 +12,11 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 ENV_FILE = Path(os.environ.get("PODIUM_DATA_DIR") or user_data_dir("podium", appauthor=False)) / ".env"
 
 
+def host_name(host: str) -> str:
+    """The name in a Host header, without the port. An IPv6 address has colons of its own, and stands in brackets."""
+    return host.lower() if host.endswith("]") else host.lower().rsplit(":", 1)[0]
+
+
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=ENV_FILE, extra="ignore")
 
@@ -52,8 +57,7 @@ class Settings(BaseSettings):
     @property
     def allowed_hosts(self) -> list[str]:
         """Names without ports, since the port is not what a rebinding attack changes."""
-        names = (name.strip() for name in self.podium_allowed_hosts.split(","))
-        return [name.rsplit(":", 1)[0] for name in names if name]
+        return [host_name(name.strip()) for name in self.podium_allowed_hosts.split(",") if name.strip()]
 
     def resolve_database_url(self, data_dir: Path) -> str:
         """The database to open.

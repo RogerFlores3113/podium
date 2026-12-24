@@ -4,8 +4,7 @@ import httpx2
 import pytest
 
 from app import pages
-from app.config import settings
-from app.guard import host_name
+from app.config import host_name, settings
 from app.main import create_app
 
 
