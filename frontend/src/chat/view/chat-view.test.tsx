@@ -83,6 +83,40 @@ test('Escape stops the reply, and a message sent meanwhile waits', async () => {
   expect(screen.getByText('Stopped.')).toBeTruthy()
 })
 
+test('a reply that ended early goes on with one click, from the newest one only', async () => {
+  const user = await window.visit('/')
+  await user.type(box(), 'Count{Enter}')
+  await talk.ends([words('One, two')], { status: 'stopped' })
+  await user.click(button('Continue'))
+  const [first, second] = window.server.to('POST /runs').map(({ body }) => body)
+  expect(second).toMatchObject({ parent_id: first!.replies[0].id, message: { parts: [{ type: 'text', text: 'Continue where you stopped.' }] } })
+  expect(screen.queryByRole('button', { name: 'Continue' })).toBeNull()
+  await talk.ends([words('three'), { type: 'notice', kind: 'length', text: 'The reply reached the length limit of this model.' }])
+  expect(screen.getAllByRole('button', { name: 'Continue' })).toHaveLength(1)
+})
+
+test('what is not sent yet stays in the box when a reply goes on', async () => {
+  const user = await window.visit('/')
+  await user.type(box(), 'Count{Enter}')
+  await talk.ends([words('One, two')], { status: 'stopped' })
+  await user.type(box(), 'And then')
+  await user.click(button('Continue'))
+  expect(box().value).toBe('And then')
+})
+
+test('a reply that came to its end, was refused, or never began has nothing to continue', async () => {
+  const user = await window.visit('/')
+  await user.type(box(), 'Hello{Enter}')
+  await talk.ends([words('Hi')])
+  expect(screen.queryByRole('button', { name: 'Continue' })).toBeNull()
+  await user.type(box(), 'And now{Enter}')
+  await talk.ends([{ type: 'notice', kind: 'refusal', text: 'The model declined to answer.' }])
+  expect(screen.queryByRole('button', { name: 'Continue' })).toBeNull()
+  await user.type(box(), 'Again{Enter}')
+  await talk.ends([], { status: 'stopped' })
+  expect(screen.queryByRole('button', { name: 'Continue' })).toBeNull()
+})
+
 test('a reply that fails says why and can be tried again', async () => {
   const user = await window.visit('/')
   await user.type(box(), 'One{Enter}')

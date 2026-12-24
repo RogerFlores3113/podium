@@ -2,6 +2,7 @@ import { memo, useMemo } from 'react'
 import type { Message } from '../../api/types'
 import type { OpenChat } from '../../core/module'
 import { useStore } from '../../core/store'
+import { Button } from '../../ui/button'
 import { Problem } from '../../ui/page'
 import { groupsOf } from '../steps'
 import { Actions } from './actions'
@@ -26,6 +27,7 @@ export const Reply = memo(function Reply({ chat, id, compared }: { chat: OpenCha
       })}
       {isLive && !groups.length && <Waits message={message} since={began} />}
       <Ending chat={chat} message={message} />
+      {endedEarly(message) && <Continue chat={chat} message={message} />}
       {!isLive && <Actions chat={chat} message={message} on="reply" compared={compared} />}
     </article>
   )
@@ -64,5 +66,22 @@ function Ending({ chat, message }: { chat: OpenChat; message: Message }) {
         <pre>{detail}</pre>
       </details>}
     </Problem>
+  )
+}
+
+/** By the person, by the longest length of the model, or after very many steps. What failed is tried again instead. */
+function endedEarly({ status, parts }: Message): boolean {
+  if (status === 'stopped') return parts.length > 0
+  return parts.some(part => part.type === 'notice' && (part.kind === 'length' || part.kind === 'steps'))
+}
+
+/** Only the newest reply goes on, and as a message that everybody can see. */
+function Continue({ chat, message }: { chat: OpenChat; message: Message }) {
+  const isNewest = useStore(chat.state, now => now.leaf === message.id && !now.run)
+  if (!isNewest) return null
+  return (
+    <Button small onClick={() => chat.send([{ type: 'text', text: 'Continue where you stopped.', step: 0 }])}>
+      Continue
+    </Button>
   )
 }
