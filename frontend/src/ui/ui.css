@@ -505,3 +505,21 @@ select.input {
 button.row-link {
   font: inherit;
 }
+/* What only some people want to know. */
+.detail {
+  flex-basis: 100%;
+}
+.detail summary {
+  cursor: pointer;
+}
+.detail pre {
+  max-height: 240px;
+  margin: var(--space-2) 0 0;
+  overflow: auto;
+  font: 400 var(--fs-xs) / 1.6 var(--mono);
+  white-space: pre-wrap;
+}
+.detail ul {
+  margin: var(--space-2) 0 0;
+  padding: 0 0 0 var(--space-4);
+}

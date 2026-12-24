@@ -2,6 +2,7 @@ import type { Module } from '../core/module'
 import { appearanceModule } from './appearance'
 import { chatsModule } from './chats'
 import { compareModule } from './compare'
+import { dataModule } from './data'
 import { filesModule } from './files'
 import { memoryModule } from './memory'
 import { modelsModule } from './models'
@@ -44,4 +45,5 @@ export const builtIn: Module[] = [
   compareModule,
   pythonModule,
   shortcutsModule,
+  dataModule,
 ]
