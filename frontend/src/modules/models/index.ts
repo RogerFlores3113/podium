@@ -29,6 +29,6 @@ export const modelsModule: Module = {
     ],
     overlay: [{ id: 'againWith', view: AgainWith }],
     composerButton: [{ id: 'model', side: 'right', order: 10, view: ModelButton }],
-    command: [{ id: 'pickModel', name: 'Choose a model', keys: 'ctrl+shift+m', when: () => current.get() !== null, run: () => isPicking.set(true) }],
+    command: [{ id: 'pickModel', name: 'Choose a model', keys: 'ctrl+shift+m', when: () => current.get() !== null && knownOffers().length > 0, run: () => isPicking.set(true) }],
   },
 }

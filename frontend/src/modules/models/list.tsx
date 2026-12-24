@@ -1,4 +1,4 @@
-import { useMemo, useState, type ReactNode } from 'react'
+import { useEffect, useEffectEvent, useMemo, useState, type ReactNode } from 'react'
 import { nameOf, type Offer } from '../../chat/models'
 import { useUi } from '../../core/settings'
 import { Floating } from '../../ui/floating'
@@ -26,9 +26,18 @@ export function ModelList({ label, offers, chosen, several = false, anchor, onCh
   const [favourites, setFavourites] = useUi<string[]>('favourites', [])
   const [hidden] = useUi<string[]>('hidden_models', [])
   const [first] = useState(chosen) // what was chosen at the start stays in the list, so nothing moves while it is open
+  // Found lines are others than those before: the mark goes to the best match, not to where it was.
+  const idOf = (group: number, offer: Offer) => `${text.trim() ? 'found' : group}/${offer.key}`
   const groups = useMemo(() => groupsFor(offers, { text, favourites, hidden, chosen: first }), [offers, text, favourites, hidden, first])
-  const lines = groups.flatMap((group, index) => group.offers.map(offer => ({ id: `${index}/${offer.key}`, offer })))
+  const lines = groups.flatMap((group, index) => group.offers.map(offer => ({ id: idOf(index, offer), offer })))
   const list = useList(lines, line => onChoose(line.offer))
+  const beginAtChosen = useEffectEvent(() => {
+    const line = lines.find(({ offer }) => chosen.includes(offer.key))
+    if (!line) return
+    list.activate(line)
+    document.getElementById(list.option(line).id)?.scrollIntoView?.({ block: 'nearest' })
+  })
+  useEffect(() => beginAtChosen(), [])
   const like = (key: string) => setFavourites(favourites.includes(key) ? favourites.filter(other => other !== key) : [...favourites, key])
   return (
     <Floating anchor={anchor} onClose={onClose} role="dialog" aria-label={label} className="models" {...where}>
@@ -53,10 +62,10 @@ export function ModelList({ label, offers, chosen, several = false, anchor, onCh
               <Line
                 key={offer.key}
                 offer={offer}
-                option={list.option(lines.find(({ id }) => id === `${index}/${offer.key}`)!)}
+                option={list.option(lines.find(({ id }) => id === idOf(index, offer))!)}
                 isChosen={chosen.includes(offer.key)}
                 isLiked={favourites.includes(offer.key)}
-                note={text ? offer.connection.name : facts(offer)}
+                note={text ? offer.connection.name : group.name === offer.connection.name ? facts(offer) : aboutFavourite(offer, offers)}
                 onLike={() => like(offer.key)}
               />
             ))}
@@ -68,6 +77,12 @@ export function ModelList({ label, offers, chosen, several = false, anchor, onCh
       {children}
     </Floating>
   )
+}
+
+/** Favourites of all connections stand together, so those with the same name need to say where they are from. */
+function aboutFavourite(offer: Offer, offers: Offer[]): string {
+  const isTwice = offers.some(other => other !== offer && nameOf(other.info) === nameOf(offer.info))
+  return [isTwice && offer.connection.name, facts(offer)].filter(Boolean).join(' · ')
 }
 
 function Line({ offer, option, isChosen, isLiked, note, onLike }: {

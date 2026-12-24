@@ -86,6 +86,15 @@ const LOOPBACK = /^(127\.|localhost$|\[::1\]$)/
 /** "9 models · key ends in 4kQA" */
 export function aboutConnection({ models, has_key, key_env, key_hint, local, base_url }: Connection): string {
   const place = local && (LOOPBACK.test(new URL(base_url).hostname) ? 'on this computer' : 'on your network')
-  const key = has_key && (key_env ? `key from ${key_env}` : `key ends in ${key_hint}`)
+  const key = has_key && (key_env ? `key from ${key_env}` : key_hint ? `key ends in ${key_hint}` : 'has a key')
   return [many(models.filter(model => model.kind === 'chat').length, 'model'), place, key].filter(Boolean).join(' · ')
+}
+
+export const HEADERS_WRONG = 'Write one header per line, with a colon after its name.'
+
+/** Null when a line is not a header. */
+export function headersIn(text: string): Record<string, string> | null {
+  const lines = text.split('\n').filter(line => line.trim())
+  const pairs = lines.map(line => /^\s*([^\s:]+)\s*:\s*(.+?)\s*$/.exec(line))
+  return pairs.every(pair => pair !== null) ? Object.fromEntries(pairs.map(pair => [pair[1]!, pair[2]!])) : null
 }

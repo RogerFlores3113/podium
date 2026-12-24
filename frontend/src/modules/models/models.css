@@ -97,3 +97,6 @@
 .liking[aria-pressed='true'] .icon {
   fill: currentcolor;
 }
+.first-run > .rows {
+  margin-bottom: var(--space-5);
+}

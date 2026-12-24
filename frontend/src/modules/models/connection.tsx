@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { ApiError } from '../../api/client'
 import { useData } from '../../api/data'
+import type { ConnectionChanges } from '../../api/schema'
 import type { Connection, ModelInfo } from '../../api/types'
 import { keyOf, nameOf } from '../../chat/models'
 import { distance } from '../../core/find'
@@ -15,7 +16,7 @@ import { Nothing, Page, Problem, Row, Rows, Section } from '../../ui/page'
 import { SettingsFrame } from '../settings/frame'
 import { AccessDialog } from './access'
 import { PROTOCOLS } from './connect'
-import { changeAtOnce, changeConnection, lookAgain, removeConnection } from './connections'
+import { changeAtOnce, changeConnection, headersIn, HEADERS_WRONG, lookAgain, removeConnection } from './connections'
 
 const SHOWN = 60
 
@@ -37,7 +38,7 @@ export function ConnectionPage({ params }: { params: Record<string, string> }) {
 }
 
 function Details({ connection }: { connection: Connection }) {
-  const { id, name, preset, protocol, base_url, enabled, header_names, last_error, options } = connection
+  const { id, name, preset, protocol, base_url, enabled, has_key, key_env, header_names, last_error, options } = connection
   const [open, setOpen] = useState<'access' | 'headers' | null>(null)
   const isOwnAddress = preset === 'custom' || connection.local || header_names.length > 0
   return (
@@ -48,6 +49,11 @@ function Details({ connection }: { connection: Connection }) {
           <KeptField label="Name" hideLabel value={name} onSave={value => value.trim() && changeAtOnce(id, { name: value.trim() })} />
         </Row>
         <Row title="API key" note={keyNote(connection)}>
+          {isOwnAddress && (has_key || key_env) && (
+            <Button small kind="quiet" aria-label="Remove the API key" onClick={() => void changeAccess(id, { key: null })}>
+              Remove
+            </Button>
+          )}
           <Button small onClick={() => setOpen('access')}>
             Change
           </Button>
@@ -59,7 +65,7 @@ function Details({ connection }: { connection: Connection }) {
         </Row>
         {preset === 'custom' && (
           <Row title="Protocol">
-            <Select<Connection['protocol']> label="Protocol" value={protocol} options={PROTOCOLS} onChange={value => void changeProtocol(id, value)} />
+            <Select<Connection['protocol']> label="Protocol" value={protocol} options={PROTOCOLS} onChange={value => void changeAccess(id, { protocol: value })} />
           </Row>
         )}
         {isOwnAddress && (
@@ -101,12 +107,13 @@ function withContext(options: Connection['options'], value: string): Connection[
 
 function keyNote({ has_key, key_env, key_hint }: Connection): string {
   if (key_env) return `Read from ${key_env} every time`
-  return has_key ? `Ends in ${key_hint}` : 'None'
+  if (!has_key) return 'None'
+  return key_hint ? `Ends in ${key_hint}` : 'Saved'
 }
 
-async function changeProtocol(id: string, protocol: Connection['protocol']): Promise<void> {
+async function changeAccess(id: string, changes: Pick<ConnectionChanges, 'key' | 'protocol'>): Promise<void> {
   try {
-    await changeConnection(id, { protocol, save_anyway: true })
+    await changeConnection(id, { ...changes, save_anyway: true })
   } catch (error) {
     toast((error as Error).message, { bad: true })
   }
@@ -215,7 +222,7 @@ function HeadersDialog({ connection, onClose }: { connection: Connection; onClos
   const { header_names } = connection
   const save = async () => {
     const headers = headersIn(text)
-    if (!headers) return setProblem('Write one header per line, with a colon after its name.')
+    if (!headers) return setProblem(HEADERS_WRONG)
     try {
       await changeConnection(connection.id, { headers, save_anyway: true })
       onClose()
@@ -252,11 +259,4 @@ function HeadersDialog({ connection, onClose }: { connection: Connection; onClos
       </form>
     </Dialog>
   )
-}
-
-/** Null when a line is not a header. */
-export function headersIn(text: string): Record<string, string> | null {
-  const lines = text.split('\n').filter(line => line.trim())
-  const pairs = lines.map(line => /^\s*([^\s:]+)\s*:\s*(.+?)\s*$/.exec(line))
-  return pairs.every(pair => pair !== null) ? Object.fromEntries(pairs.map(pair => [pair[1]!, pair[2]!])) : null
 }

@@ -27,10 +27,14 @@ const ANY = 'custom'
 export function Connect({ onDone, focus = false }: { onDone(connection: Connection): void; focus?: boolean }) {
   const { data: presets = [] } = useData('GET /presets')
   const { data: found = [] } = useData('GET /connections/detect')
-  const [isByHand, setByHand] = useState(false)
+  const [byHand, setByHand] = useState<{ key: string } | null>(null)
   const task = useConnecting(onDone)
+  const change = (next: typeof byHand) => {
+    task.forget()
+    setByHand(next)
+  }
   return (
-    <div className="connect">
+    <div className="connect" onChange={task.forget}>
       {found.length > 0 && (
         <Rows label="Found on this computer">
           {found.map(({ preset, name, base_url, key_env, models }, index) => (
@@ -47,10 +51,10 @@ export function Connect({ onDone, focus = false }: { onDone(connection: Connecti
           ))}
         </Rows>
       )}
-      {isByHand ? (
-        <ByHand presets={presets} isBusy={task.isBusy} onBack={() => setByHand(false)} onSubmit={task.begin} />
+      {byHand ? (
+        <ByHand presets={presets} isBusy={task.isBusy} given={byHand.key} onBack={() => change(null)} onSubmit={task.begin} />
       ) : (
-        <ByKey presets={presets} isBusy={task.isBusy} focus={focus} isFirst={!found.length} onByHand={() => setByHand(true)} onSubmit={task.begin} />
+        <ByKey presets={presets} isBusy={task.isBusy} focus={focus} isFirst={!found.length} onByHand={key => change({ key })} onSubmit={task.begin} />
       )}
       {task.problem && (
         <Problem error={task.problem}>
@@ -96,6 +100,8 @@ function useConnecting(onDone: (connection: Connection) => void) {
   return {
     isBusy,
     begin,
+    /** What was refused is not what stands in the form any more. */
+    forget: () => setRefused(null),
     problem: error ? (error instanceof ApiError ? error : sentence(error)) : null,
     // The provider said no. Anything else, such as a missing address, has to be put right first.
     canSaveAnyway: error instanceof ApiError && error.status === 422 && error.kind !== 'invalid',
@@ -115,13 +121,23 @@ const submitting = (run: () => void) => (event: FormEvent) => {
 }
 
 /** A key is enough. Most of them say by themselves where they belong. */
-function ByKey({ presets, isBusy, onSubmit, focus, isFirst, onByHand }: FormProps & { focus: boolean; isFirst: boolean; onByHand(): void }) {
+function ByKey({ presets, isBusy, onSubmit, focus, isFirst, onByHand }: FormProps & { focus: boolean; isFirst: boolean; onByHand(key: string): void }) {
   const [key, setKey] = useState('')
   const [chosen, setChosen] = useState('')
   const providers = presets.filter(preset => preset.key === 'needed' && preset.base_url)
   const known = presetForKey(providers, key)
   const preset = known ?? providers.find(({ id }) => id === chosen)
   const places = providers.filter(({ key_url }) => key_url).slice(0, 5)
+  const elsewhere = (
+    <p className="muted small">
+      {!key.trim() && places.length > 0 && <>Get one from {listed(places.map(({ id, name, key_url }) => <a key={id} href={key_url} target="_blank" rel="noreferrer">{name}</a>))}. </>}
+      Podium also works with{' '}
+      <button type="button" className="link" onClick={() => onByHand(key.trim())}>
+        any other address
+      </button>
+      .
+    </p>
+  )
   return (
     <form className="form" onSubmit={submitting(() => preset && void onSubmit({ preset: preset.id, key }))}>
       <TextField label="API key" hideLabel type="password" code placeholder="Paste an API key" value={key} onChange={setKey} autoFocus={focus} />
@@ -133,21 +149,13 @@ function ByKey({ presets, isBusy, onSubmit, focus, isFirst, onByHand }: FormProp
           onChange={setChosen}
         />
       )}
-      {key.trim() ? (
+      {!known && elsewhere}
+      {key.trim() && (
         <div className="connect-end">
           <Button submit kind={isFirst ? 'primary' : 'plain'} disabled={!preset} busy={isBusy}>
             {preset ? `Connect to ${preset.name}` : 'Connect'}
           </Button>
         </div>
-      ) : (
-        <p className="muted small">
-          {places.length > 0 && <>Get one from {listed(places.map(({ id, name, key_url }) => <a key={id} href={key_url} target="_blank" rel="noreferrer">{name}</a>))}. </>}
-          Podium also works with{' '}
-          <button type="button" className="link" onClick={onByHand}>
-            any other address
-          </button>
-          .
-        </p>
       )}
     </form>
   )
@@ -158,10 +166,10 @@ function listed(items: ReactNode[]): ReactNode[] {
   return items.flatMap((item, index) => (index ? [index === items.length - 1 ? ' or ' : ', ', item] : [item]))
 }
 
-function ByHand({ presets, isBusy, onSubmit, onBack }: FormProps & { onBack(): void }) {
+function ByHand({ presets, isBusy, onSubmit, given, onBack }: FormProps & { given: string; onBack(): void }) {
   const [id, setId] = useState(ANY)
   const [address, setAddress] = useState('')
-  const [key, setKey] = useState('')
+  const [key, setKey] = useState(given)
   const [protocol, setProtocol] = useState<Connection['protocol']>('openai-chat')
   const preset = presets.find(one => one.id === id)
   const choose = (next: string) => {
