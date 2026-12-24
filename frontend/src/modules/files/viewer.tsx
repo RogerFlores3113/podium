@@ -13,9 +13,13 @@ import { Nothing, Problem } from '../../ui/page'
 import { pageWith, RunningPage } from '../preview/page'
 import { download } from './actions'
 import { about, endingOf } from './kinds'
+import { beginning, sheetsOf } from './table'
+import { Tables } from './tables'
 
 const LOOK_MS = 1000
 const LONGEST = 200_000 // characters. More would hold up the page, and nobody reads them here
+const MOST_CELLS = 10_000
+const ONLY_PART = 'Only the beginning is shown. Download the file to see all of it.'
 
 /** A file beside the chat. */
 export function FileViewer({ value }: { value: unknown }) {
@@ -42,10 +46,12 @@ type Look = 'itself' | 'text'
 /** What the first of the two is called, for files that have both. */
 function nameOfItself({ kind, name }: FileOut): string | null {
   if (kind === 'pdf') return 'Pages'
+  if (isTable(name)) return 'Table'
   return kind === 'text' && (isPage(name) || /^(md|markdown)$/.test(endingOf(name))) ? 'Preview' : null
 }
 
 const isPage = (name: string) => /^(html?|xhtml|svg)$/.test(endingOf(name))
+const isTable = (name: string) => /^(csv|tsv|xlsx)$/.test(endingOf(name))
 
 function Viewer({ file }: { file: FileOut }) {
   const itself = nameOfItself(file)
@@ -78,6 +84,7 @@ function Contents({ file, look }: { file: FileOut; look: Look }) {
   // oxlint-disable-next-line react/iframe-missing-sandbox
   if (kind === 'pdf' && look === 'itself') return <iframe className="file-frame" title={name} src={fileAddress(id)} />
   if (isPage(name) && file.tokens !== null && look === 'itself') return <PageFile file={file} />
+  if (isTable(name) && file.tokens !== null && look === 'itself') return <TableFile file={file} />
   if (kind === 'image') {
     return (
       <a className="file-picture" href={fileAddress(id)} target="_blank" rel="noreferrer">
@@ -106,6 +113,26 @@ function PageFile({ file: { id, name } }: { file: FileOut }) {
   return data === undefined ? null : <RunningPage title={name} html={endingOf(name) === 'svg' ? pageWith(data) : data} />
 }
 
+function TableFile({ file: { id, name } }: { file: FileOut }) {
+  const { data, error } = useLoaded(loadText, id)
+  const text = data?.text ?? ''
+  const isLong = text.length > LONGEST
+  // Half of a number would be a wrong one, so it ends with a whole row.
+  const sheets = useMemo(() => sheetsOf(name, isLong ? text.slice(0, text.lastIndexOf('\n', LONGEST) + 1) : text), [name, text, isLong])
+  const shown = useMemo(() => beginning(sheets, MOST_CELLS), [sheets])
+  if (error) return <Problem error={error} />
+  if (!data) return <p className="panel-body muted">Loading…</p>
+  const isPart = isLong || shown.some(({ rows }, index) => rows.length < sheets[index]!.rows.length)
+  return (
+    // It scrolls in both directions, with the keyboard too.
+    // oxlint-disable-next-line jsx-a11y/no-noninteractive-tabindex
+    <div className="file-table" tabIndex={0}>
+      <Tables sheets={shown} />
+      {isPart && <p className="muted">{ONLY_PART}</p>}
+    </div>
+  )
+}
+
 function Text({ file, look }: { file: FileOut; look: Look }) {
   const { id, name, kind } = file
   const { data, error } = useLoaded(loadText, id)
@@ -126,7 +153,7 @@ function Text({ file, look }: { file: FileOut; look: Look }) {
       ) : (
         <div className="file-text">{shown}</div>
       )}
-      {wholeText(data).length > LONGEST && <p className="muted">Only the beginning is shown. Download the file to see all of it.</p>}
+      {wholeText(data).length > LONGEST && <p className="muted">{ONLY_PART}</p>}
     </>
   )
 }

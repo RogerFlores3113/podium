@@ -56,6 +56,47 @@
   width: 100%;
   margin-bottom: var(--space-3);
 }
+.file-table {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  border-top: 1px solid var(--line);
+  font-size: var(--fs-sm);
+}
+.file-table :is(h3, p) {
+  position: sticky;
+  left: 0;
+  width: fit-content;
+  padding: var(--space-4) var(--space-4) var(--space-2);
+}
+.file-table table {
+  width: max-content;
+  min-width: 100%;
+  border-spacing: 0;
+}
+.file-table :is(th, td) {
+  max-width: 24rem;
+  padding: var(--space-2) var(--space-3);
+  border-bottom: 1px solid var(--line);
+  overflow-wrap: anywhere;
+  text-align: start;
+  vertical-align: top;
+  white-space: pre-wrap;
+}
+.file-table :is(th, td):first-child {
+  padding-inline-start: var(--space-4);
+}
+.file-table th {
+  position: sticky;
+  top: 0;
+  background: var(--surface);
+  color: var(--muted);
+  font-weight: 600;
+}
+.file-table .number {
+  font-variant-numeric: tabular-nums;
+  text-align: end;
+}
 .file-text {
   white-space: pre-wrap;
   overflow-wrap: anywhere;

@@ -149,6 +149,32 @@ test('Markdown is shown the way it is meant, and a very long text only in part',
   expect(screen.getByText('Only the beginning is shown. Download the file to see all of it.')).toBeTruthy()
 })
 
+test('a CSV file is a table beside the chat, and the text that models read on demand', async () => {
+  const prices = fileOut({ name: 'prices.csv', mime: 'text/csv', kind: 'text', page_count: null })
+  window.server.on('GET /files/{file_id}', prices).on('GET /files/{file_id}/text', { text: 'seed,price\nbeans,"1,50"\npeas,\n', pages: null })
+  const user = await window.visit('/')
+  act(() => panel.set({ id: 'file', value: 'f1' }))
+  const table = await screen.findByRole('table')
+  expect(within(table).getAllByRole('row').map(row => row.textContent)).toEqual(['seedprice', 'beans1,50', 'peas'])
+  expect(within(table).getAllByRole('columnheader').map(head => head.className)).toEqual(['', 'number'])
+  await user.click(screen.getByRole('radio', { name: 'Text' }))
+  expect(screen.queryByRole('table')).toBeNull()
+  expect(await screen.findByText(/beans,"1,50"/)).toBeTruthy()
+})
+
+test('a workbook shows its sheets below each other, and of a long one only whole rows', async () => {
+  const garden = fileOut({ name: 'garden.xlsx', mime: 'application/xlsx', kind: 'other', page_count: null })
+  const written = `# Seeds\nname\trow\nbeans\t2\n\n# Water\nday\tlitres\n${'Monday\t123456\n'.repeat(20_000)}`
+  window.server.on('GET /files/{file_id}', garden).on('GET /files/{file_id}/text', { text: written, pages: null })
+  await window.visit('/')
+  act(() => panel.set({ id: 'file', value: 'f1' }))
+  expect(await screen.findByRole('heading', { name: 'Seeds' })).toBeTruthy()
+  const water = screen.getByRole('table', { name: 'Water' })
+  expect(new Set([...water.querySelectorAll('tbody tr')].map(row => row.textContent))).toEqual(new Set(['Monday123456']))
+  expect(water.querySelectorAll('td').length).toBeLessThan(20_000)
+  expect(screen.getByText('Only the beginning is shown. Download the file to see all of it.')).toBeTruthy()
+})
+
 test('a page and a drawing are shown from the file itself, shut off from everything else', async () => {
   const kinds: Record<string, Partial<FileOut>> = { page: { name: 'page.html', mime: 'text/html' }, plan: { name: 'plan.svg', mime: 'image/svg+xml' } }
   window.server
