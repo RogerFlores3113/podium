@@ -8,7 +8,7 @@ from sqlalchemy import func, select
 
 from app import config
 from app.models import User
-from app.providers.base import Done, TextDelta
+from app.providers.base import Done, TextDelta, ToolCallReady
 from app.services import guests
 from tests.fakes.scripted import ScriptedAdapter
 
@@ -66,6 +66,18 @@ async def test_the_server_pays_so_it_also_chooses_the_model(guest, model):
         body = {"name": "Mine"} if method == "PATCH" else None
         assert (await guest.request(method, address, json=body)).status_code == 403
     assert model.requests == []
+
+
+async def test_the_key_of_the_server_neither_draws_nor_listens(guest, model):
+    [connection] = (await guest.get("/api/connections")).json()
+    lent = {"connection_id": connection["id"], "model_id": connection["models"][0]["id"]}
+    chosen = await guest.patch("/api/settings", json={"transcription_model": lent, "image_model": lent})
+    assert chosen.status_code == 200
+    answer = await guest.post("/api/dictation", content=b"OggS", headers={"Content-Type": "audio/ogg"})
+    assert (answer.status_code, answer.json()["error"]["kind"]) == (403, "guests_cannot")
+    model.will(ToolCallReady("c1", "create_image", {"prompt": "A fox", "name": "fox"}), Done("tools"))
+    model.will(TextDelta("I cannot draw."), Done("stop"))
+    assert "Guests can only chat." in (await ask(guest)).text
 
 
 async def test_after_the_last_reply_a_guest_has_to_sign_in(guest, model, monkeypatch):

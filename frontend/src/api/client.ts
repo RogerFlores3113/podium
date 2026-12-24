@@ -51,14 +51,14 @@ export async function open(route: Route, args: object = {}): Promise<Response> {
     delete values[name]
     return encodeURIComponent(String(value))
   })
-  const isForm = body instanceof FormData
+  const isPacked = body instanceof FormData || body instanceof Blob // the browser says what is in it
   // Signing in says nothing about the session there is: a refused code must not end it.
   const session: Record<string, string> = route.endsWith('/session') ? {} : await authorization()
   const response = await reach(`${API}${path}${query(values)}`, {
     method,
     signal,
-    headers: { ...session, ...(body && !isForm ? { 'Content-Type': 'application/json' } : {}) },
-    body: isForm ? body : body === undefined ? undefined : JSON.stringify(body),
+    headers: { ...session, ...(body && !isPacked ? { 'Content-Type': 'application/json' } : {}) },
+    body: isPacked ? body : body === undefined ? undefined : JSON.stringify(body),
   })
   if (response.ok) return response
   throw await refusal(response, session)

@@ -78,7 +78,7 @@ export function generate(spec) {
   const body = operation => {
     const content = operation.requestBody?.content ?? {}
     if (content['multipart/form-data']) return 'FormData'
-    const schema = content['application/json']?.schema
+    const { schema } = content['application/json'] ?? Object.values(content)[0] ?? {}
     if (!schema) return null
     // A change sends only some fields, also where the same shape is answered in full.
     const partial = operation.route.startsWith('PATCH') && schema.$ref && answered.has(named(schema.$ref))

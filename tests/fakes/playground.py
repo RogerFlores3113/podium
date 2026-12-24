@@ -40,7 +40,10 @@ MODELS = {
     "paint-1": "Paint 1",
     "listen-1": "Listen 1",
 }
-PUTS_OUT = {"paint-1": "image", "listen-1": "transcription"}
+PUTS_OUT = {
+    "paint-1": {"output_modalities": ["image"]},
+    "listen-1": {"output_modalities": ["transcription"]},
+}
 HEARD = "Water the beans tomorrow."
 
 
@@ -57,9 +60,7 @@ class Playground:
         self.left: list[float] = []  # when streams ended because nobody listened any more
 
     async def models(self, _request: Request) -> Response:
-        rows = [
-            {"id": id, "name": name, "output_modalities": [PUTS_OUT.get(id, "text")]} for id, name in MODELS.items()
-        ]
+        rows = [{"id": id, "name": name} | PUTS_OUT.get(id, {}) for id, name in MODELS.items()]
         return JSONResponse({"object": "list", "data": rows})
 
     async def embeddings(self, request: Request) -> Response:

@@ -41,6 +41,13 @@ test('each route says what it takes and what it answers', () => {
   expect(types).toContain('"POST /cats": { args: { body: NewCat }; answer: Cat }')
 })
 
+test('a route that takes a form or a file as it is says so', () => {
+  const taking = (kind, schema) => ({ paths: { '/api/cats': { post: { requestBody: { content: { [kind]: { schema } } }, responses: { 204: {} } } } } })
+  const file = { type: 'string', format: 'binary' }
+  expect(generate(taking('audio/*', file))).toContain('"POST /cats": { args: { body: Blob }; answer: void }')
+  expect(generate(taking('multipart/form-data', { properties: { file } }))).toContain('"POST /cats": { args: { body: FormData }; answer: void }')
+})
+
 test('a document without schemas gives an empty list of routes', () => {
   expect(generate({ paths: {} })).toContain('export interface Routes {\n}')
 })

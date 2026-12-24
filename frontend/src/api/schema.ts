@@ -859,6 +859,10 @@ export interface WholeSkill {
   files: Record<string, string>
 }
 
+export interface WordsOut {
+  text: string
+}
+
 export interface Routes {
   /** What the sign-in page needs to know. Open to everyone. */
   "GET /welcome": { args: object; answer: Welcome }
@@ -916,6 +920,8 @@ export interface Routes {
   /** The file itself, for pictures and downloads. Their addresses cannot carry a header, so `key` is the
    * files_key of GET /me. */
   "GET /files/{file_id}/content": { args: { file_id: string; key?: string }; answer: void }
+  /** The body is the recording itself, in a format that the chosen model can read. */
+  "POST /dictation": { args: { body: Blob }; answer: WordsOut }
   /** Pinned ones first, then the ones used last. */
   "GET /projects": { args: object; answer: ProjectOut[] }
   "POST /projects": { args: { body: NewProject }; answer: ProjectOut }

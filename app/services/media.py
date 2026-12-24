@@ -35,6 +35,8 @@ async def write_down(runtime: Runtime, me: Identity, chosen: ModelRef, recording
 
 
 async def _find(runtime: Runtime, me: Identity, chosen: ModelRef) -> tuple[Target, ModelInfo]:
+    if me.guest:
+        raise Problem(403, "guests_cannot", "Guests can only chat. Sign in to use your own models.")
     async with runtime.db.read() as session:
         return await connections.resolve(session, me, chosen)
 

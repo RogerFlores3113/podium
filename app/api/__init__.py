@@ -5,6 +5,7 @@ from fastapi import APIRouter
 from app.api import (
     chats,
     connections,
+    dictation,
     files,
     mcp,
     memories,
@@ -28,6 +29,7 @@ AREAS = [
     runs,
     chats,
     files,
+    dictation,
     projects,
     prompts,
     skills,

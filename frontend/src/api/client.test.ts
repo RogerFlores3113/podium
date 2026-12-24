@@ -24,6 +24,13 @@ test('values go into the path, the query or the body, and the session goes along
   expect(second).toBe('/api/chats?limit=5')
 })
 
+test('a recording goes out as it is, and the browser says what it is', async () => {
+  const recording = new Blob(['OggS'], { type: 'audio/ogg' })
+  await call('POST /dictation', { body: recording })
+  const [[, request]] = fetched.mock.calls as [[string, RequestInit]]
+  expect(request).toMatchObject({ method: 'POST', body: recording, headers: {} })
+})
+
 test('an answer without content is undefined', async () => {
   fetched.mockResolvedValue(answer(null, 204))
   expect(await call('POST /chats/delete', { body: { ids: ['1'] } })).toBeUndefined()
