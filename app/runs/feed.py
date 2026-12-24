@@ -6,6 +6,8 @@ import uuid
 from collections.abc import AsyncIterator, Callable
 
 FRAME_SECONDS = 1 / 60  # screens cannot show text more often than this
+QUIET_SECONDS = 15  # proxies cut a connection that says nothing for too long, and models can think for minutes
+STILL_HERE = ": still here\n\n"  # a comment, which readers of server-sent events skip
 
 
 class Feed:
@@ -51,7 +53,7 @@ class Feed:
             watcher.put_nowait(None)
         self._watchers.add(watcher)
         try:
-            while (event := await watcher.get()) is not None:
+            while (event := await _next(watcher)) is not None:
                 yield event
         finally:
             self._watchers.discard(watcher)
@@ -60,6 +62,8 @@ class Feed:
         if self._timer is not None:
             self._timer.cancel()
             self._timer = None
+        if not self._waiting:
+            return
         waiting, self._waiting = self._waiting, {}
         for (message_id, index), pieces in waiting.items():
             self._deliver({"type": "text", "id": str(message_id), "index": index, "text": "".join(pieces)})
@@ -70,6 +74,14 @@ class Feed:
             event = _event(frame)
             for watcher in self._watchers:
                 watcher.put_nowait(event)
+
+
+async def _next(watcher: asyncio.Queue[str | None]) -> str | None:
+    try:
+        async with asyncio.timeout(QUIET_SECONDS):
+            return await watcher.get()
+    except TimeoutError:
+        return STILL_HERE
 
 
 def _event(frame: dict) -> str:

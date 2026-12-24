@@ -121,7 +121,8 @@ async def _user_blocks(
                 written.append(part["text"])
     if message.context:
         written.append(f"<context>\n{message.context}\n</context>")
-    return [*attached, Text("\n\n".join(written))]
+    # Some providers refuse an empty text, which is what a picture sent without a word would add.
+    return [*attached, Text("\n\n".join(written))] if any(written) else attached
 
 
 async def _steps(message: Message, files: dict[uuid.UUID, File], read: Reader, author: str) -> list[Step]:

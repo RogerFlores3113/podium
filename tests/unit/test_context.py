@@ -1,0 +1,191 @@
+"""What a model is given to read."""
+
+import uuid
+from datetime import datetime
+
+import pytest
+
+from app.db import new_id
+from app.models import File, Message, Project
+from app.providers.base import (
+    Image,
+    ModelInfo,
+    ReplyTurn,
+    Step,
+    Text,
+    ToolCall,
+    ToolOutcome,
+    ToolSpec,
+    UserTurn,
+)
+from app.runs import context, tokens
+from app.runs.context import SkillText, fit, room_for_turns, system_prompt, turns_of
+from app.services.user_settings import UserSettings
+
+CHRISTMAS = datetime(2026, 12, 24, 8, 30)
+
+
+def user(*parts, **values) -> Message:
+    parts = [{"type": "text", "text": part} if isinstance(part, str) else part for part in parts]
+    return Message(id=new_id(), role="user", parts=parts, **values)
+
+
+def reply(*parts, **values) -> Message:
+    parts = [{"type": "text", "text": part, "step": 0} if isinstance(part, str) else part for part in parts]
+    return Message(id=new_id(), role="assistant", parts=parts, **values)
+
+
+async def turns(*path, files=None, skills=None, author="me"):
+    async def read(file):
+        return [Text(f"[{file.name}]"), Image(b"png", "image/png")]
+
+    return await turns_of(list(path), files or {}, skills or {}, read, author)
+
+
+# ---- the system prompt ----
+
+
+def test_the_system_prompt_has_only_what_there_is():
+    plain = system_prompt(UserSettings(), None, [], [])
+    assert plain == context.BASE_PROMPT
+    full = system_prompt(
+        UserSettings(about="A baker", instructions="Be brief"),
+        Project(name="Bread", instructions="Use grams"),
+        ["recipes.pdf"],
+        [SkillText("proof", "Proofing dough", "Wait two hours")],
+    )
+    for told in ("A baker", "Be brief", "'Bread'", "Use grams", "- recipes.pdf", "- proof: Proofing dough"):
+        assert told in full
+    assert "Wait two hours" not in full, "the model loads a skill when it needs it"
+
+
+def test_the_date_and_memories_are_told_once_until_they_change():
+    first = context.current_context(CHRISTMAS, ["Has a dog"], [])
+    assert first.startswith("Today is Thursday, 24 December 2026.") and "- Has a dog" in first
+    path = [user("hi", context=first), reply("hello")]
+    assert context.current_context(CHRISTMAS, ["Has a dog"], path) is None
+    assert "cat" in context.current_context(CHRISTMAS, ["Has a cat"], path)
+    assert "25 December" in context.current_context(CHRISTMAS.replace(day=25), ["Has a dog"], path)
+
+
+# ---- the chat as turns ----
+
+
+async def test_a_picture_without_a_word_adds_no_empty_text():
+    file = File(id=new_id(), name="cat.png", kind="image")
+    part = {"type": "file", "file_id": str(file.id), "name": "cat.png"}
+    [turn] = await turns(user(part), files={file.id: file})
+    assert turn.blocks == [Text("[cat.png]"), Image(b"png", "image/png")]
+
+
+async def test_a_deleted_file_leaves_its_name():
+    part = {"type": "file", "file_id": str(uuid.uuid4()), "name": "cat.png"}
+    [turn] = await turns(user(part, "Who is this?"))
+    assert turn.blocks == [Text("[cat.png: this file was deleted]"), Text("Who is this?")]
+
+
+async def test_what_changes_comes_last_so_the_beginning_stays_the_same():
+    skill = SkillText("proof", "", "Wait two hours")
+    quote = {"type": "quote", "text": "one\ntwo"}
+    [turn] = await turns(
+        user({"type": "skill", "name": "proof"}, quote, "Why?", context="Today"), skills={"proof": skill}
+    )
+    assert turn.blocks[0].text == '<skill name="proof">\nWait two hours\n</skill>'
+    assert turn.blocks[1].text == "> one\n> two\n\nWhy?\n\n<context>\nToday\n</context>"
+
+
+async def test_an_empty_reply_is_left_out_and_the_questions_around_it_join():
+    assert await turns(user("one"), reply(), user("two")) == [UserTurn([Text("one"), Text("two")])]
+
+
+async def test_tool_steps_come_back_as_calls_with_their_results():
+    picture = File(id=new_id(), name="chart.png", kind="image")
+    call = {"type": "tool", "id": "call_0", "name": "draw", "input": {"x": 1}, "status": "done", "output": "drawn"}
+    failed = call | {"status": "error", "output": "no ink", "step": 1}
+    message = reply("First.", call | {"step": 0, "files": [str(picture.id)]}, failed)
+    [_, turn] = await turns(user("draw"), message, files={picture.id: picture})
+    first, second = turn.steps
+    assert (first.text, first.calls[0].name, first.calls[0].input) == ("First.", "draw", {"x": 1})
+    assert first.outcomes[0].blocks == [Text("drawn"), Text("[chart.png]"), Image(b"png", "image/png")]
+    assert not first.outcomes[0].failed and second.outcomes[0].failed
+    assert first.calls[0].id == first.outcomes[0].call_id != second.calls[0].id
+
+
+async def test_ids_and_replay_are_kept_for_the_model_that_made_them_only():
+    call = {"type": "tool", "id": "toolu_1", "name": "look", "input": {}, "status": "done", "output": "x", "step": 0}
+    message = reply(call, replay={"author": "me", "steps": [{"signed": 1}, None]})
+    [_, own] = await turns(user("?"), message)
+    assert (own.steps[0].calls[0].id, own.steps[0].replay) == ("toolu_1", {"signed": 1})
+    [_, foreign] = await turns(user("?"), message, author="another")
+    assert foreign.steps[0].calls[0].id != "toolu_1" and foreign.steps[0].replay is None
+
+
+# ---- making room ----
+
+
+def words(count: int) -> str:
+    return "x" * int(count * tokens.BYTES_PER_TOKEN)
+
+
+def talk(pairs: int, size: int = 100) -> list:
+    return [
+        turn
+        for number in range(pairs)
+        for turn in (UserTurn([Text(f"{number} {words(size)}")]), ReplyTurn([Step(text=words(size))]))
+    ]
+
+
+def test_a_chat_that_fits_or_has_no_known_limit_is_left_alone():
+    chat = talk(3)
+    assert fit(chat, 10_000).turns is chat
+    assert fit(chat, None).left_out == 0
+
+
+def test_the_oldest_turns_go_first_and_the_rest_begins_with_a_question():
+    chat = [*talk(10), UserTurn([Text("newest")])]
+    fitted = fit(chat, 1_000)
+    assert sum(tokens.of_turn(turn) for turn in fitted.turns) <= 1_000
+    assert isinstance(fitted.turns[0], UserTurn) and fitted.turns[-1] == chat[-1]
+    assert fitted.turns == chat[fitted.left_out :]
+
+
+def test_the_cut_stays_put_while_the_chat_grows_so_the_beginning_can_be_reused():
+    cuts = [fit([*talk(pairs), UserTurn([Text("next")])], 2_000).left_out for pairs in range(12, 21)]
+    assert cuts == sorted(cuts)
+    assert len(set(cuts)) <= 5, "nine more messages must not move the cut nine times"
+
+
+def test_the_newest_question_stays_even_when_it_is_too_long_by_itself():
+    fitted = fit([*talk(2), UserTurn([Text(words(5_000))])], 1_000)
+    assert (len(fitted.turns), fitted.left_out) == (1, 4)
+
+
+def test_a_reply_with_too_many_results_loses_the_first_ones():
+    def step(number):
+        call = ToolCall(str(number), "look", {})
+        return Step(calls=[call], outcomes=[ToolOutcome(str(number), "look", [Text(words(500))])])
+
+    working = ReplyTurn([step(number) for number in range(6)])
+    fitted = fit([UserTurn([Text("?")]), working], 1_700)
+    results = [step.outcomes[0].blocks[0].text for step in fitted.turns[-1].steps]
+    assert results[0] == context.LEFT_OUT and results[-1] == words(500)
+    assert sum(tokens.of_turn(turn) for turn in fitted.turns) <= 1_700
+    assert [step.calls for step in fitted.turns[-1].steps] == [step.calls for step in working.steps]
+
+
+@pytest.mark.parametrize(
+    ("model", "own_limit", "room"),
+    [
+        (ModelInfo(id="unknown"), None, None),
+        (ModelInfo(id="small", context=8_000), None, 6_000),
+        (ModelInfo(id="large", context=200_000), None, 184_000),
+        (ModelInfo(id="short", context=200_000, max_output=4_000), None, 196_000),
+        (ModelInfo(id="large", context=200_000), 8_000, 6_000),
+    ],
+)
+def test_room_is_what_the_reply_and_the_instructions_leave(model, own_limit, room):
+    found = room_for_turns(model, "", [], own_limit)
+    assert found == (room if room is None else room - tokens.of_text(""))
+    if room:
+        tool = ToolSpec("look", "Looks something up", {"type": "object"})
+        assert room_for_turns(model, "Be brief", [tool], own_limit) < found

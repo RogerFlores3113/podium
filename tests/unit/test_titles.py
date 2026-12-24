@@ -1,0 +1,32 @@
+"""Names for chats."""
+
+import pytest
+
+from app.runs.titles import clean
+from app.services.chats import title_from
+
+
+@pytest.mark.parametrize(
+    ("written", "title"),
+    [
+        ("Sourdough for beginners", "Sourdough for beginners"),
+        ('"Sourdough for beginners."', "Sourdough for beginners"),
+        ("Title: **Sourdough**\n\nThis title is short.", "Sourdough"),
+        ("\n\n「パンの作り方」", "「パンの作り方」"),
+        ("", None),
+        ("  \n ", None),
+        (
+            "Sure, here is a title that sums up everything that was said in this chat so far, in some detail: Bread",
+            None,
+        ),
+    ],
+)
+def test_only_the_name_itself_is_taken_from_what_a_model_writes(written, title):
+    assert clean(written) == title
+
+
+def test_the_first_words_are_cut_between_words():
+    assert title_from("  How do I\nbake bread?  ") == "How do I bake bread?"
+    long = title_from("How do I bake a loaf of bread that stays fresh for more than a week, please?")
+    assert long == "How do I bake a loaf of bread that stays fresh for more…"
+    assert title_from("   ") is None

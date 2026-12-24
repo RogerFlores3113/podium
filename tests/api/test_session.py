@@ -1,0 +1,55 @@
+"""Signing in, and what the interface loads first."""
+
+import pytest
+
+from app import appkey
+from app.auth import new_launch_code
+from app.config import settings
+
+
+async def test_a_launch_code_works_once(visitor):
+    code = new_launch_code()
+    first = await visitor.post("/api/session", json={"code": code})
+    visitor.headers["Authorization"] = f"Bearer {first.json()['token']}"
+    assert (await visitor.get("/api/me")).status_code == 200
+    again = await visitor.post("/api/session", json={"code": code})
+    assert again.status_code == 401
+    assert "podium open" in again.json()["error"]["message"]
+
+
+async def test_a_password_signs_in_where_one_is_set(visitor, monkeypatch):
+    assert (await visitor.post("/api/session", json={"password": ""})).status_code == 401
+    monkeypatch.setattr(settings, "podium_password", "open sesame")
+    assert (await visitor.get("/api/welcome")).json()["takes_password"]
+    assert (await visitor.post("/api/session", json={"password": "wrong"})).status_code == 401
+    assert (await visitor.post("/api/session", json={"password": "open sesame"})).json()["token"]
+
+
+async def test_me_has_everything_the_interface_starts_with(client):
+    me = (await client.get("/api/me")).json()
+    assert (me["user_id"], me["guest"]) == ("local", False)
+    assert me["abilities"] == {"connections": True, "mcp_programs": True, "modules": True}
+    assert me["settings"]["memory"] is True
+    assert appkey.verify("files", me["files_key"])["user"] == "local"
+
+
+async def test_a_change_of_settings_keeps_the_rest(client):
+    await client.patch("/api/settings", json={"about": "A baker", "ui": {"theme": "ocean", "size": 2}})
+    changed = (await client.patch("/api/settings", json={"memory": False, "ui": {"theme": None}})).json()
+    assert (changed["about"], changed["memory"], changed["ui"]) == ("A baker", False, {"size": 2})
+    assert (await client.get("/api/me")).json()["settings"] == changed
+
+
+@pytest.mark.parametrize("wrong", [{"name_chats": "never"}, {"tool_rules": {"x": "perhaps"}}, {"memory": "sure"}])
+async def test_a_setting_that_makes_no_sense_is_refused(client, wrong):
+    assert (await client.patch("/api/settings", json=wrong)).status_code == 422
+
+
+async def test_health_proves_which_podium_answers(visitor):
+    first = (await visitor.get("/api/health", params={"nonce": "a"})).json()
+    second = (await visitor.get("/api/health", params={"nonce": "b"})).json()
+    assert first["proof"] != second["proof"] and first["version"]
+
+
+async def test_the_local_podium_has_no_guests(visitor):
+    assert (await visitor.post("/api/guest/session")).status_code == 404
