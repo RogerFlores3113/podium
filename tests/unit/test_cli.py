@@ -179,6 +179,47 @@ def test_a_backup_can_be_made_while_podium_runs_and_restored_when_it_is_closed(s
     assert sign_in(again.read_link()).status_code == 200
 
 
+def test_a_restore_that_was_killed_is_finished_by_the_next_start(start, tmp_path, data_dir):
+    asyncio.run(prepared())
+    (data_dir / "restoring").mkdir()
+    os.replace(data_dir / "podium.db", data_dir / "restoring" / "podium.db")
+    size = (data_dir / "restoring" / "podium.db").stat().st_size
+    podium = start("--port", str(free_port()), PODIUM_DATA_DIR=str(data_dir))
+    podium.read_link()
+    assert (data_dir / "podium.db").stat().st_size >= size and not (data_dir / "restoring").exists()
+
+
+def test_another_app_does_not_open_the_data_in_the_middle_of_a_restore(data_dir, monkeypatch, capsys):
+    from app.mcp import stdio
+
+    (paths.data_dir() / "restoring").mkdir()
+    monkeypatch.setattr(stdio, "run", lambda: 0 if not (data_dir / "restoring").exists() else 7)
+    with paths.folder_lock().acquire(blocking=False):
+        assert cli.main(["mcp"]) == 1
+    told = capsys.readouterr()
+    assert "is being restored" in told.err and told.out == "", "stdout belongs to the other app"
+    assert cli.main(["mcp"]) == 0
+    assert capsys.readouterr().out == ""
+
+
+def test_a_restore_that_cannot_go_on_does_not_start_an_empty_podium(monkeypatch, capsys):
+    def held(_):
+        raise PermissionError(13, "Another program holds this file")
+
+    monkeypatch.setattr(backup, "finish_restore", held)
+    assert cli.start("127.0.0.1", free_port(), browser=False) == 1
+    assert "Another program holds this file" in capsys.readouterr().err
+
+
+def test_stopping_a_backup_is_no_crash(tmp_path, monkeypatch, capsys):
+    def stopped(*_):
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(backup, "save", stopped)
+    assert cli.main(["backup", str(tmp_path)]) == 1
+    assert capsys.readouterr().err == "Stopped before it was done.\n"
+
+
 def test_a_backup_without_a_name_goes_into_the_current_folder(tmp_path, monkeypatch, capsys):
     asyncio.run(prepared())
     monkeypatch.chdir(tmp_path)
@@ -238,6 +279,24 @@ def test_the_next_port_is_used_when_the_usual_one_is_taken():
     with cli.listen("127.0.0.1", port) as first, cli.listen("127.0.0.1", port) as second:
         assert first.getsockname()[1] == port
         assert port < second.getsockname()[1] <= port + 9
+
+
+def test_the_last_port_has_no_next_one():
+    with cli.listen("127.0.0.1", cli.LAST_PORT), cli.listen("127.0.0.1", cli.LAST_PORT) as other:
+        assert other.getsockname()[1] != cli.LAST_PORT
+
+
+@pytest.mark.parametrize("port", ["99999", "-1", "web"])
+def test_a_port_that_cannot_be_is_refused_with_a_sentence(capsys, port):
+    with pytest.raises(SystemExit) as ended:
+        cli.main([f"--port={port}"])
+    assert ended.value.code == 2 and "Choose a number up to 65535" in capsys.readouterr().err
+
+
+def test_an_address_of_another_computer_cannot_be_listened_on(monkeypatch, capsys):
+    monkeypatch.setattr(settings, "podium_password", "a long password")
+    assert cli.start("192.0.2.1", free_port(), browser=False) == 1
+    assert "cannot listen on 192.0.2.1" in capsys.readouterr().err
 
 
 async def test_ending_podium_saves_a_reply_that_is_still_being_written(monkeypatch):

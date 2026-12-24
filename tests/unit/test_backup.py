@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+import os
 import sqlite3
 import stat
 import sys
@@ -151,6 +152,26 @@ def test_a_backup_that_breaks_off_leaves_nothing_behind(folder, tmp_path, monkey
     assert everything_in(folder) == before
 
 
+def test_a_backup_leaves_the_files_beside_it_alone(folder, tmp_path):
+    (tmp_path / "saved.zip.partial").write_bytes(b"of another program")
+    backup.save(folder, tmp_path / "saved.zip")
+    assert (tmp_path / "saved.zip.partial").read_bytes() == b"of another program"
+
+
+def test_two_backups_to_the_same_name_do_not_write_into_each_other(folder, tmp_path, monkeypatch):
+    add_files, saved = backup._add_files, tmp_path / "saved.zip"
+
+    def second_one_in_between(package, data_dir):
+        monkeypatch.setattr(backup, "_add_files", add_files)
+        backup.save(folder, saved)
+        return add_files(package, data_dir)
+
+    monkeypatch.setattr(backup, "_add_files", second_one_in_between)
+    assert backup.save(folder, saved) == saved
+    backup.restore(folder, saved)
+    assert titles(folder / "podium.db") == ["Bread"]
+
+
 def test_a_file_deleted_while_the_backup_runs_is_left_out(folder, tmp_path, monkeypatch):
     listed = backup._stored_files
     monkeypatch.setattr(backup, "_stored_files", lambda folder: [*listed(folder), f"files/ab/{'ab' * 32}"])
@@ -289,6 +310,28 @@ def test_a_backup_with_a_flipped_byte_changes_nothing(folder, saved):
     assert everything_in(folder) == before
 
 
+@pytest.mark.parametrize("damage", ["a version nobody knows", "a name in no script", "contents packed with LZMA"])
+def test_a_zip_python_cannot_read_is_refused_with_a_sentence(folder, saved, tmp_path, damage):
+    broken = tmp_path / "broken.zip"
+    with zipfile.ZipFile(saved) as old, zipfile.ZipFile(broken, "w", zipfile.ZIP_LZMA) as new:
+        for name in old.namelist():
+            new.writestr("\u00e9" if name == "podium.db" and "script" in damage else name, old.read(name))
+    data = bytearray(broken.read_bytes())
+    entry = data.index(b"PK\x01\x02")
+    match damage:
+        case "a version nobody knows":
+            data[entry + 6] = 176
+        case "a name in no script":
+            data[data.index("\u00e9".encode(), entry)] = 0xFF
+        case _:
+            data[60:90] = bytes(30)
+    broken.write_bytes(data)
+    before = everything_in(folder)
+    with pytest.raises(backup.BackupProblem, match="damaged"):
+        backup.restore(folder, broken)
+    assert everything_in(folder) == before
+
+
 def test_a_backup_cannot_write_outside_of_the_folder(folder, saved, tmp_path):
     with zipfile.ZipFile(saved, "a") as package:
         package.writestr("files/../../evil", "x")
@@ -327,7 +370,7 @@ def test_an_older_backup_that_cannot_be_upgraded_changes_nothing(folder, saved, 
     monkeypatch.setattr(schema, "NEWEST", "next")
     monkeypatch.setattr(schema, "_upgrade", upgrade)
     before = everything_in(folder)
-    with pytest.raises(RuntimeError, match="no such column"):
+    with pytest.raises(backup.BackupProblem, match="nothing was changed. The reason: no such column"):
         backup.restore(folder, saved)
     assert everything_in(folder) == before
 
@@ -338,7 +381,7 @@ def test_a_restore_that_breaks_off_puts_everything_back(folder, saved, monkeypat
     move = backup.os.replace
 
     def fails_at_the_new_database(source, target):
-        if target == folder / "podium.db" and ".restore-" in str(source):
+        if target == folder / "podium.db" and source.parent.name == "restoring":
             raise PermissionError(13, "Another program holds this file")
         move(source, target)
 
@@ -347,3 +390,50 @@ def test_a_restore_that_breaks_off_puts_everything_back(folder, saved, monkeypat
         backup.restore(folder, saved)
     assert titles(folder / "podium.db") == ["Bread", "Later"]
     assert everything_in(folder).keys() == before.keys()
+
+
+class Killed(BaseException):
+    """What a process that is killed does not notice either: nothing of it is handled."""
+
+
+@pytest.mark.parametrize("move", range(9))
+def test_a_restore_that_is_killed_is_finished_or_never_happened(folder, tmp_path, monkeypatch, move):
+    """At each of its moves. Without a database the next start would begin an empty Podium."""
+    saved = backup.save(folder, tmp_path / "saved.zip", with_key=True)
+    key = (folder / "app.key").read_bytes()
+    add_chat(folder, "Later")
+    (folder / "app.key").write_bytes(b"n" * 32)
+    for ending in ("-wal", "-shm"):  # as beside a database that was damaged
+        (folder / f"podium.db{ending}").touch()
+    replace, moves = os.replace, []
+
+    def killed_at_one_move(source, target):
+        if len(moves) == move:
+            raise Killed
+        moves.append(target)
+        replace(source, target)
+
+    with monkeypatch.context() as patched, pytest.raises(Killed):
+        patched.setattr(backup, "_let_go_of", lambda database: None)
+        patched.setattr(backup.os, "replace", killed_at_one_move)
+        backup.restore(folder, saved)
+
+    assert backup.finish_restore(folder) == (move > 0)
+    if move == 0:
+        assert titles(folder / "podium.db") == ["Bread", "Later"] and (folder / "app.key").read_bytes() == b"n" * 32
+        return
+    assert titles(folder / "podium.db") == ["Bread"] and (folder / "app.key").read_bytes() == key
+    assert (folder / "files" / store(folder, b"a picture")).read_bytes() == b"a picture"
+    assert not (folder / "podium.db-wal").exists(), "it belongs to the other database"
+    (old,) = folder.glob("backups/*/podium.db")
+    assert titles(old) == ["Bread", "Later"], "nothing is deleted"
+    assert not (folder / "restoring").exists() and not backup.finish_restore(folder)
+
+
+def test_copies_that_killed_backups_and_restores_left_are_removed(folder):
+    for name in (".restore-abc", ".backup-old", ".backup-at-work"):
+        (folder / name).mkdir()
+        (folder / name / "podium.db").write_bytes(b"every chat")
+    os.utime(folder / ".backup-old", (0, 0))
+    backup.finish_restore(folder)
+    assert [path.name for path in folder.glob(".*")] == [".backup-at-work"]

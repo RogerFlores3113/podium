@@ -2,15 +2,18 @@
 
 A backup can be made while Podium runs. Restoring needs it closed, checks and upgrades the whole backup
 beside the data, and only then puts it in place. What was there before is moved aside and never deleted.
+A restore that is killed while it puts things in place is finished by the next start.
 """
 
 import asyncio
 import json
+import lzma
 import os
 import re
 import shutil
 import sqlite3
 import tempfile
+import time
 import zipfile
 import zlib
 from collections.abc import Iterator
@@ -27,6 +30,8 @@ from app.paths import private_dir, private_file
 
 FORMAT, VERSION = "podium-backup", 1
 ABOUT, DATABASE, KEY, FILES = "backup.json", "podium.db", "app.key", "files"
+RESTORING = "restoring"  # the folder with a checked backup while it is put in place
+LEFT_ALONE = 24 * 3600  # seconds after which a copy for a backup cannot be in use any more
 _STORED = re.compile(r"files/[0-9a-f]{2}/[0-9a-f]{64}")  # the storage names contents by their hash
 
 NO_BACKUP = "This is not a Podium backup, or it is damaged. Choose a file that podium backup made."
@@ -42,6 +47,7 @@ DAMAGED = (
     "The database is damaged, so a backup of it could not be restored. "
     "Copy the whole data folder to a safe place, then restore an earlier backup."
 )
+NOT_UPGRADED = "This backup could not be brought up to date, so nothing was changed. The reason: {}"
 NO_KEY = "This Podium has no file app.key to put into the backup. Make the backup without it."
 
 
@@ -79,9 +85,10 @@ def save(data_dir: Path, target: Path, with_key: bool = False) -> Path:
 @contextmanager
 def _new_file(target: Path) -> Iterator[BinaryIO]:
     """It has its name only when it is whole. A crash can leave a draft, never half a backup."""
-    draft = private_file(target.with_name(f"{target.name}.partial"))
+    handle, name = tempfile.mkstemp(prefix="podium-backup-", suffix=".partial", dir=target.parent)
+    draft = Path(name)
     try:
-        with draft.open("wb") as file:
+        with os.fdopen(handle, "wb") as file:
             yield file
             file.flush()
             os.fsync(file.fileno())
@@ -148,24 +155,39 @@ def restore(data_dir: Path, source: Path) -> Path | None:
         raise BackupProblem(f"There is no file {source}.")
     private_dir(data_dir)
     try:
-        with (
-            FileLock(data_dir / "podium.lock").acquire(blocking=False),
-            tempfile.TemporaryDirectory(prefix=".restore-", dir=data_dir) as folder,
-        ):
-            staged = Path(folder)
-            _unpack(source, staged)
-            _bring_up_to_date(staged / DATABASE)
-            _let_go_of(data_dir / DATABASE)
-            return _exchange(data_dir, staged)
+        with FileLock(data_dir / "podium.lock").acquire(blocking=False):
+            finish_restore(data_dir)
+            with tempfile.TemporaryDirectory(prefix=".restore-", dir=data_dir) as folder:
+                staged = Path(folder)
+                _unpack(source, staged)
+                _bring_up_to_date(staged / DATABASE)
+                _let_go_of(data_dir / DATABASE)
+                return _exchange(data_dir, staged)
     except Timeout:
         raise BackupProblem(RUNNING) from None
+
+
+def finish_restore(data_dir: Path) -> bool:
+    """Whether there was one to go on with, because it was killed. Also removes the copies that killed ones left.
+
+    Only for who holds the lock of the folder.
+    """
+    was_cut_off = (data_dir / RESTORING).is_dir()
+    if was_cut_off:
+        _put_in_place(data_dir)
+    for folder in data_dir.glob(".restore-*"):
+        shutil.rmtree(folder, ignore_errors=True)
+    for folder in data_dir.glob(".backup-*"):  # a backup needs no lock, so one can be at work right now
+        if time.time() - folder.stat().st_mtime > LEFT_ALONE:
+            shutil.rmtree(folder, ignore_errors=True)
+    return was_cut_off
 
 
 def _unpack(source: Path, folder: Path) -> None:
     """Everything a backup can have, and nothing else that is in the zip."""
     try:
         package = zipfile.ZipFile(source)
-    except zipfile.BadZipFile:
+    except (zipfile.BadZipFile, NotImplementedError, ValueError):
         raise BackupProblem(NO_BACKUP) from None
     private_dir(folder / FILES)
     try:
@@ -173,7 +195,8 @@ def _unpack(source: Path, folder: Path) -> None:
             files = _checked_files(package)
             for name in (DATABASE, *files, *({KEY} & set(package.namelist()))):
                 _unpack_one(package, name, folder / name)
-    except (zipfile.BadZipFile, zlib.error, EOFError, RuntimeError):  # the last one: a zip with a password
+    # RuntimeError is how Python says that a password is needed.
+    except (zipfile.BadZipFile, zlib.error, lzma.LZMAError, EOFError, RuntimeError, ValueError):
         raise BackupProblem(INCOMPLETE) from None
     if not _is_whole(folder / DATABASE):
         raise BackupProblem(INCOMPLETE)
@@ -223,6 +246,8 @@ def _bring_up_to_date(database: Path) -> None:
         raise BackupProblem(TOO_NEW) from None
     except schema.OtherDatabase:
         raise BackupProblem(NO_BACKUP) from None
+    except Exception as error:  # a full disk, or a step of the upgrade that fails
+        raise BackupProblem(NOT_UPGRADED.format(str(error).partition("\n")[0])) from error
 
 
 def _let_go_of(database: Path) -> None:
@@ -242,14 +267,25 @@ def _let_go_of(database: Path) -> None:
 
 
 def _exchange(data_dir: Path, staged: Path) -> Path | None:
-    """All of it, or nothing."""
-    new = [name for name in (FILES, KEY, DATABASE) if (staged / name).exists()]
-    old = [name for name in (*new, f"{DATABASE}-wal", f"{DATABASE}-shm") if (data_dir / name).exists()]
-    aside = None
-    if old:
-        backups = private_dir(data_dir / "backups")
-        aside = Path(tempfile.mkdtemp(prefix=f"before-restore-{datetime.now():%Y%m%d-%H%M%S}-", dir=backups))
-    moves = [(data_dir / name, aside / name) for name in old] + [(staged / name, data_dir / name) for name in new]
+    """All of it, or nothing. Once the folder has its new name, the next start goes on where this one was killed."""
+    os.replace(staged, data_dir / RESTORING)
+    try:
+        return _put_in_place(data_dir)
+    except OSError:
+        os.replace(data_dir / RESTORING, staged)
+        raise
+
+
+def _put_in_place(data_dir: Path) -> Path | None:
+    """What is still in the folder has not been put in place, so what stands there is the old one."""
+    waiting = data_dir / RESTORING
+    new = [name for name in (FILES, KEY, DATABASE) if (waiting / name).exists()]
+    old = {name: [one for one in (name, f"{name}-wal", f"{name}-shm") if (data_dir / one).exists()] for name in new}
+    aside = _folder_for_old(data_dir) if any(old.values()) else None
+    moves = []
+    for name in new:
+        moves += [(data_dir / one, aside / one) for one in old[name]]
+        moves.append((waiting / name, data_dir / name))
     done = []
     try:
         for source, target in moves:
@@ -261,4 +297,10 @@ def _exchange(data_dir: Path, staged: Path) -> Path | None:
         if aside:
             aside.rmdir()
         raise
+    shutil.rmtree(waiting, ignore_errors=True)
     return aside
+
+
+def _folder_for_old(data_dir: Path) -> Path:
+    prefix = f"before-restore-{datetime.now():%Y%m%d-%H%M%S}-"
+    return Path(tempfile.mkdtemp(prefix=prefix, dir=private_dir(data_dir / "backups")))

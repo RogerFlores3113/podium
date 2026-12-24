@@ -27,6 +27,7 @@ from app.launch import is_ours, new_launch_code
 logger = logging.getLogger("podium")
 
 LOOPBACK = {"127.0.0.1", "localhost", "::1", "[::1]"}
+LAST_PORT = 65535
 START_SECONDS = 15  # how long another start may take before this one gives up on it
 STOP_SECONDS = 3  # for what is still being sent when Podium ends
 
@@ -37,6 +38,8 @@ def main(arguments: list[str] | None = None) -> int:
         print(paths.data_dir())
         return 0
     if options.command == "mcp":
+        if not _may_open_data():
+            return 1
         from app.mcp import stdio
 
         return stdio.run()
@@ -61,7 +64,7 @@ def main(arguments: list[str] | None = None) -> int:
 
 def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="podium", description="Your own chat app for any model.")
-    parser.add_argument("--port", type=int, default=settings.podium_port, help="default: %(default)s")
+    parser.add_argument("--port", type=_port, default=settings.podium_port, help="default: %(default)s")
     parser.add_argument("--host", default=settings.podium_host, help="another address needs PODIUM_PASSWORD")
     parser.add_argument("--no-browser", dest="browser", action="store_false", help="print the link instead")
     commands = parser.add_subparsers(dest="command", metavar="command")
@@ -77,6 +80,12 @@ def _parser() -> argparse.ArgumentParser:
     return parser
 
 
+def _port(typed: str) -> int:
+    if not typed.isdecimal() or int(typed) > LAST_PORT:
+        raise argparse.ArgumentTypeError(f"{typed} is no port. Choose a number up to {LAST_PORT}.")
+    return int(typed)
+
+
 # ---- starting ----
 
 
@@ -87,7 +96,13 @@ def start(host: str, port: int, browser: bool) -> int:
     if host not in LOOPBACK and not settings.podium_password:
         print(f"Other computers can reach {host}. Set PODIUM_PASSWORD first.", file=sys.stderr)
         return 1
-    listening = listen(host, port)
+    if not _finish_restore():
+        return 1
+    try:
+        listening = listen(host, port)
+    except OSError as error:
+        print(f"Podium cannot listen on {host}: {error.strerror or error}.", file=sys.stderr)
+        return 1
     chosen = listening.getsockname()[1]
     if chosen != port:
         print(f"Port {port} is taken by another program, so Podium uses {chosen}.")
@@ -129,7 +144,7 @@ def listen(host: str, port: int) -> socket.socket:
     The search is in order because browsers keep what they stored by address and port.
     """
     family = socket.AF_INET6 if ":" in host else socket.AF_INET
-    for candidate in (*range(port, port + 10), 0):
+    for candidate in (*range(port, min(port + 10, LAST_PORT + 1)), 0):
         listening = socket.socket(family, socket.SOCK_STREAM)
         # On Windows the usual option would let two programs share a port, and this one forbids it.
         option = socket.SO_EXCLUSIVEADDRUSE if sys.platform == "win32" else socket.SO_REUSEADDR
@@ -178,6 +193,8 @@ def _in_words(work: Callable[[argparse.Namespace], None], options: argparse.Name
         print(problem, file=sys.stderr)
     except OSError as error:
         print(f"That did not work: {error.strerror or error}. Nothing was changed.", file=sys.stderr)
+    except KeyboardInterrupt:
+        print("Stopped before it was done.", file=sys.stderr)
     else:
         return 0
     return 1
@@ -202,6 +219,36 @@ def restore(options: argparse.Namespace) -> None:
     print("Your backup is restored. Start Podium with: podium")
     if before:
         print(f"What was here before is in {before}")
+
+
+def _finish_restore() -> bool:
+    """Before anything opens the data: a restore that was killed can have left it without a database."""
+    from app.services import backup
+
+    try:
+        was_cut_off = backup.finish_restore(paths.data_dir())
+    except OSError as error:
+        print(f"A restore was cut off and cannot go on: {error.strerror or error}.", file=sys.stderr)
+        print("Close other programs that use Podium's data, then start Podium again.", file=sys.stderr)
+        return False
+    if was_cut_off:
+        folder = paths.data_dir() / "backups"
+        print(f"A restore had been cut off. It is done now. What was here before is in {folder}", file=sys.stderr)
+    return True
+
+
+def _may_open_data() -> bool:
+    """For `podium mcp`, which works beside a running Podium and holds no lock."""
+    from app.services import backup
+
+    if not (paths.data_dir() / backup.RESTORING).exists():
+        return True
+    try:
+        with paths.folder_lock().acquire(blocking=False):
+            return _finish_restore()
+    except Timeout:
+        print("A backup is being restored. Try again in a moment.", file=sys.stderr)
+        return False
 
 
 # ---- the browser ----
