@@ -6,10 +6,29 @@ on:
   push:
     branches-ignore: [main]
 
+permissions:
+  contents: read
+
 jobs:
   backend:
-    name: Backend (pytest)
+    name: Backend
     runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    services:
+      # Podium keeps its data in SQLite, and hosted in Postgres. Every test of the database runs on both.
+      postgres:
+        image: pgvector/pgvector:pg16
+        env:
+          POSTGRES_USER: assistant
+          POSTGRES_PASSWORD: assistant_dev
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U assistant"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
 
     steps:
       - uses: actions/checkout@v4
@@ -20,33 +39,45 @@ jobs:
           version: "latest"
 
       - name: Install dependencies
-        run: uv sync --extra dev
+        run: uv sync --frozen --all-extras
 
-      - name: Run tests
+      - name: Lint
+        run: |
+          uv run --no-sync ruff check app scripts tests
+          uv run --no-sync ruff format --check app scripts tests
+
+      - name: Test
         env:
-          DATABASE_URL: postgresql+asyncpg://user:pass@localhost/test
-          OPENAI_API_KEY: sk-test-key
-          GUEST_JWT_SECRET: test-secret-for-ci-only-exactly-32bytes
-        run: uv run pytest tests/ -v
+          PODIUM_TEST_POSTGRES: postgresql+asyncpg://assistant:assistant_dev@localhost:5432/postgres
+        run: uv run --no-sync pytest -n auto -q
 
   frontend:
-    name: Frontend (vitest)
+    name: Frontend
     runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    defaults:
+      run:
+        working-directory: frontend
 
     steps:
       - uses: actions/checkout@v4
 
-      - name: Setup Node
+      - name: Set up Node
         uses: actions/setup-node@v4
         with:
-          node-version: "20"
+          node-version: "24"
           cache: "npm"
           cache-dependency-path: frontend/package-lock.json
 
       - name: Install dependencies
-        working-directory: frontend
         run: npm ci
 
-      - name: Run tests
-        working-directory: frontend
+      - name: Compile and lint
+        run: npm run check
+
+      - name: Test
         run: npm test
+
+      - name: Build
+        run: npm run build
