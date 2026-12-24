@@ -2,6 +2,7 @@ import { call, sentence } from '../../api/client'
 import { changed, setData } from '../../api/data'
 import type { ProjectChanges } from '../../api/schema'
 import type { Project } from '../../api/types'
+import { openChat } from '../../chat/open'
 import { many } from '../../core/format'
 import { navigate } from '../../core/router'
 import { toast } from '../../core/toasts'
@@ -60,6 +61,7 @@ export async function moveChats(ids: string[], project_id: string | null): Promi
   try {
     await call('POST /chats/change', { body: { ids, project_id } })
     changed('/chats', '/projects')
+    for (const id of ids) openChat(id)?.refresh()
   } catch (error) {
     toast(sentence(error), { bad: true })
   }

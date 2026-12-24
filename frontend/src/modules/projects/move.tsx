@@ -6,7 +6,7 @@ import { createOwn } from '../../core/me'
 import { useStore } from '../../core/store'
 import { Button } from '../../ui/button'
 import { Dialog } from '../../ui/dialog'
-import { Rows } from '../../ui/page'
+import { Problem, Rows } from '../../ui/page'
 import { create, moveChats, moveFile } from './actions'
 
 interface Moving {
@@ -40,7 +40,7 @@ export function MoveDialog() {
 }
 
 function Move({ what: { title, from, outside, to }, onClose }: { what: Moving; onClose(): void }) {
-  const { data = [] } = useData('GET /projects')
+  const { data, error, again } = useData('GET /projects')
   const isHere = (project: string) => from.every(one => one === project)
   const move = (project: string | null) => {
     onClose()
@@ -54,7 +54,7 @@ function Move({ what: { title, from, outside, to }, onClose }: { what: Moving; o
         <>
           <Button onClick={onClose}>Cancel</Button>
           <Button
-            kind={data.length ? 'plain' : 'primary'}
+            kind={data?.length === 0 ? 'primary' : 'plain'}
             onClick={() => {
               onClose()
               void create(project => to(project.id))
@@ -65,7 +65,9 @@ function Move({ what: { title, from, outside, to }, onClose }: { what: Moving; o
         </>
       }
     >
-      {data.length > 0 ? (
+      {error && !data && <Problem error={error} again={again} />}
+      {data?.length === 0 && <p className="muted">There is no project yet.</p>}
+      {data && data.length > 0 && (
         <Rows label="Projects">
           {data.map(({ id, name }) => (
             <div key={id} role="listitem">
@@ -83,8 +85,6 @@ function Move({ what: { title, from, outside, to }, onClose }: { what: Moving; o
             </div>
           )}
         </Rows>
-      ) : (
-        <p className="muted">There is no project yet.</p>
       )}
     </Dialog>
   )

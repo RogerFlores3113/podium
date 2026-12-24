@@ -1,4 +1,4 @@
-import { useMemo } from 'react'
+import { useMemo, useState } from 'react'
 import { useData } from '../../api/data'
 import type { Project } from '../../api/types'
 import { chatItems } from '../../chat/menu'
@@ -11,11 +11,14 @@ import { useStaying } from '../../core/leaving'
 import { useSlot } from '../../core/registry'
 import { Link } from '../../core/router'
 import { SidebarButton } from '../../shell/sidebar'
+import { Button } from '../../ui/button'
 import { KeptField } from '../../ui/fields'
 import { Guard } from '../../ui/guard'
 import { MenuButton } from '../../ui/menu'
 import { Nothing, Page, Problem, Row, Rows, Section } from '../../ui/page'
 import { changeProject, itemsFor } from './actions'
+
+const MOST = 500 // chats, as many as the server gives at once
 
 /** A project: a message box for a new chat in it, its chats, and what goes along with each of them. */
 export function ProjectPage({ params }: { params: Record<string, string> }) {
@@ -41,7 +44,10 @@ export function ProjectPage({ params }: { params: Record<string, string> }) {
 
 function Contents({ project }: { project: Project }) {
   const chat = useMemo(() => freshChat({ project_id: project.id, temporary: false }), [project.id])
-  const { data, error, again } = useData('GET /chats', { project_id: project.id })
+  const [isAll, setAll] = useState(false)
+  const { data: newest, error, again } = useData('GET /chats', { project_id: project.id })
+  const all = useData('GET /chats', isAll ? { project_id: project.id, limit: MOST } : null)
+  const data = all.data ?? newest
   const pinned = useStaying(data?.pinned) ?? []
   const others = useStaying(data?.chats) ?? []
   const parts = useSlot('projectPart')
@@ -89,6 +95,13 @@ function Contents({ project }: { project: Project }) {
             ))}
           </Rows>
         )}
+        {all.error && !all.data && <Problem error={all.error} again={all.again} />}
+        {!isAll && data?.more && (
+          <Button className="more" onClick={() => setAll(true)}>
+            Show older chats
+          </Button>
+        )}
+        {all.data?.more && <p className="section-note">Only the newest {MOST} are listed here.</p>}
       </Section>
     </Page>
   )

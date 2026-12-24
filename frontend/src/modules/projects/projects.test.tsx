@@ -2,7 +2,8 @@ import { act, screen, within } from '@testing-library/react'
 import { expect, test } from 'vitest'
 import type { Project } from '../../api/types'
 import { chat } from '../../testing/chats'
-import { settled } from '../../testing/server'
+import { fileOut } from '../../testing/files'
+import { refusal, settled } from '../../testing/server'
 import { withWindow } from '../../testing/window'
 
 const window = withWindow()
@@ -96,4 +97,41 @@ test('a chat says which project it belongs to', async () => {
   await window.visit('/c/1')
   const main = screen.getByRole('main')
   expect((await within(main).findByRole('link', { name: 'Garden' })).getAttribute('href')).toBe('/projects/p')
+})
+
+test('a project with many chats shows the older ones too', async () => {
+  const at = (id: string) => chat(id, { project_id: 'p', updated_at: '2026-12-01T10:00:00Z' })
+  window.server.on('GET /projects', [project('p')]).on('GET /chats', ({ path }) => {
+    if (!path.includes('project_id=p')) return { pinned: [], chats: [], more: false }
+    return path.includes('limit=500') ? { pinned: [], chats: [at('1'), at('2')], more: false } : { pinned: [], chats: [at('1')], more: true }
+  })
+  const user = await window.visit('/projects/p')
+  await user.click(await screen.findByRole('button', { name: 'Show older chats' }))
+  const list = screen.getByRole('list', { name: 'Chats' })
+  expect(await within(list).findByRole('link', { name: 'Chat 2' })).toBeTruthy()
+  expect(within(list).getByRole('link', { name: 'Chat 1' })).toBeTruthy()
+  expect(screen.queryByRole('button', { name: 'Show older chats' })).toBeNull()
+})
+
+test('the chat on the page knows its new project once it was moved', async () => {
+  let where: string | null = null
+  window.server
+    .on('GET /projects', [project('p', { name: 'Garden' })])
+    .on('GET /chats/{chat_id}', () => ({ chat: chat('1', { project_id: where }), messages: [], run_id: null }))
+    .on('POST /chats/change', ({ body }) => ((where = body.project_id), null))
+  const user = await window.visit('/c/1')
+  await user.click(await screen.findByRole('button', { name: 'Chat' }))
+  await user.click(screen.getByRole('menuitem', { name: 'Move to a project' }))
+  await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Garden' }))
+  expect(await within(screen.getByRole('main')).findByRole('link', { name: 'Garden' })).toBeTruthy()
+})
+
+test('projects that could not be loaded are not said to be missing', async () => {
+  window.server.on('GET /projects', () => refusal(500, 'internal', 'The disk is full.')).on('GET /files', [fileOut()])
+  const user = await window.visit('/files')
+  await user.click(screen.getByRole('button', { name: 'Menu of report.pdf' }))
+  await user.click(screen.getByRole('menuitem', { name: 'Move to a project' }))
+  const dialog = within(screen.getByRole('dialog'))
+  expect(dialog.getByText('The disk is full.')).toBeTruthy()
+  expect(dialog.queryByText('There is no project yet.')).toBeNull()
 })
