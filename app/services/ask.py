@@ -2,6 +2,7 @@
 
 import asyncio
 from contextlib import aclosing
+from datetime import date
 
 from app.auth import Identity
 from app.errors import Problem
@@ -21,8 +22,9 @@ async def ask(
     instructions: str,
     question: str,
     seconds: float = 60,
+    day: date | None = None,
 ) -> str:
-    """The answer's text, made with as little thinking as the model allows.
+    """The answer's text, made with as little thinking as the model allows. `day` is as in `usage.add`.
 
     Raises ProviderError when the model refuses, and TimeoutError after `seconds`.
     """
@@ -40,7 +42,8 @@ async def ask(
     finally:
         if used.input or used.output:
             shown = {"input": used.input, "output": used.output, "cached": used.cached}
-            await usage.add(runtime.db, me.user_id, target, model, shown | {"cost": usage.cost_of(model, used)})
+            shown["cost"] = usage.cost_of(model, used)
+            await usage.add(runtime.db, me.user_id, target, model, shown, day=day)
     return "".join(words)
 
 

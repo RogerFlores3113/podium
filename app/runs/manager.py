@@ -4,7 +4,7 @@ import asyncio
 import logging
 import uuid
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import date, datetime
 from functools import partial
 from typing import Literal
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
@@ -114,6 +114,7 @@ class Run:
         replies: list[Message],
         options: RunOptions,
         settings: UserSettings,
+        day: date,
     ):
         self.id = uuid.uuid4()
         self.runtime = runtime
@@ -123,6 +124,7 @@ class Run:
         self.orders = orders
         self.options = options
         self.settings = settings
+        self.day = day  # where the person is
         self.feed = Feed(self._snapshot)
         self.saved = asyncio.Event()  # set when nothing more is written into the replies
         self.replies = [
@@ -286,7 +288,7 @@ class Run:
         if not wanted or chat.settings.get("titled") or reply.message.status != "complete":
             return
         question = next(message for message in self.path if message.role == "user")
-        title = await title_for(self.runtime, self.me, self.settings, chat, question, reply.message)
+        title = await title_for(self.runtime, self.me, self.settings, chat, question, reply.message, self.day)
         async with self.runtime.db.write() as session:
             current = await session.get(Conversation, chat.id)
             if current is None or current.named_by_user:
@@ -330,7 +332,7 @@ class Run:
     async def _add_up(self) -> None:
         for order, reply in zip(self.orders, self.replies, strict=True):
             if used := reply.message.usage:
-                await usage.add(self.runtime.db, self.me.user_id, order.target, order.model, used, replies=1)
+                await usage.add(self.runtime.db, self.me.user_id, order.target, order.model, used, 1, self.day)
 
     async def _save(self) -> None:
         changed = [reply for reply in self.replies if reply.dirty]
@@ -470,7 +472,8 @@ class RunManager:
                 "effort": wanted.replies[0].effort,
                 "options": wanted.options.model_dump(mode="json"),
             }
-        return Run(self._runtime, me, chat, path, orders, replies, wanted.options, settings)
+        day = _local_time(wanted.time_zone).date()
+        return Run(self._runtime, me, chat, path, orders, replies, wanted.options, settings, day)
 
     async def _open_chat(self, session, me: Identity, wanted: NewRun) -> Conversation:
         chat = await session.get(Conversation, wanted.chat_id)

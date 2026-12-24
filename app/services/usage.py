@@ -41,12 +41,23 @@ def cost_of(model: ModelInfo, usage: Usage) -> float | None:
     return dollars / 1_000_000
 
 
-async def add(db: Database, user_id: str, target: Target, model: ModelInfo, used: dict, replies: int = 0) -> None:
-    """`used` has input, output, cached and cost, as a message shows them."""
+async def add(
+    db: Database,
+    user_id: str,
+    target: Target,
+    model: ModelInfo,
+    used: dict,
+    replies: int = 0,
+    day: date | None = None,
+) -> None:
+    """`used` has input, output, cached and cost, as a message shows them.
+
+    `day` is the date where the person is. Without it, the calendar of the computer Podium runs on counts.
+    """
     names = {"connection": target.name[:100], "model": (model.name or model.id)[:200]}
     insert = (sqlite.insert if db.is_sqlite else postgresql.insert)(UsageDay).values(
         user_id=user_id,
-        day=date.today(),  # the calendar of the computer Podium runs on
+        day=day or date.today(),
         connection_id=target.id,
         model_id=model.id[:200],
         **names,

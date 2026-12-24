@@ -4,15 +4,17 @@ import asyncio
 import json
 import uuid
 from dataclasses import replace
+from datetime import datetime
+from zoneinfo import ZoneInfo
 
 import pytest
-from sqlalchemy import delete, select, update
+from sqlalchemy import delete, func, select, update
 
 from app import tools
 from app.auth import Identity
 from app.db import new_id
 from app.errors import Problem
-from app.models import Connection, Conversation, File, Memory, Message, Project, Skill, User
+from app.models import Connection, Conversation, File, Memory, Message, Project, Skill, UsageDay, User
 from app.providers.base import (
     Done,
     Image,
@@ -78,7 +80,7 @@ class Chat:
         self.id, self.new = new_id(), NewChat(**chat)
         self.last: uuid.UUID | None = None
 
-    async def start(self, text: str | None, *, after="last", parts=None, replies=1, me=ME, **options):
+    async def start(self, text: str | None, *, after="last", parts=None, replies=1, me=ME, time_zone="UTC", **options):
         parent = self.last if after == "last" else after
         message = None
         if text is not None or parts:
@@ -91,6 +93,7 @@ class Chat:
             message=message,
             replies=answers,
             options=RunOptions(**options),
+            time_zone=time_zone,
         )
         run = await self.runtime.runs.start(me, order)
         self.last = answers[0].id
@@ -1109,6 +1112,20 @@ async def test_what_replies_used_is_added_up_and_stays_when_the_chat_goes(chat, 
         [row] = await usage.totals(session, "local")
     assert (row.model, row.connection, row.replies, row.input, row.output) == ("Small", "Scripted", 2, 3_000, 300)
     assert (row.cached, row.unpriced, round(row.cost, 6)) == (1_000, 0, 0.0051)
+
+
+async def test_a_reply_and_the_name_it_gives_count_for_the_day_it_is_where_the_person_is(chat, model, runtime):
+    await with_model_names(runtime)
+    zones = ["Pacific/Kiritimati", "Pacific/Pago_Pago"]  # 25 hours apart, so these are always two days
+    days = {datetime.now(ZoneInfo(zone)).date() for zone in zones}
+    model.will(TextDelta("One."), Usage(input=5), Done("stop"))
+    model.will(TextDelta("A name"), Usage(input=5), Done("stop"))
+    model.will(TextDelta("Two."), Usage(input=5), Done("stop"))
+    for zone in zones:
+        await chat.say("Go", time_zone=zone)
+    async with runtime.db.read() as session:
+        assert set(await session.scalars(select(UsageDay.day))) == days
+        assert await session.scalar(select(func.sum(UsageDay.input))) == 15
 
 
 @pytest.mark.parametrize(
