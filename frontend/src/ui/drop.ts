@@ -1,15 +1,16 @@
 import { useState, type DragEvent } from 'react'
 
-const hasFiles = (data: DataTransfer | null) => data?.types.includes('Files') ?? false
+const FILES = 'Files' // as browsers call them
+const has = (data: DataTransfer | null, type = FILES) => data?.types.includes(type) ?? false
 
-/** Files can be dropped anywhere on the element that gets `events`. `isOver` while they are above it. */
-export function useDrop(take: ((data: DataTransfer) => void) | null) {
+/** Files, or something else of one type, can be dropped anywhere on the element that gets `events`. `isOver` while they are above it. */
+export function useDrop(take: ((data: DataTransfer) => void) | null, type = FILES) {
   const [isOver, setOver] = useState(false)
   return {
     isOver,
     events: {
       onDragOver(event: DragEvent) {
-        if (!take || !hasFiles(event.dataTransfer)) return
+        if (!take || !has(event.dataTransfer, type)) return
         event.preventDefault()
         setOver(true)
       },
@@ -18,7 +19,7 @@ export function useDrop(take: ((data: DataTransfer) => void) | null) {
       },
       onDrop(event: DragEvent) {
         setOver(false)
-        if (!take || !hasFiles(event.dataTransfer)) return
+        if (!take || !has(event.dataTransfer, type)) return
         event.preventDefault()
         take(event.dataTransfer)
       },
@@ -29,7 +30,7 @@ export function useDrop(take: ((data: DataTransfer) => void) | null) {
 /** A file that misses its place must not replace Podium in the window. Gives back what ends it. */
 export function refuseStrayFiles(): () => void {
   const refuse = (event: globalThis.DragEvent) => {
-    if (event.defaultPrevented || !hasFiles(event.dataTransfer)) return
+    if (event.defaultPrevented || !has(event.dataTransfer)) return
     event.preventDefault()
     event.dataTransfer!.dropEffect = 'none'
   }

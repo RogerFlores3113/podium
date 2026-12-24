@@ -1,7 +1,7 @@
 import { call, sentence } from '../../api/client'
 import { changed, setData } from '../../api/data'
 import type { ProjectChanges } from '../../api/schema'
-import type { Project } from '../../api/types'
+import type { Chat, Project } from '../../api/types'
 import { openChat } from '../../chat/open'
 import { many } from '../../core/format'
 import { navigate } from '../../core/router'
@@ -56,15 +56,23 @@ export async function remove(project: Project): Promise<void> {
   }
 }
 
-/** Into a project, or with null out of the one they are in. */
-export async function moveChats(ids: string[], project_id: string | null): Promise<void> {
+/** Into a project, or with null out of the one they are in. False when that did not work. */
+export async function moveChats(ids: string[], project_id: string | null): Promise<boolean> {
   try {
     await call('POST /chats/change', { body: { ids, project_id } })
     changed('/chats', '/projects')
     for (const id of ids) openChat(id)?.refresh()
+    return true
   } catch (error) {
     toast(sentence(error), { bad: true })
+    return false
   }
+}
+
+/** The mouse slips easily, and in the list of chats nothing shows where one went. */
+export async function dropInto(project: Project, { id, project_id }: Pick<Chat, 'id' | 'project_id'>): Promise<void> {
+  if (project.id === project_id || !(await moveChats([id], project.id))) return
+  toast(`Moved to ${project.name}.`, { action: { name: 'Undo', run: () => void moveChats([id], project_id) } })
 }
 
 export async function moveFile(file_id: string, project_id: string | null): Promise<void> {

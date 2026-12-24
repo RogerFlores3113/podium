@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import type { Chat } from '../../api/types'
+import { pickUp } from '../../chat/drag'
 import { chatItems } from '../../chat/menu'
 import { addressOf, answering, preload, unseen } from '../../chat/open'
 import { Link, usePath } from '../../core/router'
@@ -21,6 +22,7 @@ export function ChatRow({ chat }: { chat: Chat }) {
         className="side-row"
         aria-current={isOpen ? 'page' : undefined}
         onPointerEnter={() => preload(chat.id)}
+        onDragStart={event => pickUp(chat, event.dataTransfer)}
         onContextMenu={event => {
           event.preventDefault()
           setPoint(new DOMRect(event.clientX, event.clientY, 0, 0))

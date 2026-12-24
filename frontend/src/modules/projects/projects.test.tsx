@@ -1,8 +1,8 @@
-import { act, screen, within } from '@testing-library/react'
+import { act, fireEvent, screen, within } from '@testing-library/react'
 import { expect, test } from 'vitest'
 import type { Project } from '../../api/types'
 import { chat } from '../../testing/chats'
-import { fileOut } from '../../testing/files'
+import { fileOut, transfer } from '../../testing/files'
 import { refusal, settled } from '../../testing/server'
 import { withWindow } from '../../testing/window'
 
@@ -73,6 +73,40 @@ test('chats are moved into a project and out of it', async () => {
     { ids: ['1'], project_id: 'q' },
     { ids: ['1'], project_id: null },
   ])
+})
+
+test('a chat is dragged from the list onto a project, and goes back when that was a mistake', async () => {
+  window.server
+    .on('GET /projects', [project('p'), project('q', { name: 'Garden' })])
+    .on('GET /chats', { pinned: [], chats: [chat('1', { project_id: 'p' })], more: false })
+    .on('POST /chats/change', null)
+  const user = await window.visit('/')
+  const held = new Map<string, string>()
+  const dataTransfer = { setData: (type: string, value: string) => held.set(type, value), getData: (type: string) => held.get(type) ?? '', get types() { return [...held.keys()] } }
+  const [row, garden] = ['Chat 1', 'Garden'].map(name => within(sidebar()).getByRole('link', { name }))
+  fireEvent.dragStart(row!, { dataTransfer })
+  expect(fireEvent.dragOver(garden!, { dataTransfer })).toBe(false) // it takes chats
+  fireEvent.drop(garden!, { dataTransfer })
+  await act(settled)
+  await user.click(await screen.findByRole('button', { name: 'Undo' }))
+  await act(settled)
+  expect(window.server.to('POST /chats/change').map(asked => asked.body)).toEqual([
+    { ids: ['1'], project_id: 'q' },
+    { ids: ['1'], project_id: 'p' },
+  ])
+})
+
+test('a chat that is dropped on its own project stays there, and other things are not taken', async () => {
+  window.server.on('GET /projects', [project('p')]).on('GET /chats', { pinned: [], chats: [chat('1', { project_id: 'p' })], more: false })
+  await window.visit('/')
+  const held = new Map<string, string>()
+  const dataTransfer = { setData: (type: string, value: string) => held.set(type, value), getData: (type: string) => held.get(type) ?? '', get types() { return [...held.keys()] } }
+  const [row, target] = ['Chat 1', 'Project p'].map(name => within(sidebar()).getByRole('link', { name }))
+  expect(fireEvent.dragOver(target!, { dataTransfer: transfer({ texts: { 'text/plain': 'Hello' } }) })).toBe(true)
+  fireEvent.dragStart(row!, { dataTransfer })
+  fireEvent.drop(target!, { dataTransfer })
+  await act(settled)
+  expect(window.server.to('POST /chats/change')).toEqual([])
 })
 
 test('deleting a project says what happens to its files and chats, and leaves its page', async () => {

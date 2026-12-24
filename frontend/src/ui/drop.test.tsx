@@ -5,8 +5,8 @@ import { refuseStrayFiles, useDrop } from './drop'
 
 const FILES = { dataTransfer: transfer({ files: [new File([''], 'a.txt')] }) }
 
-function Place({ take }: { take: ((data: DataTransfer) => void) | null }) {
-  const { isOver, events } = useDrop(take)
+function Place({ take, type }: { take: ((data: DataTransfer) => void) | null; type?: string }) {
+  const { isOver, events } = useDrop(take, type)
   return (
     <div data-testid="place" {...events}>
       <p>{isOver ? 'Over it' : 'Empty'}</p>
@@ -35,6 +35,15 @@ test('dragged text and places that take nothing are left to the browser', () => 
   rerender(<Place take={null} />)
   expect(fireEvent.drop(screen.getByTestId('place'), FILES)).toBe(true)
   expect(take).not.toHaveBeenCalled()
+})
+
+test('a place for something else than files takes that and no files', () => {
+  const take = vi.fn()
+  render(<Place take={take} type="text/plain" />)
+  expect(fireEvent.drop(screen.getByTestId('place'), FILES)).toBe(true)
+  expect(take).not.toHaveBeenCalled()
+  expect(fireEvent.drop(screen.getByTestId('place'), { dataTransfer: transfer({ texts: { 'text/plain': 'Hey' } }) })).toBe(false)
+  expect(take).toHaveBeenCalledOnce()
 })
 
 test('a file that misses its place does not replace the page, until nobody listens any more', () => {
