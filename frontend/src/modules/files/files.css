@@ -10,6 +10,45 @@
 .files-place .row-link {
   max-width: 100%;
 }
+.files-place .segments {
+  margin-bottom: var(--space-4);
+}
+.file-mark {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  overflow: hidden;
+  border-radius: var(--radius-sm);
+  background: var(--hover);
+  color: var(--muted);
+  font-size: 10px;
+  font-weight: 600;
+  text-transform: uppercase;
+}
+.file-mark img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.row .file-mark {
+  margin-right: calc(-1 * var(--space-1));
+}
+.search-list .menu-item.file-choice {
+  align-items: center;
+}
+.file-choice .file-mark {
+  width: 28px;
+  height: 28px;
+  font-size: 9px;
+}
+.file-choice .note {
+  max-width: 45%;
+}
+.file-error {
+  display: block;
+}
 .passages {
   display: grid;
   gap: var(--space-3);

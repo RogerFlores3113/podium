@@ -1,5 +1,5 @@
 import type { UserEvent } from '@testing-library/user-event'
-import type { FileOut } from '../api/schema'
+import type { FileFound, FileOut } from '../api/schema'
 
 export function fileOut(more: Partial<FileOut> = {}): FileOut {
   return {
@@ -17,6 +17,11 @@ export function fileOut(more: Partial<FileOut> = {}): FileOut {
     created_at: '2026-12-24T10:00:00Z',
     ...more,
   }
+}
+
+/** One of all files, in a chat unless something else is said. */
+export function fileFound(more: Partial<FileFound> = {}): FileFound {
+  return { ...fileOut(), chat_id: 'c1', place: 'Garden', ...more }
 }
 
 /** Answers the system's window for choosing files, which something has just opened. */

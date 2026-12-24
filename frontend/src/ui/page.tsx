@@ -41,9 +41,10 @@ export function Rows({ children, label }: { children: ReactNode; label?: string 
 }
 
 /** One line of a list or of the settings: what it is on the left, what can be done on the right. */
-export function Row({ title, note, children, item }: { title: ReactNode; note?: ReactNode; children?: ReactNode; item?: boolean }) {
+export function Row({ start, title, note, children, item }: { start?: ReactNode; title: ReactNode; note?: ReactNode; children?: ReactNode; item?: boolean }) {
   return (
     <div className="row" role={item ? 'listitem' : undefined}>
+      {start}
       <div className="row-words">
         <div className="row-title">{title}</div>
         {note && <div className="row-note">{note}</div>}

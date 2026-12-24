@@ -3,10 +3,10 @@ import type { OpenChat } from '../../core/module'
 import { createStore } from '../../core/store'
 import { toasts } from '../../core/toasts'
 import { MessageBox } from '../../chat/message-box'
-import { fileOut, transfer } from '../../testing/files'
+import { fileFound, fileOut, transfer } from '../../testing/files'
 import { signInAs } from '../../testing/people'
 import { refusal, settled, withServer } from '../../testing/server'
-import { attach } from './attach'
+import { attach, attachAgain } from './attach'
 import { filesIn, takeFiles, takeLongText } from './intake'
 
 const held = withServer()
@@ -139,4 +139,42 @@ test('a long text goes along as a file, and can be put into the message instead'
   expect(made.state.get().pieces).toEqual([])
   expect(made.text()).toBe(long)
   expect(held.server.to('DELETE /files/{file_id}')).toHaveLength(1)
+})
+
+test('a file that Podium has already goes into the message without being sent again', async () => {
+  held.server.on('POST /files/{file_id}/use', fileOut({ id: 'copy', chat_id: 'c1' }))
+  const made = box()
+  attachAgain(fileFound({ id: 'old', kind: 'image', chat_id: 'c0' }), made)
+  expect(made.state.get().pieces[0]!.picture).toContain('/api/files/old/content')
+  await settled()
+  expect(held.server.to('POST /files/{file_id}/use').map(({ path, body }) => [path, body])).toEqual([['/api/files/old/use', { chat_id: 'c1' }]])
+  expect(made.state.get().pieces).toMatchObject([{ name: 'report.pdf', part: { type: 'file', file_id: 'copy' } }])
+})
+
+test('the same file goes along only once, and stays when somebody chooses it twice', async () => {
+  held.server.on('POST /files/{file_id}/use', fileOut({ id: 'library' })).on('DELETE /files/{file_id}', null)
+  const made = box()
+  attachAgain(fileFound({ id: 'library', chat_id: null }), made)
+  await settled()
+  attachAgain(fileFound({ id: 'library', chat_id: null }), made)
+  await settled()
+  expect(made.state.get().pieces).toHaveLength(1)
+  expect(held.server.to('DELETE /files/{file_id}')).toEqual([])
+})
+
+test('a file that was taken out before Podium had copied it leaves no copy behind', async () => {
+  held.server.on('POST /files/{file_id}/use', fileOut({ id: 'copy' })).on('DELETE /files/{file_id}', null)
+  const made = box()
+  made.remove(attachAgain(fileFound({ id: 'old' }), made))
+  await settled()
+  expect(made.state.get().pieces).toEqual([])
+  expect(held.server.to('DELETE /files/{file_id}').map(({ path }) => path)).toEqual(['/api/files/copy?unsent=true'])
+})
+
+test('a file that was deleted meanwhile says so in the message', async () => {
+  held.server.on('POST /files/{file_id}/use', () => refusal(404, 'not_found', 'This file does not exist any more.'))
+  const made = box()
+  attachAgain(fileFound(), made)
+  await settled()
+  expect(made.state.get().pieces).toMatchObject([{ part: null, problem: 'This file does not exist any more.' }])
 })

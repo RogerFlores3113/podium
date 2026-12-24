@@ -19,6 +19,7 @@ export class FakeServer {
   on(route: Route, reply: Reply): this {
     const [method, path] = route.split(' ') as [string, string]
     this.#replies.unshift([method, new RegExp(`^/api${path.replace(/\{\w+\}/g, '[^/?]+')}(\\?|$)`), route, reply])
+    this.#replies.sort(([, , a], [, , b]) => Number(a.includes('{')) - Number(b.includes('{'))) // /files/all is not a file
     return this
   }
 

@@ -10,7 +10,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Literal
 
-from fastapi import APIRouter, Request
+from fastapi import APIRouter, Query, Request
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, ConfigDict
 from sqlalchemy import Integer, Select, Text, cast, func, select
@@ -23,13 +23,14 @@ from app.api.deps import App, Me
 from app.auth import files_purpose
 from app.config import settings
 from app.errors import Problem, invalid, not_found, signed_out
-from app.models import File, Message
+from app.models import Conversation, File, Message, Project
 from app.runtime import Runtime
 from app.services import files, guests, projects
 from app.services.storage import FolderStorage
 
 router = APIRouter(tags=["files"])
 
+PAGE = 50  # files of a list that has no end
 PATIENCE = 10  # seconds an upload waits for its file to be read
 FORM_BYTES = 10_000  # what the form around the file may add
 BYTES_PER_TOKEN = 4  # close enough for most languages. Counting would mean loading every text for every list
@@ -54,6 +55,19 @@ class FileOut(BaseModel):
     chat_id: uuid.UUID | None  # neither this nor a project: it is in the library
     project_id: uuid.UUID | None
     created_at: datetime
+
+
+class FileFound(FileOut):
+    place: str | None  # the title of its chat, or the name of its project
+
+
+class FilePage(BaseModel):
+    files: list[FileFound]
+    more: bool
+
+
+class FileUse(BaseModel):
+    chat_id: uuid.UUID
 
 
 class FileChanges(BaseModel):
@@ -123,9 +137,45 @@ async def list_files(app: App, me: Me, project_id: uuid.UUID | None = None) -> l
         return [FileOut.model_validate(row) for row in rows]
 
 
+@router.get("/files/all")
+async def find_files(
+    app: App,
+    me: Me,
+    text: str = Query("", max_length=200),
+    in_chats: bool = False,
+    limit: int = Query(PAGE, ge=1, le=1000),
+) -> FilePage:
+    """Those of all chats, of all projects and of the library with this text in their names, newest first."""
+    async with app.db.read() as session:
+        found = await files.everywhere(session, me.user_id, text, in_chats)
+        place = func.coalesce(Conversation.title, Project.name).label("place")
+        rows = await session.execute(
+            _overview(me.user_id)
+            .add_columns(place)
+            .select_from(File)
+            .outerjoin(Conversation, File.conversation_id == Conversation.id)
+            .outerjoin(Project, File.project_id == Project.id)
+            .where(File.id.in_(found[:limit]))
+        )
+        by_id = {row.id: FileFound.model_validate(row) for row in rows}
+    return FilePage(files=[by_id[id] for id in found[:limit] if id in by_id], more=len(found) > limit)
+
+
 @router.get("/files/{file_id}")
 async def get_file(file_id: uuid.UUID, app: App, me: Me) -> FileOut:
     return await _one(app, me.user_id, file_id)
+
+
+@router.post("/files/{file_id}/use")
+async def use_file(file_id: uuid.UUID, body: FileUse, app: App, me: Me) -> FileOut:
+    """The file as a message in this chat can have it: itself when the chat can reach it, else a copy."""
+    async with app.db.write() as session:
+        file = await files.get_file(session, me.user_id, file_id, hold=True)
+        if not await files.reaches(session, body.chat_id, file):
+            await guests.check_room(session, me, file.size)
+            file = await files.copy_into_chat(session, file, body.chat_id)
+    await files.wait_until_read(app, file, PATIENCE)
+    return await _one(app, me.user_id, file.id)
 
 
 @router.patch("/files/{file_id}")

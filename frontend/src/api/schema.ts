@@ -138,6 +138,22 @@ export interface FileChanges {
   project_id?: string | null
 }
 
+export interface FileFound {
+  id: string
+  name: string
+  mime: string
+  kind: "image" | "pdf" | "audio" | "text" | "other"
+  size: number
+  status: "processing" | "ready" | "error"
+  error: string | null
+  page_count: number | null
+  tokens: number | null
+  chat_id: string | null
+  project_id: string | null
+  created_at: string
+  place: string | null
+}
+
 export interface FileOut {
   id: string
   name: string
@@ -153,6 +169,11 @@ export interface FileOut {
   created_at: string
 }
 
+export interface FilePage {
+  files: FileFound[]
+  more: boolean
+}
+
 export interface FilePart {
   type: "file"
   file_id: string
@@ -165,6 +186,10 @@ export interface FilePart {
 export interface FileText {
   text: string
   pages: string[] | null
+}
+
+export interface FileUse {
+  chat_id: string
 }
 
 export interface Found {
@@ -911,10 +936,14 @@ export interface Routes {
   /** A form with `file`, and `chat_id` or `project_id` unless it goes into the library. A chat that does not
    * exist yet is made. A file that takes long to read comes back as "processing". */
   "POST /files": { args: { body: FormData }; answer: FileOut }
+  /** Those of all chats, of all projects and of the library with this text in their names, newest first. */
+  "GET /files/all": { args: { text?: string; in_chats?: boolean; limit?: number }; answer: FilePage }
   "GET /files/{file_id}": { args: { file_id: string }; answer: FileOut }
   "PATCH /files/{file_id}": { args: { file_id: string; body: FileChanges }; answer: FileOut }
   /** With `unsent`, only a file that was added to a message which never went out: no message of its chat has it. */
   "DELETE /files/{file_id}": { args: { file_id: string; unsent?: boolean }; answer: void }
+  /** The file as a message in this chat can have it: itself when the chat can reach it, else a copy. */
+  "POST /files/{file_id}/use": { args: { file_id: string; body: FileUse }; answer: FileOut }
   /** What Podium read in the file. */
   "GET /files/{file_id}/text": { args: { file_id: string }; answer: FileText }
   /** The file itself, for pictures and downloads. Their addresses cannot carry a header, so `key` is the

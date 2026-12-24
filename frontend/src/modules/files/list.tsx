@@ -1,10 +1,12 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import { useData } from '../../api/data'
 import type { FileOut } from '../../api/schema'
 import type { Project } from '../../api/types'
+import { addressOf } from '../../chat/open'
 import { wayOf } from '../../chat/view/composer'
 import { openPanel } from '../../core/layout'
 import { useStaying } from '../../core/leaving'
+import { Link } from '../../core/router'
 import { useStore } from '../../core/store'
 import { Button, IconButton } from '../../ui/button'
 import { useDrop } from '../../ui/drop'
@@ -13,9 +15,11 @@ import { MenuButton } from '../../ui/menu'
 import { Nothing, Problem, Row, Rows, Section } from '../../ui/page'
 import { pickFiles } from '../../ui/pick'
 import { itemsFor } from './actions'
+import { placeOf, useFiles } from './everywhere'
 import { filesIn } from './intake'
 import { arriving, keep, type Arriving } from './keep'
 import { about, isCalled } from './kinds'
+import { Mark } from './mark'
 
 const LOOK_MS = 1500
 const MANY = 12 // from here on a list has to be searched
@@ -47,18 +51,7 @@ export function FileList({ project, nothing }: { project: string | null; nothing
           <Coming key={one.id} file={one} />
         ))}
         {found.map(file => (
-          <Row
-            key={file.id}
-            item
-            title={
-              <button type="button" className="row-link cut-block" onClick={() => openPanel('file', file.id)}>
-                {file.name}
-              </button>
-            }
-            note={<Note file={file} />}
-          >
-            <MenuButton small align="end" label={`Menu of ${file.name}`} items={() => itemsFor(file)} />
-          </Row>
+          <FileRow key={file.id} file={file} />
         ))}
       </Rows>
       {text.trim() && !found.length && <Nothing>No file is called that.</Nothing>}
@@ -66,15 +59,51 @@ export function FileList({ project, nothing }: { project: string | null; nothing
   )
 }
 
-function Note({ file }: { file: FileOut }) {
-  if (file.status === 'processing') return `${about(file)} · Podium is reading it`
-  if (!file.error) return about(file)
+/** Files of all chats, newest first. */
+export function ChatFiles() {
+  const [text, setText] = useState('')
+  const { files, hasMore, more, error, again } = useFiles(text, true)
+  if (!files) return error && <Problem error={error} again={again} />
+  if (!files.length && !text) return <Nothing>What you attach in chats, and what models make there, is listed here.</Nothing>
   return (
     <>
-      {about(file)}
-      <br />
-      <span className={file.status === 'error' ? 'bad' : undefined}>{file.error}</span>
+      <TextField label="Search files" hideLabel placeholder="Search files" value={text} onChange={setText} />
+      <Rows label="Files">
+        {files.map(file => (
+          <FileRow key={file.id} file={file} place={<Link to={addressOf(file.chat_id!)}>{placeOf(file)}</Link>} />
+        ))}
+      </Rows>
+      {!files.length && <Nothing>No file is called that.</Nothing>}
+      {hasMore && (
+        <Button className="more" onClick={more}>
+          Show more
+        </Button>
+      )}
     </>
+  )
+}
+
+function FileRow({ file, place }: { file: FileOut; place?: ReactNode }) {
+  return (
+    <Row
+      item
+      start={<Mark file={file} />}
+      title={
+        <button type="button" className="row-link cut-block" onClick={() => openPanel('file', file.id)}>
+          {file.name}
+        </button>
+      }
+      note={
+        <>
+          {about(file)}
+          {file.status === 'processing' && ' · Podium is reading it'}
+          {place && <> · {place}</>}
+          {file.error && <span className={file.status === 'error' ? 'file-error bad' : 'file-error'}>{file.error}</span>}
+        </>
+      }
+    >
+      <MenuButton small align="end" label={`Menu of ${file.name}`} items={() => itemsFor(file)} />
+    </Row>
   )
 }
 
@@ -86,11 +115,6 @@ function Coming({ file: { name, progress, problem, stop } }: { file: Arriving })
   )
 }
 
-/** Lets the person choose files and keeps them, in a project or in the library. */
-export async function addTo(project: string | null): Promise<void> {
-  keep(await pickFiles({ multiple: true }), project)
-}
-
 /** On the page of a project. */
 export function ProjectFiles({ project }: { project: Project }) {
   const drop = useDrop(data => keep(filesIn(data), project.id))
@@ -99,7 +123,7 @@ export function ProjectFiles({ project }: { project: Project }) {
       <Section
         title="Files"
         action={
-          <Button small onClick={() => void addTo(project.id)}>
+          <Button small onClick={() => void pickFiles({ multiple: true }).then(files => keep(files, project.id))}>
             Add files
           </Button>
         }

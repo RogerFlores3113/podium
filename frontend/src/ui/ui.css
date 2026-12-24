@@ -543,6 +543,10 @@ select.input {
 .form + .rows {
   margin-top: var(--space-5);
 }
+/* A search above what it searches. */
+.field + .rows {
+  margin-top: var(--space-4);
+}
 /* What somebody wrote, among the titles of a list. */
 .plain-words {
   font-weight: 400;

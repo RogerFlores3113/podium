@@ -35,12 +35,12 @@ async def guest(visitor):
     return visitor
 
 
-async def ask(guest, model_id=None, replies=1) -> dict:
-    """Asks in a new chat. Returns the answer of the server."""
+async def ask(guest, model_id=None, replies=1, chat_id=None) -> dict:
+    """Asks in a new chat, or in this one. Returns the answer of the server."""
     [connection] = (await guest.get("/api/connections")).json()
     model = {"connection_id": connection["id"], "model_id": model_id or connection["models"][0]["id"]}
     body = {
-        "chat_id": str(uuid.uuid4()),
+        "chat_id": chat_id or str(uuid.uuid4()),
         "message": {"id": str(uuid.uuid4()), "parts": [{"type": "text", "text": "Hi"}]},
         "replies": [{"id": str(uuid.uuid4()), "model": model} for _ in range(replies)],
     }
@@ -107,6 +107,27 @@ async def test_a_guest_can_keep_only_so_much(guest, monkeypatch):
     refused = await guest.post("/api/files", files={"file": ("b.txt", b"123")})
     assert (refused.status_code, refused.json()["error"]["kind"]) == (413, "guest_limit_reached")
     assert (await guest.post("/api/files", files={"file": ("c.txt", b"12")})).status_code == 200
+
+
+async def test_copies_count_like_other_files_of_a_guest(guest, model, monkeypatch):
+    chat_id = str(uuid.uuid4())
+    form = {"files": {"file": ("a.txt", b"12345678")}, "data": {"chat_id": chat_id}}
+    file = (await guest.post("/api/files", **form)).json()
+    model.will(TextDelta("Hello"), Done("stop"))
+    await ask(guest, chat_id=chat_id)
+    [message, _] = (await guest.get(f"/api/chats/{chat_id}")).json()["messages"]
+
+    async def copies() -> list[int]:
+        return [
+            (await guest.post(f"/api/files/{file['id']}/use", json={"chat_id": str(uuid.uuid4())})).status_code,
+            (await guest.post(f"/api/chats/{chat_id}/copy", json={"message_id": message["id"]})).status_code,
+        ]
+
+    monkeypatch.setattr(guests, "FILES", 15)
+    assert await copies() == [413, 413]
+    assert (await guest.post(f"/api/files/{file['id']}/use", json={"chat_id": chat_id})).status_code == 200
+    monkeypatch.setattr(guests, "FILES", 24)
+    assert await copies() == [200, 200]
 
 
 async def test_one_place_cannot_send_guests_without_end(visitor, runtime, monkeypatch):

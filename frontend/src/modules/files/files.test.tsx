@@ -1,11 +1,11 @@
 import { act, fireEvent, screen, within } from '@testing-library/react'
 import { afterEach, expect, test, vi } from 'vitest'
 import { changed } from '../../api/data'
-import type { FileOut } from '../../api/schema'
+import type { FileFound, FileOut } from '../../api/schema'
 import type { Project } from '../../api/types'
 import { panel } from '../../core/layout'
 import { endToasts } from '../../core/toasts'
-import { chooseFiles, fileOut, transfer } from '../../testing/files'
+import { chooseFiles, fileFound, fileOut, transfer } from '../../testing/files'
 import { someone } from '../../testing/people'
 import { refusal, settled } from '../../testing/server'
 import { withWindow } from '../../testing/window'
@@ -24,7 +24,7 @@ const project: Project = {
   updated_at: '2026-12-24T10:00:00Z',
 } as Project
 const text = (name: string) => new File(['Tea'], name, { type: 'text/plain' })
-const rows = () => screen.getAllByRole('listitem').map(row => row.textContent)
+const rows = () => screen.getAllByRole('listitem').map(row => row.querySelector('.row-words')!.textContent)
 
 test('files are chosen, listed on their way, and there when Podium has them', async () => {
   let answer = (_file: FileOut) => {}
@@ -257,13 +257,84 @@ test('files go into the message from the menu, by pasting and by dropping', asyn
   expect(await screen.findByRole('complementary', { name: 'one.txt' })).toBeTruthy()
 })
 
-test('the search window finds files by name', async () => {
-  window.server.on('GET /files', [fileOut()]).on('GET /search', { chats: [], messages: [] }).on('GET /files/{file_id}', fileOut())
+/** A server that finds files in all places by their names. */
+function withFiles(...files: FileFound[]): void {
+  window.server.on('GET /files/all', ({ path }) => {
+    const asked = new URL(path, 'http://podium').searchParams
+    const found = files.filter(({ name, chat_id }) => name.toLowerCase().includes(asked.get('text')!) && (chat_id || asked.get('in_chats') !== 'true'))
+    const limit = Number(asked.get('limit') ?? 50)
+    return { files: found.slice(0, limit), more: found.length > limit }
+  })
+}
+
+test('the search window finds the files of every chat by name', async () => {
+  withFiles(fileFound(), fileFound({ id: 'f2', name: 'plan.pdf' }))
+  window.server.on('GET /search', { chats: [], messages: [] }).on('GET /files/{file_id}', fileOut())
   const user = await window.visit('/')
   await user.keyboard('{Control>}k{/Control}')
   await user.keyboard('repo')
-  await user.click(await screen.findByRole('option', { name: /report\.pdf/ }))
+  await user.click(await screen.findByRole('option', { name: /^report\.pdf.*Garden/ }))
   expect(panel.get()).toEqual({ id: 'file', value: 'f1' })
+})
+
+test('a file from an earlier chat goes into the message, found by typing', async () => {
+  withFiles(fileFound({ id: 'f1' }), fileFound({ id: 'f2', name: 'beans.csv', chat_id: null, place: null }))
+  window.server.on('POST /files/{file_id}/use', ({ path }) => fileOut({ id: path.split('/')[3], name: 'beans.csv' }))
+  const user = await window.visit('/')
+  await user.click(screen.getByRole('button', { name: 'Add' }))
+  await user.click(screen.getByRole('menuitem', { name: 'Add an earlier file' }))
+  const chooser = within(await screen.findByRole('dialog', { name: 'Earlier files' }))
+  expect(chooser.getAllByRole('option').map(option => option.textContent)).toEqual([expect.stringMatching(/report\.pdf.*Garden/), expect.stringMatching(/beans\.csv.*Files/)])
+  await user.keyboard('bea')
+  expect(chooser.getAllByRole('option')).toHaveLength(1)
+  await user.keyboard('{Enter}')
+  await act(() => new Promise(resolve => setTimeout(resolve)))
+  await act(settled)
+  expect(screen.queryByRole('dialog')).toBeNull()
+  expect(within(screen.getByRole('list', { name: 'Goes along with the message' })).getByRole('listitem').textContent).toBe('beans.csv340 KB')
+  expect(document.activeElement).toBe(screen.getByRole('textbox', { name: 'Message' }))
+})
+
+test('earlier files that are not there, or could not be asked for, are not a blank window', async () => {
+  withFiles()
+  const user = await window.visit('/')
+  const open = async () => {
+    await user.click(screen.getByRole('button', { name: 'Add' }))
+    await user.click(screen.getByRole('menuitem', { name: 'Add an earlier file' }))
+    return within(await screen.findByRole('dialog', { name: 'Earlier files' }))
+  }
+  expect((await open()).getByText('No file yet.')).toBeTruthy()
+  window.server.on('GET /files/all', () => refusal(500, 'internal', 'The disk is full.'))
+  await user.keyboard('x')
+  expect(await screen.findByText('The disk is full.')).toBeTruthy()
+})
+
+test('the files of all chats have a page, with the way to each chat', async () => {
+  withFiles(...Array.from({ length: 51 }, (_, index) => fileFound({ id: `f${index}`, name: `chart-${index}.png`, kind: 'image' })), fileFound({ id: 'k', name: 'kept.pdf', chat_id: null }))
+  const user = await window.visit('/files')
+  await user.click(screen.getByRole('radio', { name: 'From chats' }))
+  await screen.findByRole('button', { name: 'chart-0.png' })
+  expect(rows()).toHaveLength(50)
+  expect(screen.getAllByRole('link', { name: 'Garden' })[0]!.getAttribute('href')).toBe('/c/c1')
+  await user.click(screen.getByRole('button', { name: 'Show more' }))
+  expect(rows()).toHaveLength(51)
+  expect(screen.queryByRole('button', { name: 'Show more' })).toBeNull()
+  await user.type(screen.getByRole('textbox', { name: 'Search files' }), 'chart-7')
+  expect(rows()).toHaveLength(1)
+  await user.click(screen.getByRole('button', { name: 'Menu of chart-7.png' }))
+  expect(screen.getByRole('menuitem', { name: 'Move to Files, for every chat' })).toBeTruthy()
+})
+
+test('files that are added while those of chats are shown go where the page then looks', async () => {
+  withFiles()
+  window.server.on('POST /files', fileOut())
+  const user = await window.visit('/files')
+  await user.click(screen.getByRole('radio', { name: 'From chats' }))
+  expect(await screen.findByText('What you attach in chats, and what models make there, is listed here.')).toBeTruthy()
+  await user.click(screen.getByRole('button', { name: 'Add files' }))
+  await chooseFiles(user, text('seeds.txt'))
+  await act(settled)
+  expect(screen.getByRole<HTMLInputElement>('radio', { name: 'For every chat' }).checked).toBe(true)
 })
 
 test('without the module nothing takes files, and a stray one does not replace the page', async () => {

@@ -10,7 +10,7 @@ from sqlalchemy import select
 from app import appkey
 from app.config import settings
 from app.db import new_id
-from app.models import Conversation, File, Message, Project
+from app.models import Chunk, Conversation, File, Message, Project
 from app.services import extract, files
 
 PNG = b"\x89PNG\r\n\x1a\n" + bytes(20)
@@ -286,6 +286,7 @@ async def test_somebody_who_is_not_signed_in_gets_nothing(visitor, runtime):
         *(("GET", f"{one}/text"), ("GET", f"{one}/content"), ("GET", f"{one}/content?key=a.b")),
         ("GET", f"{one}/content?key={appkey.sign('launch', {'user': 'local'}, 60)}"),
         ("GET", f"{one}/content?key={appkey.sign('files', {'user': 'local'}, -1)}"),
+        *(("GET", "/api/files/all"), ("POST", f"{one}/use")),
     ):
         assert (await visitor.request(method, path)).status_code == 401, (method, path)
 
@@ -315,3 +316,119 @@ async def test_a_file_does_not_move_into_the_project_of_somebody_else(client, ru
     file = await add(client)
     answer = await client.patch(f"/api/files/{file['id']}", json={"project_id": str(project.id)})
     assert answer.status_code == 404
+
+
+# ---- using a file again ----
+
+
+@pytest.fixture
+def place(client, runtime):
+    """Puts a file into a new chat that has a message, or changes that chat."""
+
+    async def place(name: str, data: bytes = b"Hello there.", **chat) -> dict:
+        row = Conversation(id=new_id(), user_id="local", title="Garden")
+        for field, value in chat.items():
+            setattr(row, field, value)
+        file = await add(client, name, data, chat_id=str(row.id))
+        async with runtime.db.write() as session:
+            await session.merge(row)
+            message = Message(conversation_id=row.id, user_id="local", role="user", parts=[], content="")
+            session.add(message)
+            await session.flush()
+            (await session.get(Conversation, row.id)).leaf_id = message.id
+        return file
+
+    return place
+
+
+@pytest.fixture
+def everywhere(client):
+    async def everywhere(**asked) -> list[tuple[str, str | None]]:
+        answer = await client.get("/api/files/all", params=asked)
+        assert answer.status_code == 200, answer.text
+        return [(file["name"], file["place"]) for file in answer.json()["files"]]
+
+    return everywhere
+
+
+async def test_the_files_of_all_chats_are_found_with_the_place_they_are_in(client, runtime, place, everywhere):
+    project = await save(runtime, Project(user_id="local", name="House"))
+    await add(client, "library.txt")
+    await add(client, "project.txt", project_id=str(project.id))
+    await place("beans.txt")
+    await place("Übersicht.txt", title=None)
+    await place("secret.txt", temporary=True)
+    await add(client, "never-sent.txt", chat_id=str(new_id()))
+    assert await everywhere() == [
+        ("Übersicht.txt", None),
+        ("beans.txt", "Garden"),
+        ("project.txt", "House"),
+        ("library.txt", None),
+    ]
+    assert await everywhere(in_chats=True) == [("Übersicht.txt", None), ("beans.txt", "Garden")]
+    assert await everywhere(text=" übers") == [("Übersicht.txt", None)]
+    assert await everywhere(text="U\u0308BERSICHT") == [("Übersicht.txt", None)]
+    assert await everywhere(text="nothing like it") == []
+
+
+async def test_a_file_that_is_in_many_chats_is_listed_once_where_it_came_last(place, everywhere):
+    await place("beans.txt", title="Old")
+    await place("beans.txt", title="New")
+    await place("beans.txt", b"Other words.", title="Another one")
+    await place("copy of beans.txt", title="Another name")
+    assert await everywhere() == [
+        ("copy of beans.txt", "Another name"),
+        ("beans.txt", "Another one"),
+        ("beans.txt", "New"),
+    ]
+
+
+async def test_a_long_list_of_files_says_that_there_are_more(client):
+    for number in range(3):
+        await add(client, f"{number}.txt")
+    first = (await client.get("/api/files/all?limit=2")).json()
+    assert ([file["name"] for file in first["files"]], first["more"]) == (["2.txt", "1.txt"], True)
+    assert set(first["files"][0]) == FIELDS | {"place"}
+    assert (await client.get("/api/files/all?limit=3")).json()["more"] is False
+
+
+async def test_a_file_of_another_chat_is_copied_and_stays_when_that_chat_goes(client, runtime, place):
+    old, chat = await place("beans.txt", b"Water the beans in the evening."), new_id()
+    answer = await client.post(f"/api/files/{old['id']}/use", json={"chat_id": str(chat)})
+    assert answer.status_code == 200, answer.text
+    new = answer.json()
+    assert (new["name"], new["chat_id"], new["status"]) == ("beans.txt", str(chat), "ready")
+    assert new["id"] != old["id"] and new["created_at"] > old["created_at"]
+    again = (await client.post(f"/api/files/{new['id']}/use", json={"chat_id": str(chat)})).json()
+    assert again["id"] == new["id"]  # it is there already
+
+    await client.post("/api/chats/delete", json={"ids": [old["chat_id"]]})
+    assert (await client.get(f"/api/files/{old['id']}")).status_code == 404
+    assert (await client.get(f"/api/files/{new['id']}/text")).json()["text"] == "Water the beans in the evening."
+    async with runtime.db.read() as session:
+        row = await session.get(File, uuid.UUID(new["id"]))
+        assert await runtime.storage.get(row.storage_path) == b"Water the beans in the evening."
+        passages = await session.scalars(select(Chunk.content).where(Chunk.file_id == row.id))
+        assert list(passages) == ["Water the beans in the evening."]
+
+
+async def test_a_file_that_the_chat_can_reach_is_used_itself(client, runtime):
+    project = await save(runtime, Project(user_id="local", name="House"))
+    chat = await save(runtime, Conversation(user_id="local", project_id=project.id))
+    outside = await save(runtime, Conversation(user_id="local"))
+    library, shared = await add(client, "library.txt"), await add(client, "p.txt", project_id=str(project.id))
+
+    async def used(file, chat) -> bool:
+        answer = await client.post(f"/api/files/{file['id']}/use", json={"chat_id": str(chat.id)})
+        return answer.json()["id"] == file["id"]
+
+    assert [await used(library, chat), await used(shared, chat), await used(shared, outside)] == [True, True, False]
+
+
+async def test_a_file_is_not_used_by_or_for_somebody_else(client, runtime, place, of_another):
+    theirs = await save(runtime, Conversation(user_id="other"))
+    mine = await place("beans.txt")
+    to_mine = await client.post(f"/api/files/{of_another.id}/use", json={"chat_id": mine["chat_id"]})
+    to_theirs = await client.post(f"/api/files/{mine['id']}/use", json={"chat_id": str(theirs.id)})
+    assert [to_mine.status_code, to_theirs.status_code] == [404, 404]
+    assert [file["name"] for file in (await client.get("/api/files/all")).json()["files"]] == ["beans.txt"]

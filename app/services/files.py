@@ -14,13 +14,14 @@ from itertools import batched
 from unicodedata import normalize
 from weakref import WeakKeyDictionary
 
-from sqlalchemy import ColumnElement, bindparam, delete, func, insert, or_, select, text
+from sqlalchemy import ColumnElement, Uuid, bindparam, delete, func, insert, literal, or_, select, text
 from sqlalchemy.dialects import postgresql, sqlite
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import defer
 
 from app.auth import Identity
 from app.config import settings
+from app.db import new_id, now
 from app.errors import Problem, invalid, not_found
 from app.models import Chunk, Conversation, File, Project
 from app.providers.base import Block, Image, ModelInfo, Pdf, Text, framed
@@ -83,8 +84,9 @@ def as_part(file: File) -> dict:
 # ---- finding ----
 
 
-async def get_file(session: AsyncSession, user_id: str, file_id: uuid.UUID) -> File:
-    file = await session.get(File, file_id)
+async def get_file(session: AsyncSession, user_id: str, file_id: uuid.UUID, hold: bool = False) -> File:
+    """With `hold` nobody can delete it until this transaction ends."""
+    file = await session.get(File, file_id, with_for_update={"read": True} if hold else None)
     if file is None or file.user_id != user_id:
         raise not_found("file")
     return file
@@ -96,6 +98,18 @@ async def get_files(session: AsyncSession, user_id: str, file_ids: list[uuid.UUI
         return {}
     rows = await session.scalars(select(File).where(File.id.in_(file_ids), File.user_id == user_id))
     return {file.id: file for file in rows}
+
+
+async def everywhere(session: AsyncSession, user_id: str, text: str = "", in_chats: bool = False) -> list[uuid.UUID]:
+    """All files of the person with this in their names, newest first. The same one in several places counts once,
+    where it came last."""
+    rows = await session.execute(ALL_BY_NAME, {"user": user_id})
+    wanted = normalize("NFC", text).strip().casefold()
+    found: dict[tuple[str, str], uuid.UUID] = {}
+    for file_id, name, contents, chat_id in rows:
+        if wanted in name.casefold() and (chat_id or not in_chats):
+            found.setdefault((contents, name), file_id)
+    return list(found.values())
 
 
 async def bring_along(session: AsyncSession, chat: Conversation, attached: Iterable[File]) -> None:
@@ -124,6 +138,16 @@ ONE_READABLE = select(File.id).where(*_READABLE).limit(1)
 ALL_READABLE = _NEWEST_FIRST.where(*_READABLE)
 ALL_PICTURES = _NEWEST_FIRST.where(*_IN_REACH, File.kind == "image")
 ALL_IN_REACH = _NEWEST_FIRST.where(*_IN_REACH)
+ALL_BY_NAME = (
+    select(File.id, File.name, File.storage_path, File.conversation_id)
+    .outerjoin(Conversation, File.conversation_id == Conversation.id)
+    .where(
+        File.user_id == bindparam("user"),
+        # Not of chats that nobody lists: temporary ones, and those that a file has opened before the first message.
+        File.conversation_id.is_(None) | (Conversation.leaf_id.is_not(None) & ~Conversation.temporary),
+    )
+    .order_by(File.created_at.desc())
+)
 
 
 async def readable(session: AsyncSession, user_id: str, chat: Conversation) -> list[File]:
@@ -186,6 +210,33 @@ async def keep(runtime: Runtime, user_id: str, chat_id: uuid.UUID, name: str, mi
     return await _store(
         runtime, user_id, tidy_name(name) or "file", kind_of(mime), mime, data, {"conversation_id": chat_id}
     )
+
+
+async def reaches(session: AsyncSession, chat_id: uuid.UUID, file: File) -> bool:
+    """Whether the file is the chat's own, its project's, or in the library."""
+    if file.project_id:
+        return file.project_id == await session.scalar(
+            select(Conversation.project_id).where(Conversation.id == chat_id)
+        )
+    return file.conversation_id in (None, chat_id)
+
+
+async def copy_into_chat(session: AsyncSession, file: File, chat_id: uuid.UUID) -> File:
+    """A file goes with the chat it belongs to, so another chat that uses it needs its own."""
+    await _open_chat(session, file.user_id, chat_id)
+    return await copy(session, file, conversation_id=chat_id, project_id=None, created_at=now())
+
+
+async def copy(session: AsyncSession, file: File, **changes) -> File:
+    """A new row and its passages for the same contents. The caller holds the file."""
+    values = {column.key: getattr(file, column.key) for column in File.__table__.columns}
+    new = File(**values | {"id": new_id()} | changes)
+    session.add(new)
+    await session.flush()
+    columns = [Chunk.user_id, Chunk.content, Chunk.chunk_index, Chunk.page, Chunk.embedding, Chunk.embedding_model]
+    passages = select(literal(new.id, Uuid), *columns).where(Chunk.file_id == file.id).order_by(Chunk.id)
+    await session.execute(insert(Chunk).from_select(["file_id", *(column.key for column in columns)], passages))
+    return new
 
 
 async def change(session: AsyncSession, user_id: str, file_id: uuid.UUID, changes: dict) -> None:

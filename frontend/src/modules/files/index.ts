@@ -1,16 +1,17 @@
 import './files.css'
-import { dataOf } from '../../api/data'
+import { call } from '../../api/client'
 import { current } from '../../chat/open'
 import { told } from '../../chat/steps'
+import { ago } from '../../core/format'
 import { openPanel } from '../../core/layout'
 import { lazily } from '../../core/lazily'
 import type { Composer, Module } from '../../core/module'
 import { pickFiles } from '../../ui/pick'
 import { attach } from './attach'
+import { placeOf } from './everywhere'
 import { takeFiles, takeLongText } from './intake'
-import { about, isCalled } from './kinds'
-import { ProjectFiles } from './list'
 import { Passages } from './passages'
+import { Earlier, lookingFor } from './window'
 
 const add = async (composer: Composer) => {
   attach(await pickFiles({ multiple: true }), composer)
@@ -25,10 +26,17 @@ export const filesModule: Module = {
   fills: {
     page: [{ path: '/files', view: lazily(() => import('./page').then(module => module.FilesPage)) }],
     sidebarRow: [{ id: 'files', name: 'Files', to: '/files', order: 30 }],
-    projectPart: [{ id: 'files', order: 20, view: ProjectFiles }],
+    projectPart: [{ id: 'files', order: 20, view: lazily(() => import('./list').then(module => module.ProjectFiles)) }],
     panel: [{ id: 'file', view: lazily(() => import('./viewer').then(module => module.FileViewer)) }],
-    addMenu: [{ id: 'files', name: 'Add photos and files', icon: 'file', order: 10, run: composer => void add(composer) }],
-    command: [{ id: 'addFiles', name: 'Add photos and files', when: () => current.get() !== null, run: () => void add(current.get()!.composer) }],
+    addMenu: [
+      { id: 'files', name: 'Add photos and files', icon: 'file', order: 10, run: composer => void add(composer) },
+      { id: 'earlierFile', name: 'Add an earlier file', icon: 'search', order: 11, run: lookingFor.set },
+    ],
+    command: [
+      { id: 'addFiles', name: 'Add photos and files', when: () => current.get() !== null, run: () => void add(current.get()!.composer) },
+      { id: 'addEarlierFile', name: 'Add an earlier file', when: () => current.get() !== null, run: () => lookingFor.set(current.get()!.composer) },
+    ],
+    overlay: [{ id: 'earlierFiles', view: Earlier }],
     intake: [
       { id: 'files', order: 10, take: takeFiles },
       { id: 'longText', order: 20, take: takeLongText },
@@ -39,10 +47,8 @@ export const filesModule: Module = {
         name: 'Files',
         order: 50,
         async find(text) {
-          const files = await dataOf('GET /files')
-          return files
-            .filter(file => isCalled(file, text))
-            .map(file => ({ id: file.id, name: file.name, note: about(file), run: () => openPanel('file', file.id) }))
+          const { files } = await call('GET /files/all', { text })
+          return files.map(file => ({ id: file.id, name: file.name, note: `${ago(file.created_at)} · ${placeOf(file)}`, run: () => openPanel('file', file.id) }))
         },
       },
     ],

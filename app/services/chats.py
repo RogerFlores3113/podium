@@ -5,14 +5,15 @@ import uuid
 from datetime import datetime
 
 from pydantic import BaseModel, ConfigDict
-from sqlalchemy import Select, Uuid, bindparam, insert, literal, select
+from sqlalchemy import Select, bindparam, insert, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 
 from app.db import new_id
 from app.errors import not_found
-from app.models import Chunk, Conversation, File, Message
+from app.models import Conversation, File, Message
 from app.runs.parts import file_ids, settled
+from app.services import files
 
 LOOKED_AT = 2_000  # characters at the start of a message, for a title
 
@@ -92,7 +93,7 @@ async def copy_branch(session: AsyncSession, chat: Conversation, path: list[Mess
     )
     session.add(copy)
     await session.flush()
-    files = await _copy_files(session, chat.id, copy.id, path)
+    copies = await _copy_files(session, chat.id, copy.id, path)
     ids = [new_id() for _ in path]
     rows = [
         {
@@ -102,7 +103,7 @@ async def copy_branch(session: AsyncSession, chat: Conversation, path: list[Mess
             "user_id": message.user_id,
             "role": message.role,
             "status": "interrupted" if message.status == "running" else message.status,
-            "parts": [_with_new_files(part, files) for part in settled(message.parts)],
+            "parts": [_with_new_files(part, copies) for part in settled(message.parts)],
             "content": message.content,
             "model": message.model,
             "usage": message.usage,
@@ -125,19 +126,11 @@ async def _copy_files(session: AsyncSession, old_chat: uuid.UUID, new_chat: uuid
     used = {id for message in path for id in file_ids(message.parts)}
     # Held until the copies are saved, so that nobody deletes a file and its contents in between.
     rows = await session.scalars(select(File).where(File.conversation_id == old_chat).with_for_update(read=True))
-    copies = {}
-    for file in list(rows):
-        if file.id not in used:
-            continue
-        values = {column.key: getattr(file, column.key) for column in File.__table__.columns}
-        copy = File(**values | {"id": new_id(), "conversation_id": new_chat})
-        session.add(copy)
-        copies[str(file.id)] = str(copy.id)
-        await session.flush()
-        columns = [Chunk.user_id, Chunk.content, Chunk.chunk_index, Chunk.page, Chunk.embedding, Chunk.embedding_model]
-        chunks = select(literal(copy.id, Uuid), *columns).where(Chunk.file_id == file.id).order_by(Chunk.id)
-        await session.execute(insert(Chunk).from_select(["file_id", *(column.key for column in columns)], chunks))
-    return copies
+    return {
+        str(file.id): str((await files.copy(session, file, conversation_id=new_chat)).id)
+        for file in list(rows)
+        if file.id in used
+    }
 
 
 def _with_new_files(part: dict, copies: dict[str, str]) -> dict:
