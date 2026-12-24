@@ -62,6 +62,17 @@ test('a model without tools that searches by itself does not search with another
   expect(web('This model cannot search the web').disabled).toBe(true)
 })
 
+test('while the chosen engine is not set up, the switch says that nothing is searched', async () => {
+  await window.visit('/', someone({ search_engine: 'Tavily' }))
+  const button = await screen.findByRole<HTMLButtonElement>('button', { name: 'Read web pages. Tavily is not set up, so nothing is searched.' })
+  expect(button.disabled).toBe(false)
+})
+
+test('when only the provider may search and it does not for this model, the switch says so', async () => {
+  await window.visit('/', someone({ search_engine: 'provider' }))
+  expect(web('Read web pages. This model cannot search.').disabled).toBe(false)
+})
+
 test('a search shows the pages it found first, and what the model read when someone asks', async () => {
   const talk = new Talk(window.server)
   const user = await window.visit('/')
