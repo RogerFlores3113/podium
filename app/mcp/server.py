@@ -48,6 +48,10 @@ INSTRUCTIONS = (
 ROOM = 30_000  # characters in one answer, about 7,500 tokens. Some apps cut off or refuse more.
 HITS = 200  # messages looked at for one search, at most three of one chat
 ANSWER_SECONDS = 120
+TOO_MANY_QUESTIONS = (
+    "Too many questions in the last hour. Podium stops here, so that an app that goes round in circles cannot "
+    "spend the user's money. Go on without asking, or tell the user."
+)
 
 # {{topic}} in a saved prompt, to be filled in before it is used. The pluses keep a long row of spaces from being
 # tried in every possible way, which could take minutes.
@@ -356,6 +360,8 @@ async def ask_model(
     """Ask one of the AI models the user has connected to Podium. It reads only the question, so put everything it
     needs into it: it sees no chats, no files and no earlier questions, and has no tools. An answer can cost the
     user money, so ask only when they want to hear from another model."""
+    if not caller.runtime.asked.allows(caller.me.user_id):
+        raise ToolFailed(TOO_MANY_QUESTIONS)
     async with caller.runtime.db.read() as session:
         ref = await (_named_model(session, caller.me, model) if model else _usual_model(session, caller.me))
         try:

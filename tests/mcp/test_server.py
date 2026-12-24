@@ -18,6 +18,7 @@ from app.db import now
 from app.mcp import server, tokens
 from app.mcp.server import Caller
 from app.models import Connection, Conversation, File, Memory, Message, Prompt
+from app.pace import Pace
 from app.providers.base import Done, ProviderError, TextDelta, Usage
 from app.runtime import Runtime
 from app.services import ask, memories, usage, user_settings
@@ -590,6 +591,17 @@ async def test_without_a_name_the_persons_usual_model_is_asked(caller, runtime, 
     async with runtime.db.write() as session:
         await user_settings.change(session, "local", {"default_model": use("big")["model"]})
     assert (await server.ask_model(caller, "?")).model == "Big"
+
+
+async def test_an_app_that_goes_round_in_circles_is_stopped(caller, runtime, model):
+    runtime.asked = Pace(most=2, seconds=3600)
+    await add(runtime, a_connection())
+    for _ in range(2):
+        model.will(TextDelta("Yes"), Done("stop"))
+        await server.ask_model(caller, "?", model="big")
+    with pytest.raises(ToolFailed, match="Too many questions"):
+        await server.ask_model(caller, "?", model="big")
+    assert len(model.requests) == 2
 
 
 async def test_a_connection_that_is_switched_off_is_not_asked(caller, runtime, model):

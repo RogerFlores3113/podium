@@ -12,6 +12,7 @@ from app.config import settings
 from app.db import Database
 from app.jobs import Jobs
 from app.models import LOCAL_USER
+from app.pace import Pace
 from app.schema import prepare
 from app.services.storage import make_storage
 
@@ -34,6 +35,7 @@ class Runtime:
         self.jobs = Jobs()
         self.desk = SignInDesk()
         self.door = Door()
+        self.asked = Pace(most=60, seconds=3600)  # questions of other apps to the person's models
         self.runs = RunManager(self)
         self.mcp = Hub(self)
 

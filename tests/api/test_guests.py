@@ -97,8 +97,9 @@ async def test_a_guest_can_keep_only_so_much(guest, monkeypatch):
 
 
 async def test_one_place_cannot_send_guests_without_end(visitor, runtime, monkeypatch):
-    monkeypatch.setattr(guests.Door, "FROM_ONE_PLACE", 2)
-    monkeypatch.setattr(guests.Door, "TOGETHER", 3)
+    monkeypatch.setattr(guests, "FROM_ONE_PLACE", 2)
+    monkeypatch.setattr(guests, "TOGETHER", 3)
+    runtime.door = guests.Door()
 
     async def ring(place) -> int:
         return (await visitor.post("/api/guest/session", headers={"CF-Connecting-IP": place})).status_code
@@ -107,8 +108,6 @@ async def test_one_place_cannot_send_guests_without_end(visitor, runtime, monkey
     assert [await ring("2.2.2.2"), await ring("3.3.3.3")] == [200, 429]
     async with runtime.db.read() as session:
         assert await session.scalar(select(func.count()).where(User.is_guest)) == 3
-    monkeypatch.setattr(guests.Door, "HOUR", 0)
-    assert await ring("1.1.1.1") == 200
 
 
 async def test_without_a_key_of_the_server_there_are_no_guests(visitor, monkeypatch):

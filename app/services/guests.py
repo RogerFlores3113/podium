@@ -1,8 +1,5 @@
 """People who try hosted Podium without an account. They chat on the server's own key, so all of it has an end."""
 
-import time
-from collections import deque
-
 from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -11,42 +8,34 @@ from app.config import settings
 from app.db import Database
 from app.errors import Problem
 from app.models import File, User
+from app.pace import Pace
 from app.services import connections
 
 FILES = 50 * 1024 * 1024  # bytes that one guest can keep
+HOUR = 3600
+FROM_ONE_PLACE = 10  # new guests in an hour
+TOGETHER = 300
 
 
 class Door:
     """Lets guests in. Each one gets rows of their own, so there cannot be any number of them."""
 
-    HOUR = 3600
-    FROM_ONE_PLACE = 10
-    TOGETHER = 300
-
     def __init__(self) -> None:
-        self._came: deque[tuple[float, str]] = deque()  # when, and from where
+        self._from_there = Pace(FROM_ONE_PLACE, HOUR)
+        self._together = Pace(TOGETHER, HOUR)
 
     async def let_in(self, db: Database, place: str) -> tuple[str, float]:
         """The token of a new guest, and the time it ends. `place` is the address they come from."""
         if not settings.openai_api_key:
             raise Problem(503, "no_guests", "Trying Podium without an account is switched off.")
-        self._count(place)
+        if not (self._from_there.allows(place) and self._together.allows()):
+            message = "Too many people are trying Podium at the moment. Come back in an hour, or sign in."
+            raise Problem(429, "too_many_guests", message)
         token, ends = await new_guest(db)
         guest = await identify(token)
         async with db.write() as session:
             session.add(connections.lent(guest.user_id))
         return token, ends
-
-    def _count(self, place: str) -> None:
-        at = time.monotonic()
-        while self._came and self._came[0][0] < at - self.HOUR:
-            self._came.popleft()
-        from_there = sum(one == place for _, one in self._came)
-        if from_there >= self.FROM_ONE_PLACE or len(self._came) >= self.TOGETHER:
-            raise Problem(
-                429, "too_many_guests", "Too many people are trying Podium. Come back in an hour, or sign in."
-            )
-        self._came.append((at, place))
 
 
 async def count_replies(session: AsyncSession, me: Identity, replies: int) -> None:
