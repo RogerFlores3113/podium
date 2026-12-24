@@ -1,0 +1,64 @@
+import { me } from './settings'
+import type { Module, Slots } from './module'
+import { createStore, useStore } from './store'
+
+type Fills = { [Place in keyof Slots]?: Slots[Place][] }
+
+const NONE: never[] = []
+export const modules = createStore<Module[]>([])
+const active = createStore<Fills>({})
+const running = new Map<string, () => void>()
+
+/** Later modules with an id that is taken are left out, so one from a folder cannot replace a built-in one by accident. */
+export function register(...added: Module[]): void {
+  modules.set(now => {
+    const known = new Set(now.map(module => module.id))
+    return [...now, ...added.filter(module => !known.has(module.id) && known.add(module.id))]
+  })
+}
+
+/** What fills a place right now, in order. */
+export function slot<Place extends keyof Slots>(place: Place): Slots[Place][] {
+  return active.get()[place] ?? NONE
+}
+
+export function useSlot<Place extends keyof Slots>(place: Place): Slots[Place][] {
+  return useStore(active, fills => fills[place] ?? NONE) as Slots[Place][]
+}
+
+export function isOn(module: Module): boolean {
+  const now = me.get()
+  if (!now || (module.works && !module.works(now))) return false
+  return module.fixed || !((now.settings.ui.off as string[] | undefined) ?? NONE).includes(module.id)
+}
+
+/** Tools of modules that are switched off. The model must not see them either. */
+export function toolsOff(): string[] {
+  return modules.get().flatMap(module => (isOn(module) ? NONE : (module.tools ?? NONE)))
+}
+
+let chosen = ''
+
+function refresh(): void {
+  const on = modules.get().filter(isOn)
+  const ids = on.map(module => module.id).join(' ')
+  if (ids === chosen) return
+  chosen = ids
+  const fills: Record<string, { order?: number }[]> = {}
+  for (const module of on) {
+    for (const [place, items] of Object.entries(module.fills)) (fills[place] ??= []).push(...(items as { order?: number }[]))
+  }
+  for (const items of Object.values(fills)) items.sort((a, b) => (a.order ?? 100) - (b.order ?? 100))
+  active.set(fills as Fills)
+  for (const [id, stop] of running) {
+    if (on.some(module => module.id === id)) continue
+    running.delete(id)
+    stop()
+  }
+  for (const module of on) {
+    if (module.start && !running.has(module.id)) running.set(module.id, module.start())
+  }
+}
+
+modules.subscribe(refresh)
+me.subscribe(refresh)

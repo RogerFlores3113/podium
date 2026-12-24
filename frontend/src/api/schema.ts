@@ -1,0 +1,504 @@
+// Made by `npm run types` from the backend. Do not edit.
+
+/** What this Podium allows. Hosted leaves out what is only safe on your own computer. */
+export interface Abilities {
+  connections: boolean
+  mcp_programs: boolean
+  modules: boolean
+}
+
+export interface Answer {
+  message_id: string
+  index: number
+  decision: "allow" | "chat" | "always" | "deny"
+}
+
+/** Only the fields that are sent are changed. */
+export interface ChatChanges {
+  title?: string | null
+  project_id?: string | null
+  pinned?: boolean | null
+  archived?: boolean | null
+  temporary?: boolean | null
+  leaf_id?: string | null
+  settings?: Record<string, unknown> | null
+}
+
+export interface ChatIds {
+  ids: string[]
+}
+
+export interface ChatOut {
+  id: string
+  title: string | null
+  project_id: string | null
+  settings: Record<string, unknown>
+  leaf_id: string | null
+  temporary: boolean
+  pinned_at: string | null
+  archived_at: string | null
+  created_at: string
+  updated_at: string
+}
+
+export interface ChatPage {
+  pinned: ChatOut[]
+  chats: ChatOut[]
+  more: boolean
+}
+
+export interface ChatWithMessages {
+  chat: ChatOut
+  messages: MessageOut[]
+  run_id: string | null
+}
+
+/** Only the fields that are sent are changed. A new address needs the key again. */
+export interface ConnectionChanges {
+  name?: string | null
+  protocol?: "openai-chat" | "openai-responses" | "anthropic" | "gemini" | "ollama" | null
+  base_url?: string | null
+  key?: string | null
+  key_env?: string | null
+  headers?: Record<string, string> | null
+  options?: Record<string, unknown> | null
+  enabled?: boolean | null
+  position?: number | null
+  save_anyway?: boolean
+}
+
+export interface ConnectionOut {
+  id: string
+  name: string
+  preset: string
+  protocol: "openai-chat" | "openai-responses" | "anthropic" | "gemini" | "ollama"
+  base_url: string
+  local: boolean
+  has_key: boolean
+  key_hint: string
+  key_env: string | null
+  header_names: string[]
+  options: Record<string, unknown>
+  models: ModelInfo[]
+  models_at: string | null
+  enabled: boolean
+  last_error: Refusal | null
+}
+
+export interface Copy {
+  message_id: string
+}
+
+/** Something that can be used at once: a key in the environment, or a runtime that answers. */
+export interface Detected {
+  preset: string
+  name: string
+  base_url: string
+  key_env: string | null
+  models: number | null
+}
+
+/** Nothing follows. A stream that stops without it was cut off: connect again. */
+export interface EndFrame {
+  type: "end"
+}
+
+export interface ErrorOut {
+  kind: string
+  message: string
+  detail: string
+  retry_after: number | null
+  [other: string]: unknown
+}
+
+export interface FilePart {
+  type: "file"
+  file_id: string
+  name: string
+  mime: string
+  kind: string
+  size: number
+}
+
+export interface Found {
+  chats: ChatOut[]
+  messages: MessageFound[]
+}
+
+/** The JSON after `data: ` in each event. */
+export type FrameOut = SnapshotFrame | PartFrame | TextFrame | MessageFrame | TitleFrame | EndFrame
+
+export interface Health {
+  version: string
+  proof: string
+}
+
+export interface Link {
+  url: string
+  title: string
+}
+
+/** Only the fields that are sent are changed. */
+export interface ManyChanges {
+  ids: string[]
+  project_id?: string | null
+  archived?: boolean | null
+}
+
+export interface MeOut {
+  user_id: string
+  guest: boolean
+  settings: UserSettings
+  files_key: string
+  abilities: Abilities
+}
+
+export interface MessageFound {
+  chat_id: string
+  title: string | null
+  message_id: string
+  snippet: string
+  archived: boolean
+  updated_at: string
+}
+
+/** A message that is finished, complete. */
+export interface MessageFrame {
+  type: "message"
+  message: MessageOut
+}
+
+export interface MessageOut {
+  id: string
+  parent_id: string | null
+  role: "user" | "assistant"
+  status: "running" | "complete" | "stopped" | "error" | "interrupted"
+  parts: (TextPart | ReasoningPart | ToolPart | FilePart | QuotePart | SkillPart | SearchPart | SourcesPart | NoticePart)[]
+  model: ModelUsed | null
+  usage: UsageOut | null
+  error: ErrorOut | null
+  created_at: string
+  finished_at: string | null
+}
+
+/** What is known about a model. None means nobody said, so nothing is ruled out. */
+export interface ModelInfo {
+  id: string
+  name: string
+  kind: "chat" | "embedding" | "image" | "other"
+  context: number | null
+  max_output: number | null
+  images: boolean | null
+  pdfs: boolean | null
+  tools: boolean | null
+  reasoning: Reasoning | null
+  web_search: boolean
+  price: Price | null
+  released: string | null
+  ends: string | null
+  loaded: boolean | null
+  size: number | null
+  note: string
+}
+
+export interface ModelRef {
+  connection_id: string
+  model_id: string
+}
+
+export interface ModelToLoad {
+  model_id: string
+}
+
+/** Kept with the reply, so it stays labelled after the connection is gone. */
+export interface ModelUsed {
+  connection_id: string | null
+  connection: string
+  id: string
+  name: string
+  effort: string | null
+}
+
+/** What a chat starts with. Ignored when the chat exists. */
+export interface NewChat {
+  project_id?: string | null
+  temporary?: boolean
+}
+
+/** A preset with a key is enough. "custom" needs an address. */
+export interface NewConnection {
+  preset?: string
+  name?: string | null
+  protocol?: "openai-chat" | "openai-responses" | "anthropic" | "gemini" | "ollama" | null
+  base_url?: string | null
+  key?: string | null
+  key_env?: string | null
+  headers?: Record<string, string>
+  options?: Record<string, unknown>
+  save_anyway?: boolean
+}
+
+export interface NewMessage {
+  id: string
+  parts: (TextPart | FilePart | QuotePart | SkillPart)[]
+}
+
+export interface NewReply {
+  id: string
+  model: ModelRef
+  effort?: string | null
+}
+
+/** A send, an edit, another try, or one question to several models.
+ * 
+ * The browser makes the ids. It can show everything before the server answers, and sending the
+ * same request twice does no harm. */
+export interface NewRun {
+  chat_id: string
+  chat?: NewChat
+  parent_id?: string | null
+  message?: NewMessage | null
+  replies: NewReply[]
+  options?: RunOptions
+  time_zone?: string
+}
+
+/** Something Podium itself has to say about the reply. */
+export interface NoticePart {
+  type: "notice"
+  kind: string
+  text: string
+}
+
+/** A new part, or a new version of one. */
+export interface PartFrame {
+  type: "part"
+  id: string
+  index: number
+  part: TextPart | ReasoningPart | ToolPart | FilePart | QuotePart | SkillPart | SearchPart | SourcesPart | NoticePart
+}
+
+/** A provider or runtime Podium knows, so that only the key is left to enter. */
+export interface PresetOut {
+  id: string
+  name: string
+  protocol: "openai-chat" | "openai-responses" | "anthropic" | "gemini" | "ollama"
+  base_url: string
+  address_example: string
+  local: boolean
+  key: "needed" | "optional"
+  key_url: string
+  key_prefixes: string[]
+  key_env: string[]
+}
+
+/** Dollars per million tokens. */
+export interface Price {
+  input: number
+  output: number
+  cached: number | null
+  cache_write: number | null
+}
+
+/** A passage the person selected and replies to. */
+export interface QuotePart {
+  type: "quote"
+  text: string
+  message_id: string | null
+}
+
+/** How a model's thinking can be set. No efforts means: on or off is all there is. */
+export interface Reasoning {
+  efforts: string[]
+  default: string | null
+  can_turn_off: boolean
+}
+
+export interface ReasoningPart {
+  type: "reasoning"
+  text: string
+  ms: number | null
+  step: number
+}
+
+export interface Refusal {
+  kind: string
+  message: string
+  detail: string
+}
+
+/** How the composer was set. Kept with the chat, so it opens the same way again. */
+export interface RunOptions {
+  web?: boolean
+  memory?: boolean
+  off?: string[]
+  params?: Record<string, number | string | boolean>
+  context_limit?: number | null
+}
+
+export interface RunOut {
+  id: string
+  chat_id: string
+  waiting: boolean
+}
+
+/** A web search the provider ran by itself. */
+export interface SearchPart {
+  type: "search"
+  id: string
+  query: string
+  status: "running" | "done"
+  step: number
+}
+
+export interface Session {
+  token: string
+  ends: number | null
+}
+
+export interface SignIn {
+  code?: string | null
+  password?: string | null
+}
+
+/** A skill the person picked with /name. Its instructions go along with the message. */
+export interface SkillPart {
+  type: "skill"
+  name: string
+}
+
+/** Always the first frame: the chat and its running messages as they are now. */
+export interface SnapshotFrame {
+  type: "snapshot"
+  run_id: string
+  chat_id: string
+  title: string | null
+  messages: MessageOut[]
+}
+
+/** Pages the provider's own search used. */
+export interface SourcesPart {
+  type: "sources"
+  items: Link[]
+}
+
+/** Text to add at the end of a text or reasoning part. */
+export interface TextFrame {
+  type: "text"
+  id: string
+  index: number
+  text: string
+}
+
+export interface TextPart {
+  type: "text"
+  text: string
+  step: number
+}
+
+export interface TitleFrame {
+  type: "title"
+  chat_id: string
+  title: string
+}
+
+/** `output` is exactly what the model read. `data` is for the interface only. */
+export interface ToolPart {
+  type: "tool"
+  id: string
+  name: string
+  title: string
+  server: ToolSource | null
+  input: Record<string, unknown>
+  status: "pending" | "approval" | "running" | "done" | "error" | "denied" | "stopped"
+  can_allow_always: boolean
+  progress: string | null
+  output: string | null
+  data: Record<string, unknown> | null
+  files: string[]
+  sources: Link[]
+  ms: number | null
+  step: number
+}
+
+export interface ToolSource {
+  id: string
+  name: string
+}
+
+export interface UsageOut {
+  input: number
+  output: number
+  cached: number
+  reasoning: number
+  context: number
+  cost: number | null
+  ttft_ms: number | null
+  ms: number | null
+  tps: number | null
+}
+
+/** Every default is what a new person gets. */
+export interface UserSettings {
+  about: string
+  instructions: string
+  default_model: ModelRef | null
+  helper_model: ModelRef | null
+  embedding_model: ModelRef | null
+  name_chats: "model" | "first_words"
+  memory: boolean
+  memory_from_chats: boolean
+  past_chats: boolean
+  search_engine: string
+  tool_rules: Record<string, "allow" | "ask" | "off">
+  ui: Record<string, unknown>
+}
+
+export interface Welcome {
+  mode: "local" | "hosted"
+  version: string
+  takes_password: boolean
+}
+
+export interface Routes {
+  /** What the sign-in page needs to know. Open to everyone. */
+  "GET /welcome": { args: object; answer: Welcome }
+  "POST /session": { args: { body: SignIn }; answer: Session }
+  "POST /guest/session": { args: object; answer: Session }
+  /** Everything the interface needs before it can show anything. */
+  "GET /me": { args: object; answer: MeOut }
+  "GET /health": { args: { nonce?: string }; answer: Health }
+  /** Only the fields that are sent are changed. In `ui`, too, where null removes a key. */
+  "PATCH /settings": { args: { body: Partial<UserSettings> }; answer: UserSettings }
+  "GET /presets": { args: object; answer: PresetOut[] }
+  "GET /connections": { args: object; answer: ConnectionOut[] }
+  /** Asks the provider for its models first. When that fails, nothing is saved and the answer says why. */
+  "POST /connections": { args: { body: NewConnection }; answer: ConnectionOut }
+  /** What this computer has to offer and is not connected yet. Empty when hosted. */
+  "GET /connections/detect": { args: object; answer: Detected[] }
+  "PATCH /connections/{connection_id}": { args: { connection_id: string; body: ConnectionChanges }; answer: ConnectionOut }
+  "DELETE /connections/{connection_id}": { args: { connection_id: string }; answer: void }
+  /** Ask for the model list again. A failure is stored as last_error and keeps the old list. */
+  "POST /connections/{connection_id}/refresh": { args: { connection_id: string }; answer: ConnectionOut }
+  /** Get a local model into memory before the first message. Does nothing for other providers. */
+  "POST /connections/{connection_id}/load": { args: { connection_id: string; body: ModelToLoad }; answer: void }
+  "GET /runs": { args: object; answer: RunOut[] }
+  /** Closing the connection does not stop the replies. Only /stop does. */
+  "POST /runs": { args: { body: NewRun }; answer: FrameOut }
+  /** Everything so far, then what follows. 404 when the run is over: the chat has the result. */
+  "GET /runs/{run_id}/events": { args: { run_id: string }; answer: FrameOut }
+  "POST /runs/{run_id}/stop": { args: { run_id: string }; answer: void }
+  /** Allow or decline a tool call that waits for the person. */
+  "POST /runs/{run_id}/answer": { args: { run_id: string; body: Answer }; answer: void }
+  /** Newest first. `before` is the updated_at of the last chat already shown. */
+  "GET /chats": { args: { project_id?: string | null; archived?: boolean; before?: string | null; limit?: number }; answer: ChatPage }
+  "GET /chats/{chat_id}": { args: { chat_id: string }; answer: ChatWithMessages }
+  "PATCH /chats/{chat_id}": { args: { chat_id: string; body: ChatChanges }; answer: ChatOut }
+  /** The same change for many chats: into a project, out of it, into the archive or back. */
+  "POST /chats/change": { args: { body: ManyChanges }; answer: void }
+  /** One or many. Ids that are not there are ignored, so a repeated request is fine. */
+  "POST /chats/delete": { args: { body: ChatIds }; answer: void }
+  /** A new chat with everything up to one message. */
+  "POST /chats/{chat_id}/copy": { args: { chat_id: string; body: Copy }; answer: ChatOut }
+  "GET /search": { args: { q: string }; answer: Found }
+}

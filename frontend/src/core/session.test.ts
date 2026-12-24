@@ -1,0 +1,82 @@
+import { afterEach, beforeEach, expect, test, vi } from 'vitest'
+import { someone } from '../testing/people'
+import { call } from '../api/client'
+import { me } from './settings'
+import { recall } from './store'
+
+const server = { code: 'right', token: 'fresh', calls: [] as string[] }
+const refuse = (status: number, message: string, kind = 'signed_out') =>
+  new Response(JSON.stringify({ error: { kind, message } }), { status })
+
+beforeEach(() => {
+  server.calls = []
+  vi.resetModules()
+  me.set(null)
+  vi.stubGlobal('fetch', async (url: string, request: RequestInit) => {
+    server.calls.push(url)
+    const sent = (request.headers as Record<string, string>).Authorization
+    if (url === '/api/session') {
+      const { code } = JSON.parse(String(request.body))
+      return code === server.code ? new Response(JSON.stringify({ token: server.token })) : refuse(401, 'This link was used already.')
+    }
+    if (url === '/api/welcome') return new Response(JSON.stringify({ mode: 'local', version: '1', takes_password: false }))
+    return sent === `Bearer ${server.token}` ? new Response(JSON.stringify(someone())) : refuse(401, 'Sign in again.')
+  })
+})
+afterEach(() => vi.unstubAllGlobals())
+
+/** A window that has just been opened. */
+const opened = async () => ({ ...(await import('./session')), ...(await import('./settings')), ...(await import('../api/client')) })
+
+test('the code in the address signs in and does not stay in the address', async () => {
+  history.replaceState(null, '', '/#code=right')
+  const window = await opened()
+  await window.begin()
+  expect(window.session.get().phase).toBe('in')
+  expect(location.hash).toBe('')
+  expect(recall('session')).toBe('fresh')
+})
+
+test('a code that was used before does not end the session of an earlier visit', async () => {
+  localStorage.setItem('podium.session', '"fresh"')
+  history.replaceState(null, '', '/#code=used')
+  const window = await opened()
+  await window.begin()
+  expect(window.session.get().phase).toBe('in')
+})
+
+test('without a session the door is shown, with the reason when a code failed', async () => {
+  history.replaceState(null, '', '/#code=used')
+  const window = await opened()
+  await window.begin()
+  expect(window.session.get()).toMatchObject({ phase: 'out', problem: 'This link was used already.', welcome: { mode: 'local' } })
+})
+
+test('a session that ended is an ordinary thing and needs no reason', async () => {
+  localStorage.setItem('podium.session', '"old"')
+  const window = await opened()
+  await window.begin()
+  expect(window.session.get()).toMatchObject({ phase: 'out', problem: '' })
+  expect(recall('session')).toBeUndefined()
+})
+
+test('a session refused in the middle of the work leads to the door', async () => {
+  history.replaceState(null, '', '/#code=right')
+  const window = await opened()
+  await window.begin()
+  server.token = 'another'
+  await expect(window.call('GET /chats')).rejects.toThrow()
+  expect(window.session.get().phase).toBe('out')
+  expect(window.me.get()).toBeNull()
+  server.token = 'fresh'
+})
+
+test('when Podium does not run, the door says so and the session is kept', async () => {
+  localStorage.setItem('podium.session', '"fresh"')
+  vi.stubGlobal('fetch', async () => Promise.reject(new TypeError('no')))
+  const window = await opened()
+  await window.begin()
+  expect(window.session.get()).toMatchObject({ phase: 'out', problem: expect.stringMatching(/still running/) })
+  expect(recall('session')).toBe('fresh')
+  await expect(call('GET /me')).rejects.toThrow()
+})
