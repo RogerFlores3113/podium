@@ -8,6 +8,7 @@ from app.api import (
     files,
     mcp,
     memories,
+    modules,
     projects,
     prompts,
     runs,
@@ -36,6 +37,7 @@ AREAS = [
     mcp,
     transfer,
     usage,
+    modules,
 ]
 
 router = APIRouter(prefix="/api")
