@@ -31,6 +31,7 @@ export class MessageBox implements Composer {
   #timer = 0
   #isSettled = false
   #isEarly = false
+  #isClosed = false
 
   constructor(readonly chat: OpenChat) {
     if (this.#isNew) takeUnsent()
@@ -88,6 +89,12 @@ export class MessageBox implements Composer {
       this.keep()
       this.#field = null
     }
+  }
+
+  /** The person leaves. What is still on its way to this box is not saved any more. */
+  close(): void {
+    this.keep()
+    this.#isClosed = true
   }
 
   /** Saves what was typed a moment ago. Without any, the draft may be that of another window. */
@@ -243,6 +250,7 @@ export class MessageBox implements Composer {
   #save(): void {
     clearTimeout(this.#timer)
     this.#timer = 0
+    if (this.#isClosed) return
     // An upload cannot go on in another window, so only what is ready is kept.
     const pieces = this.state.get().pieces.filter(piece => piece.part)
     const text = this.text()

@@ -19,7 +19,7 @@ const OF_CHATS = ['draft', 'waiting', 'unsent', 'editing']
 const open = new Map<string, LiveChat>()
 me.subscribe(() => {
   if (me.get()) return
-  for (const { composer } of open.values()) composer.keep() // now, and not after everything else was cleared
+  for (const { composer } of open.values()) composer.close() // now, and not after everything else was cleared
   open.clear() // the next person must not find them
   held.clear()
 })

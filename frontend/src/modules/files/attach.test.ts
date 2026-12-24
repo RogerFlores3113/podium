@@ -1,8 +1,10 @@
 import { beforeEach, expect, test, vi } from 'vitest'
 import type { OpenChat } from '../../core/module'
-import { createStore } from '../../core/store'
+import { signOut } from '../../core/session'
+import { createStore, remembered } from '../../core/store'
 import { toasts } from '../../core/toasts'
 import { MessageBox } from '../../chat/message-box'
+import { freshChat } from '../../chat/open'
 import { fileFound, fileOut, transfer } from '../../testing/files'
 import { signInAs } from '../../testing/people'
 import { refusal, settled, withServer } from '../../testing/server'
@@ -180,6 +182,21 @@ test('a file chosen twice stays when the second one is taken out before Podium h
   await settled()
   expect(made.state.get().pieces).toMatchObject([{ part: { file_id: 'same' } }])
   expect(held.server.to('DELETE /files/{file_id}')).toEqual([])
+})
+
+test('a file that arrives after somebody signed out does not bring back what they had typed', async () => {
+  let arrive = (_file: object) => {}
+  held.server.on('POST /files', () => new Promise(resolve => (arrive = resolve))).on('GET /welcome', { state: 'ready' })
+  const { composer } = freshChat()
+  composer.write('Dear doctor')
+  attach([text('letter.txt')], composer)
+  await settled()
+  signOut()
+  arrive(fileOut())
+  await settled()
+  expect(remembered()).toEqual([])
+  signInAs()
+  expect(freshChat().composer.text()).toBe('')
 })
 
 test('a file that was deleted meanwhile says so in the message', async () => {
