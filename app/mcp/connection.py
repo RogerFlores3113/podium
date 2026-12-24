@@ -13,7 +13,6 @@ import time
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager, suppress
 from dataclasses import dataclass, field
-from importlib.metadata import version
 from typing import Any, Literal
 from urllib.parse import urlsplit
 
@@ -33,6 +32,7 @@ from mcp.types import (
     ToolListChangedNotification,
 )
 
+from app import VERSION
 from app.addresses import PrivateAddress, public_client
 from app.config import settings
 from app.mcp.programs import Log, Program, Unusable
@@ -54,7 +54,7 @@ MAX_LIST = 2_000_000  # characters of all descriptions together. Every reply has
 MAX_PROGRESS = 200  # characters
 MAX_ANSWER = 32 * 1024 * 1024  # bytes, enough for a few pictures
 
-ME = Implementation(name="Podium", version=version("podium"))
+ME = Implementation(name="Podium", version=VERSION)
 CHANGES = (ToolListChangedNotification, PromptListChangedNotification, ResourceListChangedNotification)
 
 TOO_MUCH = "This server describes more tools than Podium can take, so the last ones are left out."

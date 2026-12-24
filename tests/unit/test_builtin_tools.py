@@ -578,7 +578,7 @@ async def test_python_is_offered_only_with_the_package_and_a_key(scope, e2b, mon
     assert "run_python" in await offered(scope)
     monkeypatch.setattr(python, "PACKAGE", "a_package_that_nobody_has")
     assert "run_python" not in await offered(scope)
-    assert "podium[python]" in await python.missing(scope.runtime, ME)
+    assert "podium-chat[python]" in await python.missing(scope.runtime, ME)
 
 
 async def test_code_runs_as_it_was_written_in_a_sandbox_without_a_network(run, runtime, e2b, shown):

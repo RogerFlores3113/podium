@@ -2,13 +2,12 @@
 
 import logging
 from contextlib import asynccontextmanager
-from importlib.metadata import version
 from pathlib import Path
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from app import api, errors, housekeeping, pages
+from app import VERSION, api, errors, housekeeping, pages
 from app.config import settings
 from app.guard import LOOPBACK, Guard
 from app.mcp import server
@@ -32,7 +31,7 @@ def create_app(port: int | None = None) -> FastAPI:
     logging.getLogger("httpx2").setLevel(logging.WARNING)  # it logs a line per request
     app = FastAPI(
         title="Podium",
-        version=version("podium"),
+        version=VERSION,
         lifespan=lifespan,
         openapi_url="/api/openapi.json",
         docs_url=None,

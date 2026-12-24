@@ -45,7 +45,7 @@ async def offer(scope: ToolScope) -> list[Tool]:
 async def missing(runtime: Runtime, me: Identity) -> str | None:
     """What this person needs before Python can run."""
     if find_spec(PACKAGE) is None:
-        return "Python runs at E2B, and the package for that is not installed. Install podium[python] first."
+        return "Python runs at E2B, and the package for that is not installed. Install podium-chat[python] first."
     async with runtime.db.read() as session:
         if "e2b" in await keys.available(session, me):
             return None

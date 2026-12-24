@@ -1,5 +1,5 @@
 [project]
-name = "podium"
+name = "podium-chat" # "podium" belongs to another project on PyPI
 version = "1.0.0"
 description = "Your own chat app for any model: cloud providers, local runtimes and MCP tools."
 readme = "README.md"
@@ -39,6 +39,7 @@ podium = "app.cli:main"
 
 [dependency-groups]
 dev = [
+    "hatchling>=1.27", # scripts/build_interface.py is a part of it
     "pytest>=8.0.0",
     "pytest-asyncio>=0.24.0",
     "pytest-timeout>=2.4",
@@ -50,8 +51,17 @@ dev = [
 requires = ["hatchling"]
 build-backend = "hatchling.build"
 
+[tool.hatch.build]
+artifacts = ["app/web/**"] # the built interface, which git ignores
+
 [tool.hatch.build.targets.wheel]
 packages = ["app"]
+
+[tool.hatch.build.targets.sdist]
+include = ["app", "scripts/build_interface.py", "README.md"]
+
+[tool.hatch.build.hooks.custom]
+path = "scripts/build_interface.py"
 
 [tool.pytest.ini_options]
 timeout = 60  # seconds for one test, so that one that waits for ever is named instead of holding up all others

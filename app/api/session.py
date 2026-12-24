@@ -1,14 +1,13 @@
 """Signing in, and the check that tells this Podium apart from another program on the same port."""
 
 import time
-from importlib.metadata import version
 from typing import Literal
 
 from fastapi import APIRouter, Request
 from pydantic import BaseModel
 from sqlalchemy import text
 
-from app import appkey
+from app import VERSION, appkey
 from app.api.deps import App, Me
 from app.auth import DAY, SESSION_SECONDS, files_purpose
 from app.config import settings
@@ -62,7 +61,7 @@ async def welcome() -> Welcome:
     """What the sign-in page needs to know. Open to everyone."""
     return Welcome(
         mode="hosted" if settings.hosted else "local",
-        version=version("podium"),
+        version=VERSION,
         takes_password=bool(settings.podium_password),
     )
 
@@ -112,4 +111,4 @@ def _files_key(user_id: str) -> str:
 async def health(app: App, nonce: str = "") -> Health:
     async with app.db.read() as session:
         await session.execute(text("SELECT 1"))
-    return Health(version=version("podium"), proof=health_proof(nonce, app.port))
+    return Health(version=VERSION, proof=health_proof(nonce, app.port))

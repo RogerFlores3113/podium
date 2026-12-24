@@ -14,7 +14,6 @@ from contextvars import ContextVar
 from dataclasses import dataclass, replace
 from datetime import date
 from functools import wraps
-from importlib.metadata import version
 from typing import TYPE_CHECKING, Annotated, Any
 
 from fastapi import FastAPI
@@ -24,6 +23,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.datastructures import Headers
 from starlette.types import Receive, Scope, Send
 
+from app import VERSION
 from app.auth import GUEST, Identity
 from app.config import settings
 from app.errors import Problem, answer
@@ -519,7 +519,7 @@ def build_server() -> "MCPServer":
     podium = Podium(
         "podium",
         title="Podium",
-        version=version("podium"),
+        version=VERSION,
         instructions=INSTRUCTIONS,
         log_level=None,
         subscriptions=False,
