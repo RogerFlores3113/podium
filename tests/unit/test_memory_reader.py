@@ -165,6 +165,37 @@ async def test_nothing_is_read_unless_the_person_wants_it(runtime, chat, model, 
     assert model.requests == [] and await read_at(runtime, source) is None
 
 
+async def test_nothing_is_kept_when_the_person_switches_it_off_meanwhile(runtime, chat, model):
+    source = await chat("I work as a nurse")
+    answer = asyncio.Event()
+    model.will(answer, TextDelta(json.dumps(NURSE)), Done("stop"))
+    reading = asyncio.create_task(memory_reader.read_quiet_chats(runtime))
+    while not model.requests:
+        await asyncio.sleep(0.01)
+    await choose(runtime, memory_from_chats=False)
+    answer.set()
+    await reading
+    assert await remembered(runtime) == []
+    assert await read_at(runtime, source) is None
+
+
+async def test_a_chat_is_read_as_it_is_when_its_turn_comes(runtime, chat, model):
+    """A round over many chats can take an hour, and the person goes on using Podium."""
+    await chat("I work as a nurse")
+    private = await chat("I am ill", minutes=60)
+    answer = asyncio.Event()
+    model.will(answer, TextDelta("[]"), Done("stop"))
+    reading = asyncio.create_task(memory_reader.read_quiet_chats(runtime))
+    while not model.requests:
+        await asyncio.sleep(0.01)
+    async with runtime.db.write() as session:
+        chosen = private.settings | {"options": {"memory": False}}
+        await session.execute(update(Conversation).where(Conversation.id == private.id).values(settings=chosen))
+    answer.set()
+    await reading
+    assert len(model.requests) == 1
+
+
 async def test_everybody_decides_for_their_own_chats(runtime, chat, model):
     async with runtime.db.write() as session:
         session.add_all([User(clerk_id="eager"), User(clerk_id="guest_1", is_guest=True)])
@@ -239,6 +270,17 @@ async def test_a_chat_that_cannot_be_read_is_not_tried_for_ever(runtime, chat, m
     await memory_reader.read_quiet_chats(runtime)
     assert await read_at(runtime, source)
     assert await remembered(runtime) == []
+
+
+async def test_a_chat_that_fails_in_a_way_nobody_expected_does_not_hold_up_the_others(runtime, chat, model, caplog):
+    source = await chat("A chat that something is wrong with")
+    await chat("I work as a nurse", minutes=60)
+    model.will(ValueError("a bug"))
+    says(model, NURSE)
+    await memory_reader.read_quiet_chats(runtime)
+    assert await remembered(runtime) == ["Works as a nurse"]
+    assert await read_at(runtime, source), "it would fail again in every round"
+    assert "a bug" in caplog.text
 
 
 async def test_a_chat_deleted_meanwhile_leaves_nothing_behind(runtime, chat, model):

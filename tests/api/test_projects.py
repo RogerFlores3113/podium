@@ -1,5 +1,6 @@
 """Projects over HTTP."""
 
+import json
 import uuid
 from datetime import timedelta
 
@@ -8,6 +9,7 @@ from sqlalchemy import select
 
 from app.db import new_id, now
 from app.models import Conversation, File, Project
+from app.services import files
 
 
 @pytest.fixture
@@ -126,6 +128,33 @@ async def test_a_deleted_project_lets_its_chats_go_and_takes_its_files_along(cli
     with pytest.raises(FileNotFoundError):
         await runtime.storage.get(own)
     assert (await client.delete(f"/api/projects/{garden['id']}")).status_code == 404
+
+
+async def test_a_file_that_comes_while_its_project_is_deleted_leaves_nothing_behind(client, runtime, add, monkeypatch):
+    project = await add("Garden")
+    await files.add(runtime, "local", "b.txt", b"first", project_id=uuid.UUID(project["id"]))
+    delete, late = files.delete_with_contents, []
+
+    async def and_then_one_more(runtime, which):
+        await delete(runtime, which)
+        if not late:
+            late.append(await files.add(runtime, "local", "a.txt", b"private", project_id=uuid.UUID(project["id"])))
+
+    monkeypatch.setattr(files, "delete_with_contents", and_then_one_more)
+    assert (await client.delete(f"/api/projects/{project['id']}")).status_code == 204
+    assert await projects(client) == []
+    assert not await runtime.storage.holds(late[0].storage_path)
+
+
+async def test_half_a_character_does_not_make_the_list_unreadable(client, add):
+    """JavaScript cuts an emoji in two, and sends the halves as they are."""
+    made = await add("Garden", instructions="a\0b")
+    assert made["instructions"] == "ab"
+    is_json = {"Content-Type": "application/json"}
+    changes = json.dumps({"name": "Yard\ud83d", "settings": {"note": "\ud83d", "limit": float("nan")}})
+    changed = (await client.patch(f"/api/projects/{made['id']}", content=changes, headers=is_json)).json()
+    assert (changed["name"], changed["settings"]) == ("Yard\ufffd", {"note": "\ufffd", "limit": None})
+    assert len(await projects(client)) == 1
 
 
 async def test_someone_elses_project_looks_like_none(client, runtime, put):

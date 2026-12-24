@@ -17,6 +17,7 @@ from app.models import Conversation, User
 from app.providers.base import ModelInfo, ProviderError, Target
 from app.runtime import Runtime
 from app.services import ask, chats, memories, user_settings
+from app.services.user_settings import UserSettings
 
 logger = logging.getLogger(__name__)
 
@@ -93,19 +94,31 @@ def _note(written: str) -> tuple[str, str] | None:
 
 async def _read_chats_of(runtime: Runtime, me: Identity) -> None:
     async with runtime.db.read() as session:
-        unread = list(await session.scalars(_unread(me.user_id)))
+        unread = [chat.id for chat in await session.scalars(_unread(me.user_id))]
     failed: set[str] = set()  # connections that wait for the next round
-    for chat in unread:
+    for chat_id in unread:
         async with runtime.db.read() as session:
             settings = await user_settings.load(session, me.user_id)
-        if not (settings.memory and settings.memory_from_chats):
+            chat = await session.scalar(_unread(me.user_id).where(Conversation.id == chat_id))
+        if not _is_on(settings):
             return  # switched off, perhaps since this round began
+        if chat is None:
+            continue  # deleted, or in use again
         if not chat.settings.get("options", {}).get("memory", True):
             await _mark_as_read(runtime, chat.id, now())
             continue
         helper = await ask.helper_for(runtime, me, settings, chat)
-        if helper and helper[0].id not in failed and not await _read(runtime, me, chat, *helper):
-            failed.add(helper[0].id)
+        if helper and helper[0].id not in failed:
+            try:
+                if not await _read(runtime, me, chat, *helper):
+                    failed.add(helper[0].id)
+            except Exception:
+                logger.exception("Reading a chat for memories failed")
+                await _mark_as_read(runtime, chat.id, now())  # else every round would end here again
+
+
+def _is_on(settings: UserSettings) -> bool:
+    return settings.memory and settings.memory_from_chats
 
 
 def _unread(user_id: str) -> Select[tuple[Conversation]]:
@@ -128,6 +141,9 @@ async def _read(runtime: Runtime, me: Identity, chat: Conversation, target: Targ
         failure = error
     if isinstance(failure, ProviderError) and failure.kind in FOR_NOW:
         return False
+    async with runtime.db.read() as session:
+        if not _is_on(await user_settings.load(session, me.user_id)):
+            return True  # the person has just switched it off
     if await _mark_as_read(runtime, chat.id, moment):
         for content, category in notes:
             await memories.save(runtime, me, content, category, chat_id=chat.id)

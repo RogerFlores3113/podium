@@ -1,5 +1,6 @@
 """What is remembered: near doubles, who may change what, and finding it again."""
 
+import asyncio
 import math
 import struct
 
@@ -130,6 +131,19 @@ async def test_what_is_no_memory_is_refused(runtime, content, category):
 
 
 # ---- memories from outside ----
+
+
+async def test_signs_that_a_database_refuses_are_left_out(runtime):
+    await memories.save(runtime, ME, "Has a\0 dog \ud83d", "fact")
+    await by_hand(runtime, "Has a\0 cat")
+    assert await texts(runtime) == ["Has a dog \ufffd", "Has a cat"]
+
+
+async def test_the_same_saved_several_times_at_once_is_kept_once(runtime):
+    await asyncio.gather(*(memories.save(runtime, ME, "Has a dog", "fact") for _ in range(5)))
+    assert await texts(runtime) == ["Has a dog"]
+    await asyncio.gather(*(by_hand(runtime, "Has a cat") for _ in range(5)))
+    assert await texts(runtime) == ["Has a dog", "Has a cat"]
 
 
 async def test_a_waiting_memory_is_seen_but_not_told(runtime):
@@ -320,3 +334,12 @@ async def test_context_comes_after_what_lasts(runtime):
     await memories.save(runtime, ME, "Has a dog", "fact")
     await memories.save(runtime, ME, "Plans a trip", "context")
     assert await told(runtime) == ["Has a dog", "Plans a trip"]
+
+
+async def test_long_memories_leave_room_for_the_chat(runtime):
+    """Forty of the longest are more than many local models can read at all."""
+    for number in range(memories.ALWAYS_TOLD):
+        await add(runtime, f"{number} {'x' * 990}")
+    found = await told(runtime)
+    assert found[0].startswith("39 ") and len(found) > 1
+    assert sum(map(len, found)) <= memories.TOLD_TOGETHER

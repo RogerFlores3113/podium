@@ -4,6 +4,7 @@ import asyncio
 import logging
 import re
 import uuid
+from itertools import accumulate
 from typing import Literal, get_args
 
 from sqlalchemy import Select, case, or_, select, update
@@ -12,8 +13,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.auth import Identity
 from app.db import now
 from app.errors import Problem, invalid, not_found
-from app.models import Memory
+from app.models import Memory, User
 from app.providers.base import ProviderError
+from app.runs.parts import storable
 from app.runtime import Runtime
 
 logger = logging.getLogger(__name__)
@@ -21,6 +23,7 @@ logger = logging.getLogger(__name__)
 Category = Literal["fact", "preference", "context"]
 
 ALWAYS_TOLD = 40  # the rest is found with the search_memories tool
+TOLD_TOGETHER = 8_000  # characters of them, since a small local model has no room for forty long ones
 LONGEST = 1_000  # characters
 NEARLY_THE_SAME = 0.85  # of the words, or as the cosine between two vectors
 EMBEDDING_SECONDS = 20
@@ -39,7 +42,9 @@ async def always_told(session: AsyncSession, user_id: str) -> list[str]:
         .order_by(lasting_first, Memory.updated_at.desc())
         .limit(ALWAYS_TOLD)
     )
-    return list(await session.scalars(query))
+    newest = list(await session.scalars(query))
+    lengths = accumulate(map(len, newest))
+    return newest[: sum(length <= TOLD_TOGETHER for length in lengths)]
 
 
 def is_waiting(memory: Memory) -> bool:
@@ -72,6 +77,7 @@ async def get_memory(session: AsyncSession, user_id: str, memory_id: uuid.UUID) 
 async def write(session: AsyncSession, user_id: str, content: str, category: str) -> Memory:
     """What the person writes down. Only the very same words count as known, so nothing else disappears."""
     content = _checked(content, category)
+    await _one_at_a_time(session, user_id)
     known = await session.scalars(_known(user_id))
     memory = next((memory for memory in known if _words(memory.content) == _words(content)), None)
     if memory is None:
@@ -119,6 +125,7 @@ async def save(
     content = _checked(content, category)
     vector = None if waiting else await _vector_of(runtime, me, content)
     async with runtime.db.write() as session:
+        await _one_at_a_time(session, me.user_id)
         if replaces:
             memory = await _replaceable(session, me.user_id, replaces)
         else:
@@ -159,6 +166,12 @@ async def search(runtime: Runtime, me: Identity, question: str, limit: int = 10)
 # ---- rows ----
 
 
+async def _one_at_a_time(session: AsyncSession, user_id: str) -> None:
+    """Two that save the same at once would not see each other, and it would be kept twice. The others wait
+    until this transaction ends. SQLite has only one writer anyway."""
+    await session.execute(select(User.clerk_id).where(User.clerk_id == user_id).with_for_update(key_share=True))
+
+
 def _known(user_id: str) -> Select[tuple[Memory]]:
     """Told or waiting, newest first. Rows that are neither were forgotten by an older Podium."""
     shown = or_(Memory.is_active, Memory.extra["waiting"].as_boolean())
@@ -167,7 +180,7 @@ def _known(user_id: str) -> Select[tuple[Memory]]:
 
 def _checked(content: str, category: str) -> str:
     """On one line: memories stand in a list when a model is told about them."""
-    content = " ".join(content.split())
+    content = " ".join(storable(content).split())
     if not content:
         raise invalid("A memory needs some text.")
     if len(content) > LONGEST:

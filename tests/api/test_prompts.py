@@ -1,5 +1,6 @@
 """Prompts over HTTP."""
 
+import json
 import uuid
 
 import pytest
@@ -32,6 +33,15 @@ async def test_a_prompt_keeps_its_text_and_its_placeholders_exactly(client, add)
     made = await add("write-about", text)
     assert (made["name"], made["content"]) == ("write-about", text)
     assert (await client.get("/api/prompts")).json() == [made]
+
+
+async def test_signs_that_a_database_refuses_are_left_out(client, add):
+    prompt = await add("ask", "a\0b")
+    assert prompt["content"] == "ab"
+    is_json = {"Content-Type": "application/json"}
+    changes = json.dumps({"content": "half an emoji \ud83d"})
+    changed = await client.patch(f"/api/prompts/{prompt['id']}", content=changes, headers=is_json)
+    assert changed.json()["content"] == "half an emoji \ufffd"
 
 
 async def test_prompts_are_listed_by_name(client, add):

@@ -1,6 +1,7 @@
 """Skills over HTTP."""
 
 import io
+import json
 import uuid
 import zipfile
 
@@ -57,6 +58,14 @@ async def test_the_list_is_light_and_one_skill_has_everything(client, add):
     assert [skill["name"] for skill in listed] == ["pdf", "word"]
     assert set(listed[0]) == {"id", "name", "description", "enabled", "created_at", "updated_at"}
     assert (await client.get(f"/api/skills/{made['id']}")).json() == made
+
+
+async def test_signs_that_a_database_refuses_are_left_out(client, add):
+    made = await add(description="a\0", files={"c.txt": "\0d"})
+    assert (made["description"], made["files"]) == ("a", {"c.txt": "d"})
+    changes, is_json = json.dumps({"body": "half an emoji \ud83d"}), {"Content-Type": "application/json"}
+    changed = await client.patch(f"/api/skills/{made['id']}", content=changes, headers=is_json)
+    assert changed.json()["body"] == "half an emoji \ufffd"
 
 
 async def test_only_what_is_sent_is_changed(client, add):

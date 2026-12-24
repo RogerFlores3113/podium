@@ -2,13 +2,14 @@
 
 import uuid
 from datetime import datetime
-from typing import Annotated
+from typing import Annotated, Any
 
 from fastapi import APIRouter
-from pydantic import BaseModel, StringConstraints
+from pydantic import BaseModel, StringConstraints, model_validator
 
 from app.api.deps import App, Me
 from app.models import Project
+from app.runs.parts import storable
 from app.services import projects
 from app.services.projects import Overview
 
@@ -29,13 +30,20 @@ class ProjectOut(BaseModel):
     updated_at: datetime  # when something last happened in it, for sorting
 
 
-class NewProject(BaseModel):
+class Sent(BaseModel):
+    @model_validator(mode="before")
+    @classmethod
+    def _without_what_cannot_be_kept(cls, sent: Any) -> Any:
+        return storable(sent)
+
+
+class NewProject(Sent):
     name: Name
     instructions: str = ""
     settings: dict = {}
 
 
-class ProjectChanges(BaseModel):
+class ProjectChanges(Sent):
     """Only the fields that are sent are changed."""
 
     name: Name | None = None

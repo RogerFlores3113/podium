@@ -22,6 +22,7 @@ from sqlalchemy.orm import defer
 from app.db import now
 from app.errors import Problem, invalid, not_found
 from app.models import Skill
+from app.runs.parts import storable
 from app.runtime import Runtime
 from app.services.prompts import LONGEST_NAME, checked_name, flush
 
@@ -29,6 +30,7 @@ LARGEST_UPLOAD = 20_000_000  # bytes
 LARGEST_FILE = 1_000_000  # bytes of one text file
 MOST_TEXT = 20_000_000  # bytes of all of them together
 MOST_FILES = 2_000
+LONGEST_PATH = 500  # characters
 LONGEST_DESCRIPTION = 1_024  # characters
 SCRIPTS = {".py", ".sh", ".bash", ".js", ".mjs", ".ts", ".rb", ".pl", ".php", ".lua", ".ps1", ".bat", ".cmd"}
 
@@ -109,6 +111,7 @@ async def import_upload(runtime: Runtime, user_id: str, name: str, data: bytes) 
 
 def _checked(values: dict) -> dict:
     """The same values, as far as they fit the format."""
+    values = storable(values)
     checked = dict(values)
     if "name" in values:
         checked["name"] = checked_name(values["name"], "skill")
@@ -243,6 +246,8 @@ def _texts(archive: zipfile.ZipFile, entries: list[zipfile.ZipInfo]) -> dict[Pur
         path = _inside(entry.filename)
         if path is None:
             raise invalid(f"This archive holds a file that belongs outside of its folder: {entry.filename}")
+        if len(path) > LONGEST_PATH:
+            raise invalid(f"This archive holds a file whose path is longer than {LONGEST_PATH} characters.")
         if entry.flag_bits & 1:
             raise invalid(LOCKED)
         if entry.compress_type not in (zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED):

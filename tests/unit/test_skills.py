@@ -3,6 +3,7 @@
 import io
 import stat
 import struct
+import time
 import tracemalloc
 import zipfile
 
@@ -195,6 +196,13 @@ def test_files_of_the_operating_system_and_links_are_ignored():
 )
 def test_what_cannot_be_imported_is_refused_with_a_reason(upload, says):
     assert says in refusal("upload", upload)
+
+
+def test_folders_inside_each_other_without_end_are_refused_quickly():
+    deep = {"SKILL.md": PDF} | {f"{'a/' * 20_000}{number}.md": "x" for number in range(3)}
+    started = time.process_time()
+    assert "longer than" in refusal("a.zip", packed(deep))
+    assert time.process_time() - started < 1
 
 
 def test_an_archive_with_a_password_is_refused():

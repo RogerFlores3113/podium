@@ -58,9 +58,22 @@ async def delete(runtime: Runtime, user_id: str, project_id: uuid.UUID) -> None:
     """Its files go with it. Its chats stay, outside of any project."""
     async with runtime.db.read() as session:
         await get_project(session, user_id, project_id)
-    await files.delete_with_contents(runtime, and_(File.user_id == user_id, File.project_id == project_id))
+    its_files = and_(File.user_id == user_id, File.project_id == project_id)
+    while not await _delete_without(its_files, runtime, project_id):
+        await files.delete_with_contents(runtime, its_files)
+
+
+async def _delete_without(its_files: ColumnElement[bool], runtime: Runtime, project_id: uuid.UUID) -> bool:
+    """False while it has files. One can come at any moment, and the database would only drop its row and
+    leave its contents behind."""
     async with runtime.db.write() as session:
-        await session.delete(await get_project(session, user_id, project_id))
+        project = await session.get(Project, project_id, with_for_update=True)  # nothing is added from here on
+        if project is None:
+            return True
+        if await session.scalar(select(File.id).where(its_files).limit(1)):
+            return False
+        await session.delete(project)
+        return True
 
 
 async def _overviews(session: AsyncSession, which: ColumnElement[bool]) -> list[Overview]:

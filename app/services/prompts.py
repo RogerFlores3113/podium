@@ -10,6 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.db import now
 from app.errors import Problem, invalid, not_found
 from app.models import Prompt
+from app.runs.parts import storable
 
 LONGEST_NAME = 64
 _NAME = re.compile(r"[a-z0-9]+(-[a-z0-9]+)*")
@@ -47,6 +48,7 @@ async def change(session: AsyncSession, user_id: str, prompt_id: uuid.UUID, chan
 
 def _checked(content: str) -> str:
     """Kept as it was typed: spaces and placeholders like {{topic}} are part of it."""
+    content = storable(content)
     if not content.strip():
         raise invalid("A prompt needs some text.")
     return content
