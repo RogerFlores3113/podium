@@ -1,0 +1,104 @@
+import { useMemo, useState, type ReactNode } from 'react'
+import { nameOf, type Offer } from '../../chat/models'
+import { useUi } from '../../core/settings'
+import { Floating } from '../../ui/floating'
+import { Icon } from '../../ui/icon'
+import { useList } from '../../ui/list'
+import type { Side } from '../../ui/place'
+import { facts, groupsFor } from './groups'
+
+interface ModelListProps extends Side {
+  label: string
+  offers: Offer[]
+  /** The keys of what is chosen now. */
+  chosen: readonly string[]
+  several?: boolean
+  anchor: HTMLElement
+  onChoose(offer: Offer): void
+  onClose(): void
+  /** What stands under the list. */
+  children?: ReactNode
+}
+
+/** All models with a search field above them. The arrow keys work while the field has the focus. */
+export function ModelList({ label, offers, chosen, several = false, anchor, onChoose, onClose, children, ...where }: ModelListProps) {
+  const [text, setText] = useState('')
+  const [favourites, setFavourites] = useUi<string[]>('favourites', [])
+  const [hidden] = useUi<string[]>('hidden_models', [])
+  const [first] = useState(chosen) // what was chosen at the start stays in the list, so nothing moves while it is open
+  const groups = useMemo(() => groupsFor(offers, { text, favourites, hidden, chosen: first }), [offers, text, favourites, hidden, first])
+  const lines = groups.flatMap((group, index) => group.offers.map(offer => ({ id: `${index}/${offer.key}`, offer })))
+  const list = useList(lines, line => onChoose(line.offer))
+  const like = (key: string) => setFavourites(favourites.includes(key) ? favourites.filter(other => other !== key) : [...favourites, key])
+  return (
+    <Floating anchor={anchor} onClose={onClose} role="dialog" aria-label={label} className="models" {...where}>
+      <input
+        className="models-search"
+        aria-label="Search models"
+        placeholder="Search models"
+        value={text}
+        onChange={event => setText(event.target.value)}
+        autoFocus // it opens because someone wants to choose
+        {...list.input}
+      />
+      <div {...list.list} aria-label="Models" aria-multiselectable={several} className="models-list">
+        {groups.map((group, index) => (
+          <div key={index} role="group" aria-label={group.name || 'Found'}>
+            {group.name && (
+              <div className="menu-title" role="presentation">
+                {group.name}
+              </div>
+            )}
+            {group.offers.map(offer => (
+              <Line
+                key={offer.key}
+                offer={offer}
+                option={list.option(lines.find(({ id }) => id === `${index}/${offer.key}`)!)}
+                isChosen={chosen.includes(offer.key)}
+                isLiked={favourites.includes(offer.key)}
+                note={text ? offer.connection.name : facts(offer)}
+                onLike={() => like(offer.key)}
+              />
+            ))}
+            {group.more > 0 && <div className="menu-title">{group.more} more. Search to find them.</div>}
+          </div>
+        ))}
+        {!groups.length && <div className="menu-title">{offers.length ? 'No model is called that.' : 'No models yet.'}</div>}
+      </div>
+      {children}
+    </Floating>
+  )
+}
+
+function Line({ offer, option, isChosen, isLiked, note, onLike }: {
+  offer: Offer
+  option: React.HTMLAttributes<HTMLDivElement>
+  isChosen: boolean
+  isLiked: boolean
+  note: string
+  onLike(): void
+}) {
+  const label = isLiked ? 'Remove from favourites' : 'Add to favourites'
+  return (
+    <div className="menu-item" {...option}>
+      <span className="tick" style={{ visibility: isChosen ? 'visible' : 'hidden' }}>
+        <Icon name="check" size={15} />
+      </span>
+      <span className="grow cut">{nameOf(offer.info)}</span>
+      <span className="note cut">{note}</span>
+      <button
+        type="button"
+        tabIndex={-1}
+        className={isLiked ? 'star on' : 'star'}
+        aria-label={label}
+        data-tip={label}
+        onClick={event => {
+          event.stopPropagation()
+          onLike()
+        }}
+      >
+        <Icon name="star" size={14} />
+      </button>
+    </div>
+  )
+}

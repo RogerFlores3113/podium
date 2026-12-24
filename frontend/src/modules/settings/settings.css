@@ -1,0 +1,83 @@
+.settings {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+}
+.settings .bar:empty {
+  height: var(--space-5);
+}
+.settings-body {
+  display: flex;
+  justify-content: center;
+  gap: var(--space-6);
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 0 var(--space-5);
+  scrollbar-gutter: stable;
+}
+.settings-index {
+  position: sticky;
+  top: 0;
+  display: flex;
+  flex-direction: column;
+  align-self: flex-start;
+  flex: none;
+  width: 156px;
+  padding: 2px 0;
+}
+.settings-index a {
+  display: flex;
+  align-items: center;
+  min-height: 32px;
+  padding: 0 var(--space-3);
+  border-left: 2px solid transparent;
+  color: var(--muted);
+  font-size: var(--fs-sm);
+  text-decoration: none;
+}
+.settings-index a:hover {
+  color: var(--text);
+}
+.settings-index a[aria-current] {
+  border-color: var(--accent);
+  color: var(--text);
+  font-weight: 600;
+}
+.settings .page {
+  flex: 0 1 680px;
+  min-width: 0;
+  overflow: visible;
+}
+.settings .page-column {
+  max-width: none;
+  padding: 0 0 var(--space-7);
+}
+@media (max-width: 760px) {
+  .settings-body {
+    flex-direction: column;
+    justify-content: flex-start;
+    gap: var(--space-4);
+    padding: 0 var(--space-4);
+  }
+  .settings-index {
+    position: static;
+    flex-direction: row;
+    align-self: stretch;
+    width: auto;
+    margin: 0 calc(-1 * var(--space-4));
+    padding: 0 var(--space-3);
+    overflow-x: auto;
+    border-bottom: 1px solid var(--line);
+  }
+  .settings-index a {
+    flex: none;
+    min-height: 44px;
+    border-left: 0;
+    border-bottom: 2px solid transparent;
+  }
+  .settings .page {
+    flex: none;
+  }
+}
