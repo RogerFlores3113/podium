@@ -37,13 +37,16 @@ class Lists:
 
     `proof` only answers when key and base address are right. It is asked first where the list is open to
     everyone or lies elsewhere. Where no such address is known, `knock` shows whether the key is let in.
-    `levels` is where a runtime tells how hard the one model in its memory can think.
+    `levels` is where a runtime tells how hard the one model in its memory can think. `more` has models of other
+    kinds, and `unlisted` are ids that stand in none of the lists.
     """
 
     places: tuple[Place, ...]
     proof: str = ""
     knock: bool = False
     levels: str = ""
+    more: tuple[Place, ...] = ()
+    unlisted: tuple[str, ...] = ()
 
 
 async def list_models(http: httpx2.AsyncClient, target: Target) -> list[ModelInfo]:
@@ -59,7 +62,11 @@ async def list_models(http: httpx2.AsyncClient, target: Target) -> list[ModelInf
     models = await _first_list(http, target, lists.places)
     if lists.levels and len(models) == 1:
         models = [await _with_levels(http, target, models[0], lists.levels)]
-    return models
+    for place in lists.more:
+        with suppress(ProviderError):  # the models to chat with are there already
+            models += await _list_at(http, target, place)
+    models += [ModelInfo(id=model_id, kind=kind_by_name(model_id)) for model_id in lists.unlisted]
+    return list({model.id: model for model in models}.values())
 
 
 # ---- asking ----
@@ -165,7 +172,8 @@ _KINDS = {
     **dict.fromkeys(("embed", "embedding", "embeddings"), "embedding"),
     **dict.fromkeys(("image", "text-to-image", "image_generation"), "image"),
     **dict.fromkeys(
-        ("transcription", "transcribe", "audio_transcription", "automatic-speech-recognition"), "transcription"
+        ("transcription", "transcriptions", "transcribe", "audio_transcription", "automatic-speech-recognition"),
+        "transcription",
     ),
 }
 # For lists that have nothing but names in them. The first that fits counts.
@@ -189,6 +197,13 @@ def _kind(words: Any) -> str | None:
 def kind_by_name(model_id: str) -> str | None:
     """Only what cannot chat. A name never proves that a model can."""
     return next((kind for kind, words in _NAMES.items() if words.search(model_id.lower())), None)
+
+
+def _kind_by_outputs(model_id: str, puts_out: Any) -> str | None:
+    """A model that answers with words and pictures can be for either, and the catalog knows for which."""
+    if isinstance(puts_out, list) and "text" in puts_out and "image" in puts_out:
+        return kind_by_name(model_id)
+    return _kind(puts_out) or kind_by_name(model_id)
 
 
 def _table(row: Row, name: str) -> Row:
@@ -254,7 +269,7 @@ def _plain(row: Row) -> dict:
     return {
         "id": row["id"],
         "name": row.get("name") or row.get("display_name"),
-        "kind": _kind(puts_out) or kind_by_name(row["id"]),
+        "kind": _kind_by_outputs(row["id"], puts_out),
         "context": _count(row.get("context_length"), row.get("context_window"), row.get("max_model_len")),
         "max_output": _count(row.get("max_completion_tokens"), row.get("max_output_tokens")),
         "images": _has(reads, "image"),
@@ -313,6 +328,12 @@ def _mistral(row: Row) -> dict:
         "released": _day(row.get("released_at")),
         "ends": _day(row.get("deprecation")),
     }
+
+
+def _nvidia(row: Row) -> dict:
+    """Each of its models for pictures has an address and a form of its own, which Podium does not know."""
+    facts = _plain(row)
+    return facts | ({"kind": "other"} if facts["kind"] == "image" else {})
 
 
 def _deepseek(row: Row) -> dict:
@@ -498,13 +519,17 @@ LISTS = {
     "groq": Lists((Place("models", _groq),)),
     "mistral": Lists((Place("models", _mistral),)),
     "deepseek": Lists((Place("models", _deepseek),)),
-    "xai": Lists((Place("language-models", _xai, "models"), Place("models", _plain))),
+    "xai": Lists(
+        (Place("language-models", _xai, "models"), Place("models", _plain)),
+        more=(Place("image-generation-models", _plain, "models"),),
+        unlisted=("grok-voice-transcribe-2.0",),
+    ),
     "together": Lists((Place("models", _together),)),
     "fireworks": Lists((Place("../../v1/serverless/models", _fireworks), Place("models", _plain))),
     "cerebras": Lists((Place("../public/v1/models", _cerebras), Place("models", _plain)), proof="models"),
     "huggingface": Lists((Place("models", _huggingface),), proof="https://huggingface.co/api/whoami-v2"),
     "cohere": Lists((Place("../../v1/models?page_size=1000", _cohere, "models"), Place("models", _plain))),
-    "nvidia": Lists((Place("models", _plain),), knock=True),
+    "nvidia": Lists((Place("models", _nvidia),), knock=True),
     "deepinfra": Lists((Place("../../models/list", _deepinfra), Place("models", _plain)), knock=True),
     "perplexity": Lists((Place("models", _perplexity),)),
     "azure": Lists((), proof="models"),  # its list has models, and requests need the name of a deployment

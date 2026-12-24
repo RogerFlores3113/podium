@@ -186,7 +186,7 @@ def test_what_podium_cannot_ask_a_provider_for_is_not_promised(clone):
 def test_models_that_do_not_chat_say_what_they_are_and_little_more(clone):
     clone.write("providers/openai/models/embed.toml", 'type = "embedding"\n' + LAB + "[cost.text.input]\nprice = 0.02")
     clone.write("providers/openai/models/speak.toml", 'type = "speech"\n' + LAB)
-    clone.write("providers/openai/models/paint.toml", 'type = "image"\n' + LAB)
+    clone.write("providers/openai/models/paint.toml", 'type = "image"\n' + LAB + "[api.images]")
     clone.write("providers/openai/models/check.toml", LAB + "[api.moderations]")
     assert clone.facts("openai", "embed") == {
         "name": "Big One",
@@ -216,11 +216,25 @@ def test_only_what_takes_a_whole_recording_writes_it_down(clone, way, kind):
 
 
 @pytest.mark.parametrize(
+    ("way", "kind"),
+    [
+        ("[api.images]", "image"),
+        ('[api.images]\nbase_url = "https://integrate.api.nvidia.com/v1"', "image"),
+        ('[api.images]\nbase_url = "https://ai.api.nvidia.com/v1/genai/big-one"', "other"),
+        ("", "other"),
+    ],
+)
+def test_only_a_model_that_draws_where_podium_asks_is_offered_for_pictures(clone, way, kind):
+    clone.write("providers/nvidia/models/paint.toml", f'type = "image"\n{LAB}{way}')
+    assert clone.facts("nvidia", "paint")["kind"] == kind
+
+
+@pytest.mark.parametrize(
     ("paid", "price"), [("price = 30", {"input": 5, "output": 30}), ('price = 0.04\nunit = "image"', None)]
 )
 def test_a_picture_has_a_price_where_it_is_paid_by_the_token(clone, paid, price):
     costs = f"[cost.text.input]\nprice = 5\n[cost.image.output]\n{paid}\n"
-    clone.write("providers/openai/models/paint.toml", f'type = "image"\n{LAB}{costs}')
+    clone.write("providers/openai/models/paint.toml", f'type = "image"\n{LAB}[api.images]\n{costs}')
     assert clone.facts("openai", "paint").get("price") == price
 
 

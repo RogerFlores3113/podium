@@ -316,7 +316,18 @@ XAI = (
                     "max_prompt_length": 500000,
                 }
             ]
-        }
+        },
+        "/v1/image-generation-models": {
+            "models": [
+                {
+                    "id": "grok-imagine-image-2.0",
+                    "created": 1789500000,
+                    "aliases": ["grok-imagine-image-latest"],
+                    "input_modalities": ["text", "image"],
+                    "output_modalities": ["image"],
+                }
+            ]
+        },
     },
     [
         {
@@ -326,7 +337,9 @@ XAI = (
             "images": True,
             "pdfs": False,
             "price": {"input": 2, "output": 6, "cached": 0.5},
-        }
+        },
+        {"id": "grok-imagine-image-2.0", "kind": "image", "images": True},
+        {"id": "grok-voice-transcribe-2.0", "kind": "transcription"},
     ],
 )
 
@@ -611,6 +624,7 @@ COHERE = (
                 {"name": "command-a-03-2025", "endpoints": ["generate", "chat"], "context_length": 288000},
                 {"name": "embed-v4.0", "endpoints": ["embed"], "context_length": 128000},
                 {"name": "rerank-v4", "endpoints": ["rerank"]},
+                {"name": "cohere-transcribe-2.0", "endpoints": ["transcriptions"]},
             ]
         }
     },
@@ -618,6 +632,7 @@ COHERE = (
         {"id": "command-a-03-2025", "kind": "chat", "context": 288000},
         {"id": "embed-v4.0", "kind": "embedding", "context": 128000},
         {"id": "rerank-v4", "kind": "other"},
+        {"id": "cohere-transcribe-2.0", "kind": "transcription"},
     ],
 )
 
@@ -1158,6 +1173,38 @@ async def test_openrouter_is_asked_for_every_kind_that_podium_can_use(server, ht
     server.on("/api/v1/models", reply({"data": []}))
     await list_models(http, server.target("/api/v1", preset="openrouter"))
     assert server.received[1].path == "/api/v1/models?output_modalities=text,embeddings,image,transcription"
+
+
+@pytest.mark.parametrize(
+    ("model_id", "kind"),
+    [
+        ("google/gemini-nano-banana-3", "image"),
+        ("openai/gpt-5.4-image-2", "image"),
+        ("openrouter/auto", "chat"),
+        ("somebody/new-model", "chat"),
+    ],
+)
+async def test_a_model_that_answers_with_words_and_pictures_is_what_the_catalog_says(server, http, model_id, kind):
+    """OpenRouter only says that it does both, so the one Podium suggests for pictures would be offered for chats."""
+    server.on("/api/v1/key", reply({"data": {}}))
+    both = {"input_modalities": ["text", "image"], "output_modalities": ["image", "text"]}
+    server.on("/api/v1/models", reply({"data": [{"id": model_id, "architecture": both}]}))
+    [model] = complete("openrouter", await list_models(http, server.target("/api/v1", preset="openrouter")))
+    assert model.kind == kind
+
+
+async def test_xai_without_its_second_list_still_has_the_models_to_chat_with(server, http):
+    server.on("/v1/language-models", reply({"models": [{"id": "grok-4.5", "output_modalities": ["text"]}]}))
+    server.on("/v1/image-generation-models", reply({"error": "Not allowed for this key"}, 403))
+    models = await list_models(http, server.target("/v1", preset="xai"))
+    assert [model.id for model in models] == ["grok-4.5", "grok-voice-transcribe-2.0"]
+
+
+async def test_nvidia_makes_pictures_at_an_address_that_podium_does_not_ask(server, http):
+    server.on("/v1/chat/completions", reply({"error": "Nothing asked"}, 400))
+    server.on("/v1/models", reply({"data": [{"id": "black-forest-labs/flux_2-klein-4b"}, {"id": "z-ai/glm-5.3"}]}))
+    models = complete("nvidia", await list_models(http, server.target("/v1", preset="nvidia")))
+    assert [model.kind for model in models] == ["other", "chat"]
 
 
 @pytest.mark.parametrize(

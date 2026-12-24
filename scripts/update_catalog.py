@@ -143,11 +143,19 @@ def _kind(model: dict, preset: Preset) -> str:
         return "other"
     if kind == "transcription" and not set(model.get("api", {})) & {"transcriptions", "interactions"}:
         return "other"  # it only listens to a conversation while it goes on
+    if kind == "image" and not _draws_at(model, preset.base_url):
+        return "other"
     if kind == "chat" and not all("text" in model["modalities"][way] for way in ("input", "output")):
         return "other"  # it cleans up a recording or looks at videos, and models.dev has no type for that
     # `api` lists every way to call a model. On Azure it is the person who chooses the protocol.
     other_way = "api" in model and API[preset.protocol] not in model["api"] and preset.base_url
     return "other" if kind == "chat" and other_way else kind
+
+
+def _draws_at(model: dict, base_url: str) -> bool:
+    """Whether pictures are asked for like everything else. Some models have an address and a form of their own."""
+    images = model.get("api", {}).get("images")
+    return images is not None and images.get("base_url", base_url) == base_url
 
 
 def _reasoning(model: dict, api: str) -> dict | None:
