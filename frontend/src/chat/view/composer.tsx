@@ -29,7 +29,6 @@ export function ComposerView({ chat }: { chat: LiveChat }) {
   const isStopping = useStore(chat.state, now => now.run?.stopping ?? false)
   const [enterSends] = useUi('enter_sends', true)
   const parts = useSlot('composerPart')
-  const buttons = useSlot('composerButton')
   const adds = useSlot('addMenu')
   const slash = useSlash(composer)
   useStrayTyping(composer)
@@ -86,9 +85,9 @@ export function ComposerView({ chat }: { chat: LiveChat }) {
         {adds.length > 0 && (
           <MenuButton icon="plus" label="Add" side="above" items={() => adds.map(({ name, icon, run }) => ({ name, icon, run: () => run(composer) }))} />
         )}
-        {buttons.map(button => button.side === 'left' && <button.view key={button.id} composer={composer} />)}
+        <Buttons side="left" composer={composer} />
         <div className="grow" />
-        {buttons.map(button => button.side === 'right' && <button.view key={button.id} composer={composer} />)}
+        <Buttons side="right" composer={composer} />
         {isReplying && (
           <button type="button" className="round stop" aria-label="Stop" data-tip="Stop" data-keys="Esc" disabled={isStopping} onClick={() => chat.stop()}>
             <span />
@@ -109,6 +108,15 @@ export function ComposerView({ chat }: { chat: LiveChat }) {
       </div>
     </div>
   )
+}
+
+function Buttons({ side, composer }: { side: 'left' | 'right'; composer: Composer }) {
+  const buttons = useSlot('composerButton')
+  return buttons.map(button => button.side === side && (
+    <Guard key={button.id}>
+      <button.view composer={composer} />
+    </Guard>
+  ))
 }
 
 /** Up, in an empty box: the message sent last is opened for changes. */

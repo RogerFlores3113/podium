@@ -4,6 +4,7 @@ import { useSlot } from '../../core/registry'
 import { useStore } from '../../core/store'
 import { IconButton } from '../../ui/button'
 import { TickButton } from '../../ui/copy'
+import { Guard } from '../../ui/guard'
 import { MenuButton } from '../../ui/menu'
 import { Toolbar } from '../../ui/toolbar'
 import { versionsOf } from '../tree'
@@ -24,7 +25,11 @@ export function Actions({ chat, message, on, compared }: { chat: OpenChat; messa
           <MenuButton small label="More" items={anchor => lines.map(item => ({ name: item.name, run: () => void item.run(message, chat, anchor) }))} />
         )}
       </Toolbar>
-      {on === 'reply' && notes.map(note => <note.view key={note.id} message={message} />)}
+      {on === 'reply' && notes.map(note => (
+        <Guard key={note.id}>
+          <note.view message={message} />
+        </Guard>
+      ))}
     </div>
   )
 }

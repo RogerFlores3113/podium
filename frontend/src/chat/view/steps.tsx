@@ -5,6 +5,7 @@ import { useSlot } from '../../core/registry'
 import { Lines } from '../../markdown/code'
 import { Markdown } from '../../markdown/render'
 import { Button } from '../../ui/button'
+import { Guard } from '../../ui/guard'
 import { hasMore, lineOf, summary, type Step } from '../steps'
 import { Fold } from './fold'
 import { FileView, Links } from './parts'
@@ -56,14 +57,19 @@ function Detail({ step, isLive }: { step: Step; isLive: boolean }): ReactNode {
 
 export function ToolDetail({ part }: { part: ToolPart }) {
   const fill = useSlot('toolView').find(item => item.tools.includes(part.name))
-  if (fill?.view) return <fill.view part={part} />
-  return (
+  const plain = (
     <div className="tool">
       <Sent input={part.input} />
       {part.progress && part.status === 'running' && <p className="muted">{part.progress}</p>}
       {part.output !== null && <Plain name={part.status === 'error' ? 'What went wrong' : 'What came back'} text={part.output} />}
       {part.sources.length > 0 && <Links items={part.sources} />}
     </div>
+  )
+  if (!fill?.view) return plain
+  return (
+    <Guard fallback={plain}>
+      <fill.view part={part} />
+    </Guard>
   )
 }
 

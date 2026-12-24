@@ -3,6 +3,7 @@ import { bytes, many } from '../../core/format'
 import type { Slots } from '../../core/module'
 import { useSlot } from '../../core/registry'
 import { Markdown } from '../../markdown/render'
+import { Guard } from '../../ui/guard'
 import { Icon } from '../../ui/icon'
 import { fileAddress, openFile } from '../files'
 import { Fold } from './fold'
@@ -10,8 +11,13 @@ import { Fold } from './fold'
 /** Any piece of a message that is not a step on the way. */
 export function PartView({ part, message, isLive }: { part: Part; message: Message; isLive: boolean }) {
   const fill = useSlot('part').find(item => item.type === part.type)
-  if (fill) return <fill.view part={part} message={message} />
-  return part.type === 'text' ? <Markdown text={part.text} live={isLive} /> : null
+  const plain = part.type === 'text' ? <Markdown text={part.text} live={isLive} /> : null
+  if (!fill) return plain
+  return (
+    <Guard fallback={plain}>
+      <fill.view part={part} message={message} />
+    </Guard>
+  )
 }
 
 /** A picture that was sent or made, and a card for every other file. */

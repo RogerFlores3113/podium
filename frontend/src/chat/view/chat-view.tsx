@@ -44,7 +44,11 @@ export function ChatView({ chat }: { chat: LiveChat }) {
           <Problem error={problem} again={() => void chat.load()} />
         </div>
       )}
-      {needsModel && firstRun.map(fill => <fill.view key={fill.id} />)}
+      {needsModel && firstRun.map(fill => (
+        <Guard key={fill.id}>
+          <fill.view />
+        </Guard>
+      ))}
       {phase === 'new' && !needsModel && <Welcome chat={chat} />}
       {phase === 'loading' && <p className="chat-loading">Loading…</p>}
       {phase === 'ready' && <Transcript chat={chat} target={target} />}
