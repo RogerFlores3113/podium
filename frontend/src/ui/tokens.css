@@ -2,7 +2,10 @@
    Modules can rely on these names. */
 :root {
   /* Mixed from the theme's own colours, so a theme does not have to name them. */
-  --input-line: color-mix(in oklab, var(--text) 26%, var(--surface));
+  /* Around what can be filled in: it has to be seen without its content, so 3:1. */
+  --input-line: color-mix(in oklab, var(--text) 52%, var(--surface));
+  /* Around buttons, which their words show already, and for scrollbars. */
+  --button-line: color-mix(in oklab, var(--text) 26%, var(--surface));
   --hover: color-mix(in oklab, var(--text) 6%, transparent);
   --on: color-mix(in oklab, var(--text) 10%, transparent);
   --veil: color-mix(in oklab, var(--text) 22%, transparent);

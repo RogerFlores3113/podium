@@ -224,3 +224,33 @@
   --code-comment: #9b9a92;
   --shadow-rgb: 0 0 0;
 }
+
+@media (prefers-contrast: more) {
+  :root {
+    --muted: color-mix(in oklab, var(--text) 88%, var(--bg));
+    --line: color-mix(in oklab, var(--text) 50%, var(--bg));
+    --button-line: var(--text);
+    --input-line: var(--text);
+  }
+}
+
+/* Paper is white, whatever the window looks like. */
+@media print {
+  :root {
+    color-scheme: light !important;
+    --bg: #ffffff !important;
+    --surface: #ffffff !important;
+    --surface-2: #f2f2f2 !important;
+    --text: #000000 !important;
+    --muted: #4a4a4a !important;
+    --line: #c4c4c4 !important;
+    --accent: #000000 !important;
+    --bad: #8f1d10 !important;
+    --bad-bg: #ffffff !important;
+    --code-key: #8a3b12 !important;
+    --code-text: #466719 !important;
+    --code-number: #7a4f9a !important;
+    --code-name: #1f5f7a !important;
+    --code-comment: #6f5f4b !important;
+  }
+}

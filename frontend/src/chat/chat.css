@@ -228,11 +228,23 @@ button.fold:hover {
   border-left: 1px solid var(--line);
 }
 .steps.live > .fold > .fold-title {
-  animation: breathe 1.8s ease-in-out infinite;
+  animation: glow 1.8s ease-in-out infinite;
+}
+/* By colour: words that fade cannot be read all the time. */
+@keyframes glow {
+  50% {
+    color: var(--text);
+  }
 }
 @keyframes breathe {
   50% {
     opacity: 0.55;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .steps.live > .fold > .fold-title,
+  .pulse {
+    animation: none;
   }
 }
 .pulse {
@@ -326,7 +338,7 @@ button.fold:hover {
   font-size: var(--fs-sm);
 }
 button.chip:hover {
-  border-color: var(--input-line);
+  border-color: var(--button-line);
 }
 .chip.bad {
   max-width: 100%;
@@ -457,6 +469,13 @@ button.chip:hover {
   border-radius: 3px;
   background: var(--text);
 }
+@media (forced-colors: active) {
+  .pulse,
+  .round.stop > span {
+    background: CanvasText;
+    forced-color-adjust: none;
+  }
+}
 .round:hover:not(:disabled) {
   filter: brightness(0.96);
 }
@@ -522,7 +541,11 @@ button.chip:hover {
 }
 .asking kbd {
   color: inherit;
-  opacity: 0.7;
+}
+@media (pointer: coarse) {
+  .asking kbd {
+    display: none;
+  }
 }
 .slash {
   position: absolute;

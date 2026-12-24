@@ -1,4 +1,6 @@
+/* What counts is the room beside the sidebar, not the window. */
 .settings {
+  container: settings / inline-size;
   display: flex;
   flex-direction: column;
   flex: 1;
@@ -45,6 +47,11 @@
   color: var(--text);
   font-weight: 600;
 }
+@media (forced-colors: active) {
+  .settings-index a:not([aria-current]) {
+    border-color: Canvas;
+  }
+}
 .settings .page {
   flex: 0 1 680px;
   min-width: 0;
@@ -54,7 +61,7 @@
   max-width: none;
   padding: 0 0 var(--space-7);
 }
-@media (max-width: 760px) {
+@container settings (max-width: 720px) {
   .settings-body {
     flex-direction: column;
     justify-content: flex-start;

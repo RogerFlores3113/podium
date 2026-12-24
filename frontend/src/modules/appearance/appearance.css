@@ -21,6 +21,7 @@
   border: 1px solid var(--line);
   border-radius: var(--radius-sm);
   background: var(--bg);
+  forced-color-adjust: none;
 }
 .theme:has(:checked) .theme-look {
   border-color: var(--accent);

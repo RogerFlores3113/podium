@@ -72,6 +72,9 @@
 .side-row:focus-visible kbd {
   opacity: 1;
 }
+.side-row[aria-current='page'] kbd {
+  color: inherit;
+}
 .side-title {
   padding: var(--space-4) var(--space-3) var(--space-1);
   color: var(--muted);
@@ -125,6 +128,7 @@
 }
 .page-head {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: var(--space-3);
@@ -151,7 +155,7 @@
   position: relative;
   display: flex;
   flex-direction: column;
-  flex: none;
+  flex: 0 1 auto;
   max-width: 60vw;
   min-height: 0;
   border-left: 1px solid var(--line);
@@ -190,6 +194,17 @@
   padding: var(--space-2) var(--space-4) var(--space-5);
 }
 
+@media (min-width: 761px) {
+  .main {
+    min-width: 320px;
+  }
+}
+/* A chat, a panel and the sidebar do not fit beside each other. The sidebar is back when the panel closes. */
+@media (min-width: 761px) and (max-width: 1100px) {
+  .app:has(> .panel) > .side {
+    display: none;
+  }
+}
 @media (max-width: 760px) {
   .side {
     position: fixed;
@@ -236,4 +251,38 @@
 .door form {
   display: grid;
   gap: var(--space-3);
+}
+
+/* ---- on paper: the page as long as it is, and nothing that can only be pressed ---- */
+
+@media print {
+  html,
+  body,
+  #root,
+  .app {
+    display: block;
+    height: auto;
+    overflow: visible;
+  }
+  :is(.side, .side-veil, .panel, .toasts, .tip, .settings-index, .dock, .to-end, .message-end, .code-actions, .bar .icon-button) {
+    display: none !important;
+  }
+  :is(.main, .page, .settings, .settings-body, .chat, .transcript, .transcript-scroll) {
+    display: block !important;
+    height: auto !important;
+    overflow: visible !important;
+    container-type: normal !important;
+  }
+  .message {
+    content-visibility: visible !important;
+  }
+  .pair.asked {
+    min-height: 0 !important;
+  }
+  .code-box {
+    white-space: pre-wrap !important;
+  }
+  :is(.question, .code-head, h2, h3, h4) {
+    break-after: avoid;
+  }
 }

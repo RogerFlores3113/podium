@@ -40,6 +40,7 @@ h2,
 h3,
 p {
   margin: 0;
+  overflow-wrap: anywhere;
 }
 a,
 .link {
@@ -78,6 +79,15 @@ a,
 .small {
   font-size: var(--fs-sm);
 }
+/* What people and models write goes in the direction of its own script. */
+.cut,
+.row-title,
+.row-note,
+.bubble-text,
+.composer-text,
+.input {
+  unicode-bidi: plaintext;
+}
 .cut {
   overflow: hidden;
   text-overflow: ellipsis;
@@ -87,5 +97,5 @@ a,
 /* Thin and quiet, but always there where something scrolls. */
 * {
   scrollbar-width: thin;
-  scrollbar-color: var(--input-line) transparent;
+  scrollbar-color: var(--button-line) transparent;
 }

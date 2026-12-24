@@ -41,11 +41,26 @@
 .mark.waits {
   background: var(--warn);
 }
+@media (prefers-reduced-motion: reduce) {
+  .mark.busy {
+    animation: none;
+  }
+}
+@media (forced-colors: active) {
+  .mark {
+    background: CanvasText;
+    forced-color-adjust: none;
+  }
+}
 .chats-head {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   min-height: 40px;
+}
+.chats-head > .row-end {
+  padding-bottom: var(--space-2);
 }
 .check {
   display: flex;
