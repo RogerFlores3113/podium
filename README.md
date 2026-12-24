@@ -52,6 +52,9 @@ and you can ask up to four models the same question and go on with the best answ
   **skills** that a model loads when they fit.
 - **Tools**: web search (the provider's own, DuckDuckGo, Tavily, Brave, Exa or your SearXNG), reading pages, searching
   your files and earlier chats, Python in a sandbox. What can change something asks first.
+- **Pictures**: ask for one in any chat, and then for changes. Whichever model you talk to hands the drawing to the
+  picture model you chose.
+- **Dictation**: speak instead of typing. A transcription model writes it down, at a provider or on your own computer.
 - **Costs**: what each model read, wrote and cost, today, in 30 days and in all.
 
 <kbd>⌘ K</kbd> finds every chat, setting and command, and <kbd>⌘ /</kbd> shows all shortcuts. On Windows and Linux it

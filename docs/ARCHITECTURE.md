@@ -47,7 +47,7 @@ other apps ── /mcp ───────────► │ mcp/server.py   
 | `providers/` | The five protocols, known providers (`presets.py`), their differences (`profiles.py`), model lists and prices |
 | `tools/` | Built-in tools. Tools of MCP servers look the same to the rest of Podium |
 | `mcp/` | Connections to tool servers (`hub.py`, `connection.py`), and Podium as a server (`server.py`, `stdio.py`) |
-| `services/` | Everything else that has rules: files and their text, search, memories, projects, imports, backups |
+| `services/` | Everything else that has rules: files and their text, search, memories, projects, pictures, dictation, imports, backups |
 | `db.py`, `models.py`, `schema.py`, `search.py`, `migrations/` | The database, its tables, moving old ones forward, full-text search |
 
 | Interface (`frontend/src/`) | |

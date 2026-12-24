@@ -282,11 +282,17 @@ go through a second model, of any connection:
   have in common, with a small record for those that differ (xAI, Together, OpenRouter). Gemini uses its own.
 - Two settings, "Pictures use" and "Dictation uses". Without a model there is no tool and no microphone.
   The first connection that brings such a model is chosen for it, visible on the page of models and one click
-  to switch off. A later connection changes nothing, so a person who switched it off is left alone.
+  to switch off. That can also be a connection whose list got one later. Once there was such a model, nothing is
+  chosen again, so a person who switched it off is left alone. A choice goes with its connection.
 - A picture is kept as a file of the chat, under a name the model gives it, and shown in the reply. The model
-  sees it too and can go on from it.
-- A recording is never stored. Models on this computer or network get WAV, the only form Ollama and whisper.cpp
-  read. Everyone else gets what the browser records, which is eight times smaller.
+  sees it too and can go on from it. OpenAI is asked for WebP: a PNG has ten times the size, and it goes out
+  again with every later message.
+- A recording is never stored on the server. Models on this computer or network get WAV, the only form Ollama and
+  whisper.cpp read. Everyone else gets what the browser records, which is eight times smaller, and WAV when they
+  refuse that.
+- A recording that could not be written down stays in the window until it was tried again or thrown away. Leaving
+  the chat ends it, and its words wait in the box they were meant for. Nothing said is lost.
+- Guests chat on the key of the server, so they have neither.
 
 ### 3.14 What goes away
 
