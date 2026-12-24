@@ -17,21 +17,26 @@ class Jobs:
 
     def soon(self, work: Coroutine) -> None:
         """Run once, without making anyone wait for it. A failure is logged."""
-        self._keep(self._once(work))
+        task = self._keep(self._once(work))
+        task.add_done_callback(lambda _task: work.close())  # it may have been cancelled before its first step
 
     def every(self, seconds: float, work: Callable[[], Awaitable[None]]) -> None:
         """Run now and then again after each pause. A failure does not stop later rounds."""
         self._keep(self._forever(seconds, work))
 
     async def close(self) -> None:
-        for task in self._tasks:
-            task.cancel()
-        await asyncio.gather(*self._tasks, return_exceptions=True)
+        while self._tasks:  # a job that ends can begin another one
+            ending = list(self._tasks)
+            self._tasks.clear()
+            for task in ending:
+                task.cancel()
+            await asyncio.gather(*ending, return_exceptions=True)
 
-    def _keep(self, work: Coroutine) -> None:
+    def _keep(self, work: Coroutine) -> asyncio.Task:
         task = asyncio.create_task(work)
         self._tasks.add(task)
         task.add_done_callback(self._tasks.discard)
+        return task
 
     async def _once(self, work: Awaitable) -> None:
         try:
