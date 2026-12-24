@@ -110,7 +110,10 @@ async def test_one_place_cannot_send_guests_without_end(visitor, runtime, monkey
         assert await session.scalar(select(func.count()).where(User.is_guest)) == 3
 
 
-async def test_without_a_key_of_the_server_there_are_no_guests(visitor, monkeypatch):
-    monkeypatch.setattr(config.settings, "openai_api_key", "")
+@pytest.mark.parametrize("missing", ["openai_api_key", "guest_jwt_secret"])
+async def test_without_a_key_of_the_server_there_are_no_guests(visitor, monkeypatch, missing):
+    assert (await visitor.get("/api/welcome")).json()["takes_guests"]
+    monkeypatch.setattr(config.settings, missing, "")
     refused = await visitor.post("/api/guest/session")
     assert (refused.status_code, refused.json()["error"]["kind"]) == (503, "no_guests")
+    assert not (await visitor.get("/api/welcome")).json()["takes_guests"]

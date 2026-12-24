@@ -9,7 +9,7 @@ from sqlalchemy import text
 
 from app import VERSION, appkey
 from app.api.deps import App, Me
-from app.auth import DAY, SESSION_SECONDS, files_purpose
+from app.auth import DAY, SESSION_SECONDS, clerk_key, files_purpose
 from app.config import settings
 from app.errors import Problem
 from app.launch import health_proof
@@ -23,6 +23,8 @@ class Welcome(BaseModel):
     mode: Literal["local", "hosted"]
     version: str
     takes_password: bool
+    clerk_key: str  # for accounts of hosted Podium
+    takes_guests: bool
 
 
 class SignIn(BaseModel):
@@ -57,12 +59,14 @@ class Health(BaseModel):
 
 
 @router.get("/welcome")
-async def welcome() -> Welcome:
+async def welcome(app: App) -> Welcome:
     """What the sign-in page needs to know. Open to everyone."""
     return Welcome(
         mode="hosted" if settings.hosted else "local",
         version=VERSION,
         takes_password=bool(settings.podium_password),
+        clerk_key=clerk_key() if settings.hosted else "",
+        takes_guests=settings.hosted and app.door.is_open,
     )
 
 

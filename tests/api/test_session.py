@@ -82,5 +82,16 @@ async def test_health_proves_which_podium_answers(visitor):
     assert first["proof"] != second["proof"] and first["version"]
 
 
-async def test_the_local_podium_has_no_guests(visitor):
+async def test_the_local_podium_has_no_guests_and_no_accounts(visitor, monkeypatch):
+    monkeypatch.setattr(settings, "clerk_jwks_url", "https://clerk.example.com/.well-known/jwks.json")
+    monkeypatch.setattr(settings, "podium_mode", "local")
+    welcome = (await visitor.get("/api/welcome")).json()
+    assert (welcome["mode"], welcome["takes_guests"], welcome["clerk_key"]) == ("local", False, "")
     assert (await visitor.post("/api/guest/session")).status_code == 404
+
+
+async def test_the_hosted_podium_tells_the_page_where_accounts_are(visitor, monkeypatch):
+    monkeypatch.setattr(settings, "clerk_jwks_url", "https://clerk.example.com/.well-known/jwks.json")
+    monkeypatch.setattr(settings, "podium_mode", "hosted")
+    welcome = (await visitor.get("/api/welcome")).json()
+    assert welcome["mode"] == "hosted" and welcome["clerk_key"].startswith("pk_live_")

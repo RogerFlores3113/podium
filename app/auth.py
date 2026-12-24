@@ -12,9 +12,11 @@ import hashlib
 import hmac
 import time
 import uuid
+from base64 import b64encode
 from collections import deque
 from dataclasses import dataclass
 from functools import lru_cache
+from urllib.parse import urlsplit
 
 from sqlalchemy.dialects import postgresql, sqlite
 
@@ -120,6 +122,20 @@ def _identify_hosted(token: str) -> Identity:
     raise signed_out()
 
 
+def clerk_host() -> str:
+    """Where Clerk answers for this Podium: its scripts, its sign-in and its public keys. Empty without accounts."""
+    return urlsplit(settings.clerk_jwks_url).hostname or ""
+
+
+def clerk_key() -> str:
+    """Clerk's publishable key, for the page. It is no secret and only spells the host in another way."""
+    host = clerk_host()
+    if not host:
+        return ""
+    kind = "test" if host.endswith(".clerk.accounts.dev") else "live"
+    return f"pk_{kind}_{b64encode(f'{host}$'.encode()).decode().rstrip('=')}"
+
+
 @lru_cache(maxsize=1)
 def _clerk_keys():
     import jwt
@@ -131,8 +147,6 @@ async def new_guest(db: Database) -> tuple[str, float]:
     """A guest and their token, with the time it ends."""
     import jwt
 
-    if not settings.guest_jwt_secret:
-        raise Problem(503, "no_guests", "Trying Podium without an account is switched off.")
     user_id = f"{GUEST}{uuid.uuid4()}"
     async with db.write() as session:
         session.add(User(clerk_id=user_id, is_guest=True))

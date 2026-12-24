@@ -5,7 +5,6 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 
 from fastapi import FastAPI
-from fastapi.middleware.cors import CORSMiddleware
 
 from app import VERSION, api, errors, housekeeping, pages
 from app.config import settings
@@ -42,15 +41,6 @@ def create_app(port: int | None = None) -> FastAPI:
     app.include_router(api.router)
     server.install(app)
     pages.install(app, WEB)
-    if settings.hosted:
-        origins = {origin.strip() for origin in settings.cors_origins.split(",") if origin.strip()}
-        app.add_middleware(
-            CORSMiddleware,
-            allow_origins=sorted(origins),
-            allow_methods=["*"],
-            allow_headers=["Authorization", "Content-Type"],
-        )
-        app.add_middleware(Guard, hosts=set(settings.allowed_hosts) or None, origins=origins)
-    else:
-        app.add_middleware(Guard, hosts=LOOPBACK | set(settings.allowed_hosts))
+    names = set(settings.allowed_hosts)
+    app.add_middleware(Guard, hosts=(names or None) if settings.hosted else LOOPBACK | names)
     return app

@@ -35,7 +35,6 @@ class Settings(BaseSettings):
     s3_bucket_name: str = ""
     aws_default_region: str = "us-east-1"
     kms_key_id: str = ""
-    cors_origins: str = "https://podium-beta.vercel.app,https://podium.rogerflores.dev"
 
     # --- Hosted Podium: people ---
     clerk_secret_key: str = ""

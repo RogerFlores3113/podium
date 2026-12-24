@@ -61,6 +61,9 @@ def test_the_name_is_read_without_its_port(header, name):
     assert host_name(header) == name
 
 
+CHANGED = {"script-src", "img-src", "connect-src", "frame-src"}  # by an account at Clerk
+
+
 @pytest.fixture
 async def site(tmp_path):
     from fastapi import FastAPI
@@ -92,6 +95,16 @@ async def test_the_page_has_its_policy_under_its_own_name_too(site):
     answer = await site.get("/index.html")
     assert "Podium" in answer.text
     assert "frame-ancestors 'none'" in answer.headers["content-security-policy"]
+
+
+def test_only_the_place_where_people_sign_in_is_added_to_the_policy_of_the_page():
+    alone = pages.content_policy()
+    assert "https:" not in alone
+    hosted = pages.content_policy("clerk.example.com").split("; ")
+    named = {rule.split()[0]: rule.split()[1:] for rule in hosted}
+    assert named["connect-src"] == ["'self'", "https://clerk.example.com"]
+    assert "https://clerk.example.com" in named["script-src"]
+    assert set(alone.split("; ")) - set(hosted) == {rule for rule in alone.split("; ") if rule.split()[0] in CHANGED}
 
 
 async def test_a_preview_may_run_but_reaches_no_site_and_nothing_of_podium(site):

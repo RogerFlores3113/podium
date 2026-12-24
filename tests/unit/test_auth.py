@@ -172,11 +172,21 @@ async def test_a_local_session_means_nothing_to_hosted_podium(hosted):
         await identify(token)
 
 
-async def test_without_a_guest_secret_there_are_no_guests(db, monkeypatch):
-    monkeypatch.setattr(config.settings, "podium_mode", "hosted")
-    with pytest.raises(Problem) as refused:
-        await new_guest(db)
-    assert refused.value.status == 503
+@pytest.mark.parametrize(
+    ("address", "key"),
+    [
+        # As buildPublishableKey of @clerk/shared spells them.
+        ("https://clerk.clerk.dev/.well-known/jwks.json", "pk_live_Y2xlcmsuY2xlcmsuZGV2JA"),
+        (
+            "https://foo-bar-13.clerk.accounts.dev/.well-known/jwks.json",
+            "pk_test_Zm9vLWJhci0xMy5jbGVyay5hY2NvdW50cy5kZXYk",
+        ),
+        ("", ""),
+    ],
+)
+def test_the_key_for_the_page_comes_from_the_address_of_clerks_keys(monkeypatch, address, key):
+    monkeypatch.setattr(config.settings, "clerk_jwks_url", address)
+    assert auth.clerk_key() == key
 
 
 async def test_a_person_gets_one_row_however_often_they_come(db):

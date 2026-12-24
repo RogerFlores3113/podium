@@ -9,26 +9,35 @@ from fastapi import FastAPI, Query
 from fastapi.requests import Request
 from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse, Response
 
+from app.auth import clerk_host
 from app.config import settings
 from app.errors import invalid, not_found
 
-CONTENT_POLICY = "; ".join(
-    [
+
+def content_policy(clerk: str = "") -> str:
+    """For the page itself. `clerk` is the host that signs people in to hosted Podium."""
+    account, faces, robots = "", "", ""
+    if clerk:
+        account = f" https://{clerk}"
+        faces = " https://img.clerk.com"
+        robots = " https://challenges.cloudflare.com"  # how Clerk keeps them out
+    rules = [
         "default-src 'none'",
-        "script-src 'self' 'wasm-unsafe-eval'",
+        f"script-src 'self' 'wasm-unsafe-eval'{account}{robots}",
         "style-src 'self' 'unsafe-inline'",  # KaTeX and diagrams set styles on their elements
-        "img-src 'self' data: blob:",  # no other site: a picture's address could carry a chat's text away
+        f"img-src 'self' data: blob:{faces}",  # no other site: a picture's address could carry a chat's text away
         "media-src 'self' blob:",
         "font-src 'self' data:",
-        "connect-src 'self'",
+        f"connect-src 'self'{account}",
         "worker-src 'self' blob:",
-        "frame-src 'self' blob:",
+        f"frame-src 'self' blob:{robots}",
         "manifest-src 'self'",
         "base-uri 'none'",
         "form-action 'none'",
         "frame-ancestors 'none'",
     ]
-)
+    return "; ".join(rules)
+
 
 _SITE = re.compile(r"(?=.{1,253}$)[a-z0-9-]+(\.[a-z0-9-]+)+")
 _MOST_SITES = 20
@@ -67,6 +76,7 @@ NOT_BUILT = """<!doctype html><meta charset="utf-8"><title>Podium</title>
 
 def install(app: FastAPI, folder: Path) -> None:
     folder = folder.resolve()
+    policy = content_policy(clerk_host() if settings.hosted else "")
 
     @app.get("/preview", include_in_schema=False)
     def preview(site: Annotated[list[str] | None, Query(max_length=_MOST_SITES)] = None) -> Response:
@@ -92,10 +102,10 @@ def install(app: FastAPI, folder: Path) -> None:
             forever = path.startswith("assets/")
             headers = {"Cache-Control": "public, max-age=31536000, immutable" if forever else "no-cache"}
             if file.suffix.lower() == ".html":  # the page has a name of its own too, /index.html
-                headers["Content-Security-Policy"] = CONTENT_POLICY
+                headers["Content-Security-Policy"] = policy
             return FileResponse(file, headers=headers)
         if path.startswith("assets/"):
             raise not_found("file")
         index = folder / "index.html"
-        headers = {"Cache-Control": "no-cache", "Content-Security-Policy": CONTENT_POLICY}
+        headers = {"Cache-Control": "no-cache", "Content-Security-Policy": policy}
         return FileResponse(index, headers=headers) if index.is_file() else HTMLResponse(NOT_BUILT, 503)

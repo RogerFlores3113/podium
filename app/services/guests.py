@@ -24,9 +24,13 @@ class Door:
         self._from_there = Pace(FROM_ONE_PLACE, HOUR)
         self._together = Pace(TOGETHER, HOUR)
 
+    @property
+    def is_open(self) -> bool:
+        return bool(settings.openai_api_key and settings.guest_jwt_secret)
+
     async def let_in(self, db: Database, place: str) -> tuple[str, float]:
         """The token of a new guest, and the time it ends. `place` is the address they come from."""
-        if not settings.openai_api_key:
+        if not self.is_open:
             raise Problem(503, "no_guests", "Trying Podium without an account is switched off.")
         if not (self._from_there.allows(place) and self._together.allows()):
             message = "Too many people are trying Podium at the moment. Come back in an hour, or sign in."

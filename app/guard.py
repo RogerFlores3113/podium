@@ -25,10 +25,9 @@ HEADERS = {
 class Guard:
     """`hosts` None means any name, for hosted Podium behind its own proxy."""
 
-    def __init__(self, app: ASGIApp, hosts: set[str] | None, origins: set[str] = frozenset()):
+    def __init__(self, app: ASGIApp, hosts: set[str] | None):
         self.app = app
         self.hosts = hosts
-        self.origins = origins
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         if scope["type"] != "http":
@@ -53,6 +52,6 @@ class Guard:
             message = f"Podium does not answer to the name {host_name(host)!r}. Add it to PODIUM_ALLOWED_HOSTS."
             return Problem(421, "wrong_host", message)
         origin = headers.get("origin")
-        if origin and origin.partition("://")[2].lower() != host.lower() and origin not in self.origins:
+        if origin and origin.partition("://")[2].lower() != host.lower():
             return Problem(403, "wrong_origin", "Podium refused a request from another website.")
         return None
