@@ -26,7 +26,7 @@ resource "aws_subnet" "public" {
   }
 }
 
-# Private subnets (for ECS, RDS, Redis)
+# Private subnets (for RDS)
 resource "aws_subnet" "private" {
   count             = 2
   vpc_id            = aws_vpc.main.id
@@ -68,4 +68,4 @@ resource "aws_route_table_association" "public" {
 }
 
 # Private subnets use the VPC main route table (local-only).
-# RDS and ElastiCache only need intra-VPC connectivity.
+# RDS only needs intra-VPC connectivity.

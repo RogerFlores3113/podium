@@ -18,16 +18,6 @@ resource "aws_ssm_parameter" "db_password" {
   }
 }
 
-resource "aws_ssm_parameter" "clerk_secret_key" {
-  name  = "/${var.project_name}/clerk-secret-key"
-  type  = "SecureString"
-  value = var.clerk_secret_key
-
-  tags = {
-    Name = "${var.project_name}-clerk-secret-key"
-  }
-}
-
 resource "aws_ssm_parameter" "tavily_api_key" {
   name  = "/${var.project_name}/tavily-api-key"
   type  = "SecureString"

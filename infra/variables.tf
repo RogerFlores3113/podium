@@ -39,14 +39,8 @@ variable "aws_email" {
   default     = ""
 }
 
-variable "clerk_secret_key" {
-  description = "Clerk secret key"
-  type        = string
-  sensitive   = true
-}
-
 variable "clerk_jwks_url" {
-  description = "Clerk JWKS URL for JWT verification"
+  description = "Clerk JWKS URL. It checks who signs in, and its host tells the page where to sign in"
   type        = string
 }
 
