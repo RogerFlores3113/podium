@@ -1,5 +1,5 @@
 /** Podium open in several tabs: one tells the others what it changed. */
-export type News = { changed: string[] } | { chat: string } | { asked: string } | { signedOut: true } | { whoIsInFront: string } | { inFront: string }
+export type News = { changed: string[] } | { settings: true } | { chat: string } | { asked: string } | { signedOut: true } | { whoIsInFront: string } | { inFront: string }
 
 const channel = typeof BroadcastChannel === 'undefined' ? null : new BroadcastChannel('podium')
 

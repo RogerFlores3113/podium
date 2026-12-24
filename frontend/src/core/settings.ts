@@ -2,6 +2,7 @@ import { call, sentence } from '../api/client'
 import type { UserSettings } from '../api/types'
 import { me } from './me'
 import { useStore } from './store'
+import { onNews, tellTabs } from './tabs'
 import { toast } from './toasts'
 
 export const settings = (): UserSettings | undefined => me.get()?.settings
@@ -22,6 +23,7 @@ export async function changeSettings(changes: Partial<UserSettings>): Promise<bo
     try {
       const saved = await call('PATCH /settings', { body: changes })
       if (saving === save) apply(saved)
+      tellTabs({ settings: true })
       return true
     } catch (error) {
       if (saving === save) apply(before)
@@ -35,6 +37,13 @@ export async function changeSettings(changes: Partial<UserSettings>): Promise<bo
 
 /** For what the server changes by itself: a new provider can bring a model for pictures, which is then chosen. */
 export function renewSettings(): Promise<void> {
+  tellTabs({ settings: true })
+  return renew()
+}
+
+onNews(news => 'settings' in news && me.get() && void renew())
+
+function renew(): Promise<void> {
   const renewal = saving.then(async () => {
     const now = await call('GET /me').catch(() => null)
     if (now && saving === renewal) apply(now.settings)

@@ -80,3 +80,25 @@ test('settings of the interface have a default, and null goes back to it', async
   act(() => result.current[1](null))
   expect(result.current[0]).toBe('podium')
 })
+
+test('another window hears of a change once it is saved, and takes over what this one hears', async () => {
+  const heard: unknown[] = []
+  const other = new BroadcastChannel('podium')
+  other.addEventListener('message', ({ data }) => heard.push(data))
+  fetched.mockResolvedValueOnce(saves({ about: 'Cook' })).mockResolvedValueOnce(knows({ about: 'Baker' }))
+  await changeSettings({ about: 'Cook' })
+  await vi.waitFor(() => expect(heard).toEqual([{ settings: true }]))
+  other.postMessage({ settings: true })
+  await vi.waitFor(() => expect(settings()?.about).toBe('Baker'))
+  expect(heard).toHaveLength(1) // else two windows would go on telling each other
+  other.close()
+})
+
+test('news of settings mean nothing where nobody is signed in', async () => {
+  me.set(null)
+  const other = new BroadcastChannel('podium')
+  other.postMessage({ settings: true })
+  await new Promise(done => setTimeout(done, 50))
+  expect(fetched).not.toHaveBeenCalled()
+  other.close()
+})
