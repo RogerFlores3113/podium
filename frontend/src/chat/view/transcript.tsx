@@ -48,8 +48,8 @@ export function Transcript({ chat, target }: { chat: OpenChat; target: string | 
     const row = rowOf(box, place?.id)
     // Replies side by side are read from their top: at the end there may be only one of them.
     const beside = column.querySelector<HTMLElement>(':scope > [data-turn]:last-child')
-    if (row) steer.stay(box.scrollTop + topOf(box, row) - place!.offset)
-    else if (beside) steer.stay(box.scrollTop + topOf(box, beside))
+    if (row) steer.stay(row, place!.offset)
+    else if (beside) steer.stay(beside, 0)
     else steer.toEnd()
     return () => {
       steer.stop()
@@ -64,7 +64,7 @@ export function Transcript({ chat, target }: { chat: OpenChat; target: string | 
   useLayoutEffect(() => {
     const box = scroller.current!
     const row = rowOf(box, asked)
-    if (row) steering.current!.stay(box.scrollTop + topOf(box, row) - ABOVE)
+    if (row) steering.current!.stay(row, ABOVE)
   }, [asked])
 
   const isTargetHere = upTo(pairs, target) > 0
@@ -72,7 +72,7 @@ export function Transcript({ chat, target }: { chat: OpenChat; target: string | 
     const box = scroller.current!
     const row = isTargetHere && rowOf(box, target)
     if (!row) return
-    steering.current!.stay(box.scrollTop + topOf(box, row) - box.clientHeight / 5)
+    steering.current!.stay(row, box.clientHeight / 5)
     row.classList.add('marked')
     const timer = setTimeout(() => row.classList.remove('marked'), MARKED_MS)
     return () => clearTimeout(timer)

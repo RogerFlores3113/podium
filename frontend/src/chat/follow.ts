@@ -1,8 +1,8 @@
 export interface Follow {
   /** To the end, and on with it while more is written. */
   toEnd(): void
-  /** To this place, and it stays there. */
-  stay(top: number): void
+  /** To this message, so far below the upper edge. It stays there while others are added above or get their real height. */
+  stay(row: Element, offset: number): void
   stop(): void
 }
 
@@ -20,13 +20,20 @@ export function follow(
   lastOf: () => Element | null = () => content,
 ): Follow {
   let on = false
+  let kept: { row: Element; offset: number } | null = null
   let last = scroller.scrollTop
+  let height = scroller.scrollHeight
   let told = true
   const gap = () => scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight
   const below = () => (lastOf()?.getBoundingClientRect().bottom ?? 0) - scroller.getBoundingClientRect().bottom
   const tell = () => {
     const atEnd = on || gap() <= NEAR || below() <= NEAR
     if (atEnd !== told) onChange((told = atEnd))
+  }
+  const hold = () => {
+    if (!kept?.row.isConnected) return
+    const away = kept.row.getBoundingClientRect().top - scroller.getBoundingClientRect().top - kept.offset
+    if (Math.abs(away) > 1) go(scroller.scrollTop + away)
   }
   const go = (top: number) => {
     scroller.scrollTop = top
@@ -40,8 +47,12 @@ export function follow(
 
   // Runs after the layout and before anything is drawn, so nobody sees the chat in the wrong place.
   const sizes = new ResizeObserver(() => {
-    if (on && !isSelecting()) go(scroller.scrollHeight)
+    if (!isSelecting()) {
+      if (on) go(scroller.scrollHeight)
+      else hold()
+    }
     last = scroller.scrollTop // when older messages were put above, the browser has moved it, not the reader
+    height = scroller.scrollHeight
     tell()
   })
   sizes.observe(content)
@@ -49,6 +60,9 @@ export function follow(
 
   const scrolled = () => {
     const top = scroller.scrollTop
+    // Together with another height it is the browser again, after messages that came into view got their real size.
+    if (Math.abs(top - last) > 1 && scroller.scrollHeight === height) kept = null
+    height = scroller.scrollHeight
     if (top < last - 1 && gap() > 4) on = false // up, and not because the chat got shorter
     else if (top > last && gap() <= NEAR) on = true
     last = top
@@ -56,7 +70,9 @@ export function follow(
   }
   // Setting scrollTop can end a wheel movement that has just begun, so let go before its first pixel.
   const wheeled = (event: WheelEvent) => {
-    if (event.deltaY >= 0 || scroller.scrollHeight <= scroller.clientHeight) return
+    if (scroller.scrollHeight <= scroller.clientHeight) return
+    if (event.deltaY) kept = null
+    if (event.deltaY >= 0) return
     on = false
     tell()
   }
@@ -65,13 +81,15 @@ export function follow(
 
   return {
     toEnd() {
+      kept = null
       on = true
       go(scroller.scrollHeight)
       tell()
     },
-    stay(top) {
+    stay(row, offset) {
       on = false
-      go(top)
+      kept = { row, offset }
+      hold()
       tell()
     },
     stop() {
