@@ -50,6 +50,36 @@ in the RDS snapshot is **permanently undecryptable** once the key is gone —
 users will need to re-enter their API keys after restart. Guest sessions are
 unaffected (they use the cost-capped system key, not BYOK).
 
+## If you only want your chats back
+
+Podium now also runs on your own computer and keeps its chats there. Bringing the
+old ones over needs nothing of the old deployment but its database, for a few
+minutes. This too was only tried on a made-up database in the old layout, not on
+the snapshot.
+
+1. **Restore the snapshot** under a name of its own, where your computer can reach it:
+   ```bash
+   aws rds restore-db-instance-from-db-snapshot \
+     --db-instance-identifier podium-export \
+     --db-snapshot-identifier podium-pause-2026-08-01 \
+     --publicly-accessible \
+     --region us-east-1
+   ```
+   Let only your own address in, on port 5432, in the security group it gets.
+
+2. **Take your account out.** The name and the password of the database are in
+   `infra/terraform.tfvars`, its address is on its page in RDS. Without an email
+   address the command lists the accounts. `S3_BUCKET_NAME` brings the uploaded
+   documents along and needs your AWS sign-in.
+   ```bash
+   S3_BUCKET_NAME=rflores-podium-uploads uv run --extra hosted python -m scripts.take_out \
+     postgresql+asyncpg://<user>:<password>@<address>:5432/assistant <your email address>
+   ```
+
+3. **Import the file** in Podium, in Settings, Your data. API keys are not in it.
+
+4. **Delete the instance** `podium-export` again. The snapshot stays.
+
 ## How to restart
 
 Before you begin, make sure `infra/terraform.tfvars` still fits: `clerk_secret_key`
