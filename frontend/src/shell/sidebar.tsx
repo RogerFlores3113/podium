@@ -1,5 +1,5 @@
 import { command, run } from '../core/commands'
-import { drawer, isNarrow, sidebar, toggleSidebar } from '../core/layout'
+import { drawer, sidebar, toggleSidebar, useNarrow } from '../core/layout'
 import { useSlot } from '../core/registry'
 import { Link, usePath } from '../core/router'
 import { useStore } from '../core/store'
@@ -12,7 +12,7 @@ export function Sidebar() {
   const path = usePath()
   const rows = useSlot('sidebarRow')
   const parts = useSlot('sidebarPart')
-  const narrow = isNarrow()
+  const narrow = useNarrow()
   if (narrow ? !isDrawn : !isOpen) return null
   return (
     <>
@@ -61,6 +61,7 @@ export function Sidebar() {
 /** At the left end of the bar over a page, while the sidebar is not there. */
 export function SidebarButton() {
   const isOpen = useStore(sidebar)
-  if (isOpen && !isNarrow()) return null
+  const narrow = useNarrow()
+  if (isOpen && !narrow) return null
   return <IconButton icon="sidebar" label="Show sidebar" command="sidebar" onClick={toggleSidebar} />
 }

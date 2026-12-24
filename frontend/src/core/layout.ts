@@ -1,3 +1,4 @@
+import { useSyncExternalStore } from 'react'
 import { createOwn } from './me'
 import { subscribe } from './router'
 import { createKept } from './store'
@@ -6,6 +7,14 @@ import { createKept } from './store'
 export const NARROW = '(max-width: 760px)'
 
 export const isNarrow = (): boolean => matchMedia(NARROW).matches
+
+export const useNarrow = (): boolean => useSyncExternalStore(onWidth, isNarrow)
+
+function onWidth(listener: () => void): () => void {
+  const media = matchMedia(NARROW)
+  media.addEventListener('change', listener)
+  return () => media.removeEventListener('change', listener)
+}
 
 /** Whether the sidebar is there in a wide window. */
 export const sidebar = createKept('sidebar', true)
