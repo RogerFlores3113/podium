@@ -1,0 +1,62 @@
+.themes {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(128px, 1fr));
+  gap: var(--space-3);
+}
+.theme {
+  display: grid;
+  gap: 6px;
+  font-size: var(--fs-sm);
+  color: var(--muted);
+  cursor: pointer;
+}
+.theme:has(:checked) {
+  color: var(--text);
+  font-weight: 550;
+}
+.theme-look {
+  display: flex;
+  height: 76px;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--bg);
+}
+.theme:has(:checked) .theme-look {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 1px var(--accent);
+}
+.theme:has(:focus-visible) .theme-look {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.theme-side {
+  width: 26%;
+  background: var(--side);
+}
+.theme-page {
+  position: relative;
+  flex: 1;
+  padding: 14px 12px;
+}
+.theme-page i {
+  display: block;
+  width: 78%;
+  height: 4px;
+  margin-bottom: 7px;
+  border-radius: 2px;
+  background: var(--text);
+}
+.theme-page i + i {
+  width: 52%;
+  background: var(--muted);
+}
+.theme-page b {
+  position: absolute;
+  right: 10px;
+  bottom: 10px;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: var(--fill);
+}

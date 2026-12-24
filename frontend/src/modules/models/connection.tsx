@@ -3,6 +3,7 @@ import { ApiError } from '../../api/client'
 import { useData } from '../../api/data'
 import type { Connection, ModelInfo } from '../../api/types'
 import { keyOf, nameOf } from '../../chat/models'
+import { distance } from '../../core/find'
 import { bytes, short } from '../../core/format'
 import { Link, navigate } from '../../core/router'
 import { useUi } from '../../core/settings'
@@ -15,7 +16,6 @@ import { SettingsFrame } from '../settings/frame'
 import { AccessDialog } from './access'
 import { PROTOCOLS } from './connect'
 import { changeAtOnce, changeConnection, lookAgain, removeConnection } from './connections'
-import { distance } from './groups'
 
 const SHOWN = 60
 
@@ -226,7 +226,7 @@ function HeadersDialog({ connection, onClose }: { connection: Connection; onClos
   return (
     <Dialog title="Headers" onClose={onClose}>
       <form
-        className="connect-form"
+        className="form"
         onSubmit={event => {
           event.preventDefault()
           void save()

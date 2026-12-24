@@ -74,8 +74,7 @@
   font-weight: 650;
   letter-spacing: -0.02em;
 }
-.connect,
-.connect-form {
+.connect {
   display: grid;
   gap: var(--space-4);
 }

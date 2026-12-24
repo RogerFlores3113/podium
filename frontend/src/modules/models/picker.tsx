@@ -5,7 +5,8 @@ import { keyOf, nameOf, useOffers, type Offer } from '../../chat/models'
 import type { Choice, Composer } from '../../core/module'
 import { isOnById } from '../../core/registry'
 import { navigate } from '../../core/router'
-import { createStore, useStore } from '../../core/store'
+import { createOwn } from '../../core/me'
+import { useStore } from '../../core/store'
 import { Segments, Switch } from '../../ui/fields'
 import { Icon } from '../../ui/icon'
 import { ModelList } from './list'
@@ -14,7 +15,7 @@ const MOST = 4
 const OLD_MS = 24 * 3600_000
 
 /** Whether the list of the chat on the page is open. A shortcut opens it too. */
-export const isPicking = createStore(false)
+export const isPicking = createOwn(false)
 
 /** Says which model answers, and opens the list of all of them. */
 export function ModelButton({ composer }: { composer: Composer }) {

@@ -32,7 +32,7 @@ export function AccessDialog({ connection, onClose }: { connection: Connection; 
   return (
     <Dialog title={connection.name} onClose={onClose}>
       <form
-        className="connect-form"
+        className="form"
         onSubmit={event => {
           event.preventDefault()
           if (ready) void save()

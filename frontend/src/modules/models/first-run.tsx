@@ -1,4 +1,4 @@
-import { useMe } from '../../core/settings'
+import { useMe } from '../../core/me'
 import { Connect, openWhenEmpty } from './connect'
 
 /** In place of a chat, as long as there is no model to talk to. */

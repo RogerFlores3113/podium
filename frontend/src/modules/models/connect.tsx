@@ -123,7 +123,7 @@ function ByKey({ presets, isBusy, onSubmit, focus, isFirst, onByHand }: FormProp
   const preset = known ?? providers.find(({ id }) => id === chosen)
   const places = providers.filter(({ key_url }) => key_url).slice(0, 5)
   return (
-    <form className="connect-form" onSubmit={submitting(() => preset && void onSubmit({ preset: preset.id, key }))}>
+    <form className="form" onSubmit={submitting(() => preset && void onSubmit({ preset: preset.id, key }))}>
       <TextField label="API key" hideLabel type="password" code placeholder="Paste an API key" value={key} onChange={setKey} autoFocus={focus} />
       {key.trim() && !known && (
         <SelectField
@@ -172,7 +172,7 @@ function ByHand({ presets, isBusy, onSubmit, onBack }: FormProps & { onBack(): v
   const wanted = { preset: id, base_url: address, key: key || undefined, protocol: id === ANY ? protocol : undefined }
   const others = presets.filter(one => one.id !== ANY)
   return (
-    <form className="connect-form" onSubmit={submitting(() => ready && void onSubmit(wanted))}>
+    <form className="form" onSubmit={submitting(() => ready && void onSubmit(wanted))}>
       <SelectField
         label="Provider"
         value={id}
