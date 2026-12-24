@@ -1,10 +1,12 @@
 import type { Message, Part } from '../../api/types'
 import { bytes, many } from '../../core/format'
-import type { Slots } from '../../core/module'
+import type { Picture, Slots } from '../../core/module'
 import { useSlot } from '../../core/registry'
 import { Markdown } from '../../markdown/render'
+import { TickButton } from '../../ui/copy'
 import { Guard } from '../../ui/guard'
 import { Icon } from '../../ui/icon'
+import { Toolbar } from '../../ui/toolbar'
 import { fileAddress, openFile } from '../files'
 import { Fold } from './fold'
 
@@ -34,9 +36,12 @@ export function FileView({ id, name, kind, size }: { id: string; name: string; k
   const open = () => openFile(id)
   if (kind === 'image') {
     return (
-      <button type="button" className="picture" onClick={open}>
-        <img src={fileAddress(id)} alt={name || 'Picture'} loading="lazy" />
-      </button>
+      <div className="picture">
+        <button type="button" onClick={open}>
+          <img src={fileAddress(id)} alt={name || 'Picture'} loading="lazy" />
+        </button>
+        <PictureActions id={id} name={name} />
+      </div>
     )
   }
   return (
@@ -44,6 +49,19 @@ export function FileView({ id, name, kind, size }: { id: string; name: string; k
       <span className="cut">{name}</span>
       {size !== undefined && <span className="muted">{bytes(size)}</span>}
     </button>
+  )
+}
+
+/** What modules can do with a picture. */
+export function PictureActions(picture: Picture) {
+  const fills = useSlot('pictureAction').filter(item => item.when?.() ?? true)
+  if (!fills.length) return null
+  return (
+    <Toolbar label="Picture" className="picture-actions">
+      {fills.map(({ id, name, icon, run }) => (
+        <TickButton key={id} small icon={icon} label={name} run={() => run(picture)} />
+      ))}
+    </Toolbar>
   )
 }
 

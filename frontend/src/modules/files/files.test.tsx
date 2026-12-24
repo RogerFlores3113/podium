@@ -210,6 +210,19 @@ test('a page and a drawing are shown from the file itself, shut off from everyth
   }
 })
 
+test('a picture beside the page has the same buttons as in a chat, and other files are only downloaded', async () => {
+  const cat = fileOut({ id: 'f2', kind: 'image', name: 'cat.png' })
+  window.server.on('GET /files', [cat, fileOut({ name: 'notes.txt' })]).on('GET /files/{file_id}', ({ path }) => (path.endsWith('f2') ? cat : fileOut({ name: 'notes.txt' })))
+  const user = await window.visit('/files')
+  await user.click(screen.getByRole('button', { name: 'cat.png' }))
+  const buttons = async () => within(await screen.findByRole('complementary')).getAllByRole('button').map(button => button.getAttribute('aria-label'))
+  await screen.findByRole('img', { name: 'cat.png' })
+  expect(await buttons()).toEqual(['Copy', 'Download', 'Close'])
+  await user.click(screen.getByRole('button', { name: 'notes.txt' }))
+  await screen.findByRole('complementary', { name: 'notes.txt' })
+  expect(await buttons()).toEqual(['Download', 'Close'])
+})
+
 test('files that cannot be shown, are gone, or are still being read say so', async () => {
   window.server.on('GET /files/{file_id}', ({ path }) => {
     if (path.endsWith('gone')) return refusal(404, 'not_found', 'This file does not exist any more.')

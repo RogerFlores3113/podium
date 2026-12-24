@@ -1,6 +1,7 @@
 import './chats.css'
 import { addressOf, current, keepWatch } from '../../chat/open'
 import { onThisChat } from '../../chat/commands'
+import { fileAddress } from '../../chat/files'
 import { asking, Asking, decide } from '../../chat/view/asking'
 import { Pieces } from '../../chat/view/composer'
 import { parts } from '../../chat/view/parts'
@@ -8,6 +9,8 @@ import { WaitingList } from '../../chat/view/waiting'
 import type { Message } from '../../api/types'
 import { lazily } from '../../core/lazily'
 import type { Module } from '../../core/module'
+import { copyPicture } from '../../ui/copy'
+import { save } from '../../ui/save'
 import { archive, branch, canTryAgain, changeChat, copyLast, copyMessage, isAnswer, remove, rename, startNew, tryAgain } from './actions'
 import { Temporary } from './header'
 import { ChatList } from './list'
@@ -66,6 +69,10 @@ export const chatsModule: Module = {
       { id: 'edit', name: 'Edit', icon: 'edit', on: 'question', order: 20, run: (message, chat) => chat.startEditing(message.id) },
       { id: 'again', name: 'Try again', icon: 'retry', on: 'reply', order: 20, when: (message, chat) => isWhole(message) && isAnswer(message, chat), run: (message, chat) => chat.again(message.id) },
       { id: 'branch', name: 'Continue from here in a new chat', on: 'both', order: 90, run: branch },
+    ],
+    pictureAction: [
+      { id: 'copy', name: 'Copy', icon: 'copy', order: 20, run: ({ id }) => copyPicture(fileAddress(id)) },
+      { id: 'download', name: 'Download', icon: 'download', order: 30, run: ({ id, name }) => save(name, fileAddress(id)) },
     ],
     messageNote: [{ id: 'model', view: ReplyNote, order: 10 }],
     part: parts,

@@ -372,14 +372,50 @@ button.chip:hover {
 .chip .icon-button {
   margin-right: -6px;
 }
+.picture {
+  position: relative;
+  min-width: 96px; /* room for its buttons */
+  max-width: min(100%, 420px);
+}
+.picture > button {
+  display: block;
+}
+.question .picture > button {
+  margin-left: auto;
+}
 .picture img {
   display: block;
   min-width: 64px;
-  max-width: min(100%, 420px);
+  max-width: 100%;
   min-height: 48px;
   max-height: 320px;
   border-radius: var(--radius);
   object-fit: cover; /* a very long one is cut, instead of becoming a line */
+}
+.picture-actions {
+  display: flex;
+}
+.picture .picture-actions {
+  position: absolute;
+  top: min(6px, 100% - 62px); /* never on the middle of a small one, which opens it */
+  right: 6px;
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  box-shadow: var(--shadow);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity var(--ease);
+}
+.picture:hover .picture-actions,
+.picture .picture-actions:focus-within {
+  opacity: 1;
+  pointer-events: auto;
+}
+/* A tap opens the picture, and there the same buttons stand beside its name. */
+@media (hover: none) {
+  .picture .picture-actions {
+    display: none;
+  }
 }
 
 /* ---- the message box ---- */

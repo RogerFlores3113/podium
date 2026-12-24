@@ -52,6 +52,28 @@ test('a picture is shown itself, and one without a name still has words for it',
   expect(screen.getByRole('img', { name: 'Picture' }).getAttribute('src')).toBe('/api/files/f1/content?key=key')
 })
 
+test('what can be done with a picture stands on it, by its name', async () => {
+  const run = vi.fn()
+  signInAs()
+  register({
+    id: 'pieces',
+    name: 'Pieces',
+    about: '',
+    fixed: true,
+    fills: {
+      part: parts,
+      pictureAction: [
+        { id: 'frame', name: 'Frame it', icon: 'star', run },
+        { id: 'sell', name: 'Sell it', icon: 'star', when: () => false, run },
+      ],
+    },
+  })
+  render(<PartView part={file({ kind: 'image', mime: 'image/png', name: 'fox.png' })} message={message('r1', 'q1')} isLive={false} />)
+  await userEvent.click(screen.getByRole('button', { name: 'Frame it' }))
+  expect(run.mock.calls).toEqual([[{ id: 'f1', name: 'fox.png' }]])
+  expect(screen.queryByRole('button', { name: 'Sell it' })).toBeNull()
+})
+
 test('the sources of a reply are counted, and listed when somebody opens them', async () => {
   showPart({ type: 'sources', items: [{ url: 'https://www.beans.example/may', title: 'Beans in May' }, { url: 'https://kale.example/', title: '' }] })
   expect(screen.queryByRole('link')).toBeNull()

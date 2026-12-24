@@ -3,6 +3,7 @@ import { call, open, type ApiError } from '../../api/client'
 import { useData } from '../../api/data'
 import type { FileOut, FileText } from '../../api/schema'
 import { fileAddress } from '../../chat/files'
+import { PictureActions } from '../../chat/view/parts'
 import { me } from '../../core/me'
 import { Lines } from '../../markdown/code'
 import { Markdown } from '../../markdown/render'
@@ -70,7 +71,7 @@ function Viewer({ file }: { file: FileOut }) {
             ]}
           />
         )}
-        <IconButton icon="download" label="Download" onClick={() => download(file)} />
+        {file.kind === 'image' ? <PictureActions id={file.id} name={file.name} /> : <IconButton icon="download" label="Download" onClick={() => download(file)} />}
       </PanelHead>
       {file.error && <p className="file-remark muted">{file.error}</p>}
       <Contents file={file} look={look} />

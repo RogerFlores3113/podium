@@ -1,6 +1,7 @@
 import { screen, within } from '@testing-library/react'
 import { expect, test } from 'vitest'
-import type { FilePart, ToolPart } from '../../api/types'
+import type { FilePart, ToolPart, UserSettings } from '../../api/types'
+import { MODEL } from '../../testing/chats'
 import { someone } from '../../testing/people'
 import { Talk, words } from '../../testing/talk'
 import { withWindow } from '../../testing/window'
@@ -28,9 +29,9 @@ const made = (more: Partial<ToolPart> = {}): ToolPart => ({
   ...more,
 })
 
-async function ask(part: ToolPart) {
+async function ask(part: ToolPart, settings: Partial<UserSettings> = {}) {
   const talk = new Talk(window.server)
-  const user = await window.visit('/')
+  const user = await window.visit('/', someone(settings))
   await user.type(screen.getByRole('textbox', { name: 'Message' }), 'Draw a fox{Enter}')
   await talk.ends([part, words('Here it is.')])
   return user
@@ -54,6 +55,19 @@ test('a picture that was refused says why', async () => {
   const user = await ask(made({ status: 'error', files: [], output: 'OpenAI refused the request.' }))
   await user.click(screen.getByRole('button', { name: /^Making a picture.*did not work/ }))
   expect(detail()).toContain('What went wrongOpenAI refused the request.')
+})
+
+test('changing a picture begins a message with its name, because models know pictures by that', async () => {
+  const user = await ask(made(), { image_model: MODEL })
+  await user.click(screen.getByRole('button', { name: 'Change this picture' }))
+  await user.keyboard('a blue hat')
+  expect(screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Message' }).value).toBe('Change red-fox.webp: a blue hat')
+})
+
+test('without a model for pictures nothing offers to change one', async () => {
+  await ask(made())
+  expect(screen.getByRole('button', { name: 'Download' })).toBeTruthy()
+  expect(screen.queryByRole('button', { name: 'Change this picture' })).toBeNull()
 })
 
 test('the module can be switched off, and says what it is for', async () => {

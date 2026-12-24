@@ -94,6 +94,14 @@ export interface Slots {
   messageNote: Ordered & { view: ComponentType<{ message: Message }> }
   /** How one kind of piece is drawn: files, quotes, sources. */
   part: { type: Part['type']; view: ComponentType<{ part: Part; message: Message }> }
+  /** A button on a picture, in a chat and in the panel beside it. */
+  pictureAction: Ordered & {
+    name: string
+    icon: IconName
+    when?(): boolean
+    /** Gives back true when a tick should show for a moment that it worked. */
+    run(picture: Picture): unknown
+  }
   /** How the steps of certain tools read. Without one, the tool's own title and its raw input and output. */
   toolView: {
     tools: string[]
@@ -153,6 +161,12 @@ export interface SlashItem {
   name: string
   note?: string
   run(composer: Composer): void
+}
+
+/** A picture that Podium has as a file. */
+export interface Picture {
+  id: string
+  name: string
 }
 
 export interface Code {
