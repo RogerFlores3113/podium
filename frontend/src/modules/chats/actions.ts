@@ -3,8 +3,6 @@ import { changed } from '../../api/data'
 import type { ChatChanges } from '../../api/schema'
 import type { Chat, Message } from '../../api/types'
 import { addressOf, current, forgetChats, freshChat, openChat } from '../../chat/open'
-import { textOf } from '../../chat/view/question'
-import type { UserPart } from '../../api/types'
 import { many } from '../../core/format'
 import { takeAway } from '../../core/leaving'
 import type { OpenChat } from '../../core/module'
@@ -40,20 +38,24 @@ export async function rename(chat: Chat): Promise<void> {
 }
 
 export async function archive(chats: Chat[], archived: boolean): Promise<void> {
+  if (!(await changeMany(chats, archived))) return
   leaveIfOpen(chats, archived)
-  await changeMany(chats, archived)
   const words = `${many(chats.length, 'chat')} ${archived ? 'archived' : 'moved back'}.`
   toast(words, { action: { name: 'Undo', run: () => void changeMany(chats, !archived) } })
 }
 
-async function changeMany(chats: Chat[], archived: boolean): Promise<void> {
+/** True when it worked. */
+async function changeMany(chats: Chat[], archived: boolean): Promise<boolean> {
   try {
     await call('POST /chats/change', { body: { ids: chats.map(({ id }) => id), archived } })
-    for (const { id } of chats) openChat(id)?.refresh()
   } catch (error) {
     toast(sentence(error), { bad: true })
+    return false
+  } finally {
+    changed('/chats')
   }
-  changed('/chats')
+  for (const { id } of chats) openChat(id)?.refresh()
+  return true
 }
 
 /** They can be brought back for a moment. */
@@ -86,7 +88,10 @@ export async function branch(message: Message, chat: OpenChat): Promise<void> {
   }
 }
 
-export const copyMessage = (message: Message): Promise<boolean> => copyText(textOf(message.parts as UserPart[]))
+/** Texts with something between them, such as a tool, are paragraphs of their own on the page too. */
+export function copyMessage({ parts }: Message): Promise<boolean> {
+  return copyText(parts.flatMap(part => (part.type === 'text' && part.text.trim() ? [part.text.trim()] : [])).join('\n\n'))
+}
 
 /** The newest reply of the chat on the page. */
 export async function copyLast(): Promise<void> {

@@ -1,5 +1,6 @@
 import type { Composer } from '../../core/module'
 import { useStore } from '../../core/store'
+import { toast } from '../../core/toasts'
 import { Button, IconButton } from '../../ui/button'
 import { dropFiles } from '../files'
 import { textOf } from './question'
@@ -34,6 +35,7 @@ export function WaitingList({ composer }: { composer: Composer }) {
             label="Edit"
             onClick={() => {
               if (composer.restore(parts)) chat.dropWaiting(id)
+              else toast('Send or clear what is in the message box first.')
             }}
           />
           <IconButton
