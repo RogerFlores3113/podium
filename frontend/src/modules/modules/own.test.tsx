@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs'
 import { screen, waitFor } from '@testing-library/react'
+import type { createElement } from 'react'
 import { afterEach, expect, test, vi } from 'vitest'
 import { slot } from '../../core/registry'
 import { chat, message } from '../../testing/chats'
@@ -51,6 +52,7 @@ test.each([
   ['nothing that is a module', () => Promise.resolve({}), 'It has to give back an object with "fills".'],
   ['a place that is filled wrongly', () => Promise.resolve({ default: garden({ fills: { sidebarRow: { name: 'Plants' } } }) }), '"sidebarRow" has to be a list of objects.'],
 ])('%s is told beside its switch', async (_, answer, words) => {
+  vi.spyOn(console, 'error').mockImplementation(() => {})
   folder('garden')
   load.mockImplementation(answer)
   const user = await held.visit('/settings/modules', has('garden'))
@@ -70,6 +72,19 @@ test('what a function of it throws is told there too, and stops nothing', async 
   const finder = slot('finder').find(({ name }) => name === 'Plants')!
   await expect(finder.find('x')).resolves.toBeUndefined()
   expect(await screen.findByText('no soil')).toBeTruthy()
+})
+
+test('what breaks where it is shown is told there too, and the rest of the window stays', async () => {
+  vi.spyOn(console, 'error').mockImplementation(() => {})
+  folder('garden')
+  const Leaves = () => { throw new Error('no leaves') }
+  load.mockResolvedValue({ default: ({ h }: { h: typeof createElement }) => garden({ fills: { page: [{ path: '/plants', view: () => h(Leaves) }], sidebarRow: [{ name: 'Plants', to: '/plants' }] } }) })
+  const user = await held.visit('/', has('garden'))
+  await user.click(await screen.findByRole('link', { name: 'Plants' }))
+  expect(await screen.findByText('This page could not be shown.')).toBeTruthy()
+  await user.click(screen.getByRole('link', { name: /^Settings/ }))
+  await user.click(await screen.findByRole('link', { name: 'Modules' }))
+  expect(await screen.findByText('no leaves')).toBeTruthy()
 })
 
 test('one that is switched off while it loads does not come after all', async () => {

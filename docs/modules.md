@@ -14,7 +14,8 @@ Nothing in a file runs before you switch it on. From then on it can do in Podium
 ask your models, change your settings. Look at a file from somebody else before you switch it on.
 
 After you change a file, reload Podium. What goes wrong is written beside its switch, and with more detail in the
-console of the browser. A hosted Podium has no such folder.
+console of the browser. Only a mistake in a click, a key or a timer of your own stands nowhere but there. A hosted
+Podium has no such folder.
 
 ## What a file looks like
 
@@ -38,7 +39,8 @@ start() {
 },
 ```
 
-The file has to stand for itself. It cannot import another file or load code from the internet.
+The file has to stand for itself. It cannot import another file, and it gets nothing from the internet: no code, no
+data, no pictures.
 
 ## Places to fill
 

@@ -1,5 +1,6 @@
 // Modules from the person's own folder. Nothing in a file runs before the person has switched it on, and a mistake in
 // one costs that module and nothing else.
+import type { ComponentType } from 'react'
 import { API, call, sentence } from '../../api/client'
 import type { OwnModule } from '../../api/types'
 import { createOwn, me } from '../../core/me'
@@ -8,6 +9,7 @@ import { modules, register } from '../../core/registry'
 import { ui } from '../../core/settings'
 import { podium } from './podium'
 import { loadScript } from './script'
+import { watched } from './watched'
 
 const PREFIX = 'own/'
 const NONE: string[] = []
@@ -50,6 +52,7 @@ async function bringIn(name: string, file: OwnModule | undefined): Promise<void>
     const module = contained(name, typeof made === 'function' ? made(podium) : made)
     if (coming.delete(name)) register(module)
   } catch (error) {
+    console.error(`The module ${name} could not be loaded`, error)
     lose(name, wordsOf(error))
   }
 }
@@ -71,13 +74,14 @@ function wordsOf(error: unknown): string {
   return text.includes('/modules/') ? 'The file could not be read, or it imports another one that is not there.' : text
 }
 
-/** The module with its functions wrapped: what they throw is told in the settings. Views are guarded where they are drawn. */
+/** The module with its functions and views wrapped: what they throw is told in the settings. */
 function contained(name: string, made: unknown): Module {
   if (!isRecord(made) || !isRecord(made.fills)) throw new Error('It has to give back an object with "fills".')
+  const onBroken = (error: unknown) => tell(name, wordsOf(error))
   const careful = (run: Run): Run => (...given) => {
     const failed = (error: unknown) => {
       console.error(`The module ${name} made a mistake`, error)
-      tell(name, wordsOf(error))
+      onBroken(error)
     }
     try {
       const answer = run(...given)
@@ -86,9 +90,14 @@ function contained(name: string, made: unknown): Module {
       failed(error)
     }
   }
+  const withCare = (item: Record<string, unknown>) =>
+    Object.fromEntries(Object.entries(item).map(([key, value]) => {
+      if (key === 'view' && value) return [key, watched(value as ComponentType<object>, onBroken)]
+      return [key, typeof value === 'function' ? careful(value as Run) : value]
+    }))
   const fills = Object.entries(made.fills).map(([place, items]) => {
     if (!Array.isArray(items) || !items.every(isRecord)) throw new Error(`"${place}" has to be a list of objects.`)
-    return [place, items.map((item, index) => ({ id: `${ownId(name)}/${index}`, ...withCare(item, careful) }))]
+    return [place, items.map((item, index) => ({ id: `${ownId(name)}/${index}`, ...withCare(item) }))]
   })
   const start = typeof made.start === 'function' ? careful(made.start as Run) : null
   return {
@@ -106,6 +115,3 @@ function contained(name: string, made: unknown): Module {
 type Run = (...given: unknown[]) => unknown
 
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null
-
-const withCare = (item: Record<string, unknown>, careful: (run: Run) => Run): Record<string, unknown> =>
-  Object.fromEntries(Object.entries(item).map(([key, value]) => [key, typeof value === 'function' && key !== 'view' ? careful(value as Run) : value]))
