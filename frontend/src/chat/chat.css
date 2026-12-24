@@ -601,3 +601,20 @@ button.chip:hover {
     max-width: 88%;
   }
 }
+/* With all its buttons the bar leaves no room for the name of the model here. */
+@media (max-width: 340px) {
+  .dock {
+    padding-inline: var(--space-2);
+  }
+  .composer {
+    padding: var(--space-1);
+  }
+  .composer-bar {
+    --control-h: 36px;
+    gap: 0;
+  }
+  .round {
+    width: 36px;
+    height: 36px;
+  }
+}
