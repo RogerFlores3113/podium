@@ -8,7 +8,7 @@ import { Button } from '../../ui/button'
 import { CopyButton } from '../../ui/copy'
 import { Dialog } from '../../ui/dialog'
 import { TextField } from '../../ui/fields'
-import { Nothing, Page, Problem } from '../../ui/page'
+import { Nothing, Page, Problem, Row } from '../../ui/page'
 import { SettingsFrame } from '../settings/frame'
 import { signIn, type Server } from './servers'
 
@@ -33,7 +33,20 @@ export function SignInButton({ server, isMain }: { server: Server; isMain?: bool
   )
 }
 
-function ClientDialog({ server, address, onClose }: { server: Server; address: string; onClose(): void }) {
+/** Podium keeps the ID and sends it with every sign-in, so one with a typing error in it has to be replaced here. */
+export function ClientRow({ server }: { server: Server }) {
+  const [isOpen, setOpen] = useState(false)
+  return (
+    <Row title="Client ID" note="Only for services where you registered Podium as an app.">
+      <Button small aria-label="Change: Client ID" onClick={() => setOpen(true)}>
+        Change
+      </Button>
+      {isOpen && <ClientDialog server={server} onClose={() => setOpen(false)} />}
+    </Row>
+  )
+}
+
+function ClientDialog({ server, address, onClose }: { server: Server; address?: string; onClose(): void }) {
   const [id, setId] = useState('')
   const [secret, setSecret] = useState('')
   const [error, setError] = useState<ApiError | null>(null)
@@ -50,11 +63,15 @@ function ClientDialog({ server, address, onClose }: { server: Server; address: s
           if (id.trim()) void go()
         }}
       >
-        <p>This service has to know Podium first. Register an app on its website, with this address to come back to:</p>
-        <p className="copy-line">
-          <code>{address}</code>
-          <CopyButton small text={() => address} />
-        </p>
+        {address && (
+          <>
+            <p>This service has to know Podium first. Register an app on its website, with this address to come back to:</p>
+            <p className="copy-line">
+              <code>{address}</code>
+              <CopyButton small text={() => address} />
+            </p>
+          </>
+        )}
         <TextField label="Client ID" code autoFocus value={id} onChange={setId} hint="The website shows it once the app is registered." />
         <TextField label="Client secret" type="password" code value={secret} onChange={setSecret} hint="Only if the website shows one." />
         {error && <Problem error={error} />}

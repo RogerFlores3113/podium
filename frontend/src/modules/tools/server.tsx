@@ -11,7 +11,7 @@ import { SettingsFrame } from '../settings/frame'
 import { EditServer } from './edit'
 import { SAVED } from './pairs'
 import { changeServer, inFull, removeServer, restart, RULES, signOut, useServers, type Rule, type Server } from './servers'
-import { SignInButton } from './sign-in'
+import { ClientRow, SignInButton } from './sign-in'
 
 const MANY = 12
 
@@ -33,7 +33,7 @@ export function ServerPage({ params }: { params: Record<string, string> }) {
 }
 
 function Details({ server }: { server: Server }) {
-  const { name, command, enabled, env_names, header_names, signed_in } = server
+  const { name, command, enabled, env_names, header_names, signed_in, state } = server
   const [isEditing, setEditing] = useState(false)
   const values = command ? env_names : header_names
   return (
@@ -56,6 +56,7 @@ function Details({ server }: { server: Server }) {
             Change
           </Button>
         </Row>
+        {state === 'sign_in' && <ClientRow server={server} />}
         {signed_in && (
           <Row title="Account" note="You are signed in.">
             <Button small onClick={() => void signOut(server)}>
@@ -108,8 +109,8 @@ function Tools({ server }: { server: Server }) {
   const [text, setText] = useState('')
   if (!tools.length) return state === 'ready' ? <Section title="Tools"><Nothing>This server has no tools.</Nothing></Section> : null
   const found = tools.filter(tool => `${tool.name} ${tool.title} ${tool.description}`.toLowerCase().includes(text.trim().toLowerCase()))
-  const all = (rule: Rule, which: readonly ServerTool[] = tools) => void changeServer(server, { rules: Object.fromEntries(which.map(({ name }) => [name, rule])) })
-  const readers = tools.filter(tool => tool.read_only)
+  const all = (rule: Rule, which: readonly ServerTool[] = found) => void changeServer(server, { rules: Object.fromEntries(which.map(({ name }) => [name, rule])) })
+  const readers = found.filter(tool => tool.read_only)
   const items = () => [
     { name: 'Ask first for all of them', run: () => all('ask') },
     { name: 'Always allow those that only read', disabled: !readers.length, run: () => all('allow', readers) },

@@ -91,6 +91,23 @@ test('several servers in one text are added one by one', async () => {
   expect(screen.queryByRole('dialog')).toBeNull()
 })
 
+test('after one of several was added, another text shows all of its servers', async () => {
+  window.server
+    .on('POST /mcp/servers/read', ({ body }) => (body.text === 'two' ? [found(), found({ name: 'shed' })] : [found({ name: 'barn', args: ['barn-mcp'] })]))
+    .on('POST /mcp/servers', ({ body }) => server({ id: body.name }))
+  const user = await window.visit('/settings/tools')
+  await user.click(screen.getByRole('button', { name: 'Add server' }))
+  await user.type(screen.getByLabelText("Paste what the server's page shows"), 'two')
+  await user.click(screen.getByRole('button', { name: 'Continue' }))
+  await user.click((await screen.findAllByRole('button', { name: 'Add and start' }))[0]!)
+  await user.click(await screen.findByRole('button', { name: 'Back' }))
+  const text = screen.getByLabelText("Paste what the server's page shows")
+  await user.clear(text)
+  await user.type(text, 'one')
+  await user.click(screen.getByRole('button', { name: 'Continue' }))
+  expect(await screen.findByText('npx barn-mcp')).toBeTruthy()
+})
+
 test('a server that is starting is looked at again until it is ready', async () => {
   vi.useFakeTimers({ shouldAdvanceTime: true })
   servers = [server({ state: 'starting' })]
@@ -114,6 +131,15 @@ test('each tool of a server has a rule, and all of them can be set at once', asy
   await user.click(screen.getByRole('button', { name: 'All tools' }))
   await user.click(screen.getByRole('menuitem', { name: 'Always allow those that only read' }))
   expect(window.server.to('PATCH /mcp/servers/{server_id}')[1]!.body).toEqual({ rules: { weed: 'allow' } })
+})
+
+test('after a search, a rule for all of them only counts for those that are listed', async () => {
+  servers = [server({ tools: Array.from({ length: 20 }, (_, index) => tool(index < 2 ? `read_${index}` : `delete_${index}`)) })]
+  const user = await window.visit('/settings/tools/s1')
+  await user.type(await screen.findByLabelText('Search tools'), 'read_')
+  await user.click(screen.getByRole('button', { name: 'All tools' }))
+  await user.click(screen.getByRole('menuitem', { name: 'Always allow all of them' }))
+  expect(window.server.to('PATCH /mcp/servers/{server_id}')[0]!.body).toEqual({ rules: { read_0: 'allow', read_1: 'allow' } })
 })
 
 test('a program that changed is only started after the person agreed to exactly what is shown', async () => {
@@ -152,6 +178,18 @@ test('a new command is read by the server, and an address does not take its plac
   expect(window.server.to('PATCH /mcp/servers/{server_id}')[0]!.body).toMatchObject({ command: 'npx', args: ['new'] })
 })
 
+test('variables that stand in front of a new command are saved with it', async () => {
+  servers = [server({ env_names: ['TOKEN'] })]
+  window.server.on('POST /mcp/servers/read', [found({ args: ['new'], env: { TOKEN: 't-2', PORT: '1' } })])
+  const user = await window.visit('/settings/tools/s1')
+  await user.click(await screen.findByRole('button', { name: 'Change' }))
+  const target = screen.getByLabelText('Program on this computer')
+  await user.clear(target)
+  await user.type(target, 'TOKEN=t-2 PORT=1 npx new')
+  await user.click(screen.getByRole('button', { name: 'Save and start' }))
+  expect(window.server.to('PATCH /mcp/servers/{server_id}')[0]!.body).toMatchObject({ command: 'npx', args: ['new'], env: { TOKEN: 't-2', PORT: '1' } })
+})
+
 test('signing in leaves for the page of the service, and coming back finishes it', async () => {
   const open = vi.spyOn(globalThis.window, 'open').mockReturnValue(null)
   servers = [server({ command: null, url: 'https://garden.example/mcp', state: 'sign_in', message: 'Sign in to use it.' })]
@@ -180,6 +218,17 @@ test('a service that must know Podium first asks for the ID it gave out', async 
   expect(await screen.findByText('http://127.0.0.1:7635/sign-in/finish/abc')).toBeTruthy()
   await user.type(screen.getByLabelText('Client ID'), 'podium-1{Enter}')
   expect(window.server.to('POST /mcp/servers/{server_id}/sign-in')[1]!.body).toEqual({ client_id: 'podium-1' })
+  expect(open).toHaveBeenCalledOnce()
+})
+
+test('a mistyped client ID can be replaced, because Podium would send it again every time', async () => {
+  const open = vi.spyOn(globalThis.window, 'open').mockReturnValue(null)
+  servers = [server({ command: null, url: 'https://garden.example/mcp', state: 'sign_in' })]
+  window.server.on('POST /mcp/servers/{server_id}/sign-in', { url: 'https://garden.example/authorize' })
+  const user = await window.visit('/settings/tools/s1')
+  await user.click(await screen.findByRole('button', { name: 'Change: Client ID' }))
+  await user.type(screen.getByLabelText('Client ID'), 'podium-2{Enter}')
+  expect(window.server.to('POST /mcp/servers/{server_id}/sign-in')[0]!.body).toEqual({ client_id: 'podium-2' })
   expect(open).toHaveBeenCalledOnce()
 })
 

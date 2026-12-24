@@ -62,7 +62,10 @@ export function AddServer({ onClose }: { onClose(): void }) {
           autoFocus
           placeholder={'npx -y @modelcontextprotocol/server-everything'}
           value={text}
-          onChange={setText}
+          onChange={next => {
+            setText(next)
+            setAdded([]) // places in the old text
+          }}
           problem={problem}
           hint="A command, an address, or a piece of a config file. Nothing is started before you have seen it."
         />

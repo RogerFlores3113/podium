@@ -24,9 +24,8 @@ export function EditServer({ server, onClose }: { server: Server; onClose(): voi
     if (!pairs) return setProblem({ in: 'lines', text: `Write one per line, with ${isProgram ? 'an equals sign' : 'a colon'} after the name.` })
     setBusy(true)
     const moved = target.trim() === before ? {} : await whatIsMeant(target, isProgram)
-    const more: ServerChanges = isProgram ? { cwd: folder.trim() || null, env: pairs, confirmed: to_confirm } : { headers: pairs }
     if (typeof moved === 'string') setProblem({ in: 'target', text: moved })
-    else if (await changeServer(server, { ...moved, ...more })) return onClose()
+    else if (await changeServer(server, isProgram ? { ...moved, cwd: folder.trim() || null, env: { ...pairs, ...moved.env }, confirmed: to_confirm } : { ...moved, headers: { ...pairs, ...moved.headers } })) return onClose()
     setBusy(false)
   }
 
@@ -73,9 +72,9 @@ export function EditServer({ server, onClose }: { server: Server; onClose(): voi
 /** The command or address that was typed, or what is wrong with it. A program stays a program. */
 async function whatIsMeant(text: string, isProgram: boolean): Promise<ServerChanges | string> {
   try {
-    const { command, args, url } = (await call('POST /mcp/servers/read', { body: { text } }))[0]!
-    if (isProgram) return command ? { command, args } : 'This is not a command. To use an address, add another server.'
-    return url ? { url } : 'This is not an address. To use a program, add another server.'
+    const { command, args, env, url, headers } = (await call('POST /mcp/servers/read', { body: { text } }))[0]!
+    if (isProgram) return command ? { command, args, env } : 'This is not a command. To use an address, add another server.'
+    return url ? { url, headers } : 'This is not an address. To use a program, add another server.'
   } catch (error) {
     return sentence(error)
   }

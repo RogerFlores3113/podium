@@ -45,7 +45,7 @@ export function SecretRow(props: SecretProps) {
 const titleOf = (of: string, isAddress: boolean) => (isAddress ? `Address of your ${of}` : `Key for ${of}`)
 
 function aboutSecret({ from, hint }: SecretOut): string {
-  if (from === 'saved') return `Ends in ${hint}`
+  if (from === 'saved') return hint ? `Ends in ${hint}` : 'Saved'
   return hint ? `From the environment, ends in ${hint}` : 'This Podium brings its own'
 }
 
