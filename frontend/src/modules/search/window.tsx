@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type KeyboardEvent } from 'react'
+import { useEffect, useRef, useState, type KeyboardEvent, type MouseEvent } from 'react'
 import { createOwn } from '../../core/me'
 import { useStore } from '../../core/store'
 import { Dialog } from '../../ui/dialog'
@@ -15,12 +15,12 @@ function Search({ onClose }: { onClose(): void }) {
   const [text, setText] = useState('')
   const { groups, problem, searching } = useGroups(text)
   /** Enter was pressed for this text before there was an answer to it. */
-  const early = useRef<{ text: string; event: KeyboardEvent } | null>(null)
-  const choose = (line: Line, event: KeyboardEvent | null) => {
+  const early = useRef<{ text: string; event: KeyboardEvent | MouseEvent } | null>(null)
+  const choose = (line: Line, event: KeyboardEvent | MouseEvent) => {
     // The lines still belong to an earlier text, so what stands first is not what is meant.
-    if (event && searching) return void (early.current = { text, event })
+    if ('key' in event && searching) return void (early.current = { text, event })
     onClose()
-    if (line.to && (event?.metaKey || event?.ctrlKey)) window.open(line.to, '_blank', 'noopener')
+    if (line.to && (event.metaKey || event.ctrlKey)) window.open(line.to, '_blank', 'noopener')
     else setTimeout(line.run) // once the window is gone: until then it keeps the focus, and gets what is written into a message
   }
   const list = useList(groups.flatMap(group => group.lines), choose)

@@ -1,10 +1,10 @@
-import { useId, useState, type KeyboardEvent, type PointerEvent } from 'react'
+import { useId, useState, type KeyboardEvent, type MouseEvent, type PointerEvent } from 'react'
 
 /**
  * A list that is steered from a text field: arrows move, Enter chooses, the field keeps the focus.
  * Spread `input` on the field, `list` on the list and `option(item)` on each line.
  */
-export function useList<T extends { id: string }>(items: readonly T[], choose: (item: T, event: KeyboardEvent | null) => void) {
+export function useList<T extends { id: string }>(items: readonly T[], choose: (item: T, event: KeyboardEvent | MouseEvent) => void) {
   const base = useId()
   const [chosen, setChosen] = useState<string | null>(null)
   const at = Math.max(0, items.findIndex(item => item.id === chosen))
@@ -52,7 +52,7 @@ export function useList<T extends { id: string }>(items: readonly T[], choose: (
         'aria-selected': item === active,
         // Only a mouse that moves, not a list that scrolls under it.
         onPointerMove: (event: PointerEvent) => (event.movementX || event.movementY) && item !== active && setChosen(item.id),
-        onClick: () => choose(item, null),
+        onClick: (event: MouseEvent) => choose(item, event),
       }) as const,
   }
 }

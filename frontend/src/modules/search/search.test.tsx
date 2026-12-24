@@ -69,6 +69,17 @@ test('a server that fails still leaves actions, settings and a new chat about th
   expect(screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Message' }).value).toBe('theme')
 })
 
+test('a click with the key for a new tab held leaves the chat on the page where it is', async () => {
+  const open = vi.spyOn(window, 'open').mockReturnValue(null)
+  held.server.on('GET /chats', { pinned: [], chats: [chat('1')], more: false })
+  const user = await held.visit('/')
+  await user.keyboard('{Control>}k')
+  await user.click(screen.getByRole('option', { name: /^Chat 1/ }))
+  await user.keyboard('{/Control}')
+  expect(open.mock.calls).toEqual([['/c/1', '_blank', 'noopener']])
+  expect(location.pathname).toBe('/')
+})
+
 test('nothing found is said in a sentence', async () => {
   held.server.on('GET /search', found())
   const user = await held.visit('/')
