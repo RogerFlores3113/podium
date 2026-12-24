@@ -512,11 +512,12 @@ async def test_json_is_posted(server, http):
     assert (server.request.method, server.request.json) == ("POST", {"input": ["a"]})
 
 
-async def test_something_else_than_json_is_not_a_model_server(server, http):
-    server.will(Answer([b"hello"], headers={"Content-Type": "text/plain"}))
+@pytest.mark.parametrize("answer", [b"hello", b"[" * 100_000])
+async def test_something_else_than_json_is_not_a_model_server(server, http, answer):
+    server.will(Answer([answer], headers={"Content-Type": "text/plain"}))
     target = server.target()
     error = await refused(get_json(http, target, target.base_url, headers={}))
-    assert (error.kind, error.detail) == ("bad_response", "hello")
+    assert error.kind == "bad_response" and error.detail[:5] == answer.decode()[:5]
 
 
 async def test_a_refused_get_says_why(server, http):

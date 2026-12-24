@@ -131,7 +131,7 @@ async def search(runtime: Runtime, me: Identity, engine: Engine, question: str) 
         raise Unavailable(_refusal_of(engine, response.status_code, body))
     try:
         return [Result(*map(_visible, astuple(result))) for result in engine.results(body)[:RESULTS]]
-    except (ValueError, TypeError, AttributeError) as error:
+    except (ValueError, TypeError, AttributeError, RecursionError) as error:
         raise Unavailable(_strange(engine.title)) from error
 
 

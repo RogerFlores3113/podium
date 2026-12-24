@@ -127,6 +127,8 @@ async def refresh(runtime: Runtime, me: Identity, connection_id: uuid.UUID) -> C
         connection = await get_connection(session, me.user_id, connection_id, to_change=True)
         if _access(connection) == before:  # else this is the list of the old server
             _set_with_models(connection, found)
+            if not connection.last_error:
+                connection.quirks = {}  # what a model refused once may work by now, and is learned again if not
     return connection
 
 

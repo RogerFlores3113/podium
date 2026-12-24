@@ -190,6 +190,7 @@ async def test_no_character_gets_through_that_a_database_refuses(ask):
         ("tavily", 503, "{}", "HTTP 503"),
         ("tavily", 200, "<html>", "does not understand"),
         ("tavily", 200, '["a list"]', "does not understand"),
+        ("tavily", 200, "[" * 100_000, "does not understand"),
         ("brave", 422, '{"error": {"code": "SUBSCRIPTION_TOKEN_INVALID"}}', "did not accept the key"),
         ("brave", 422, '{"error": {"code": "VALIDATION"}}', "HTTP 422"),
         ("exa", 402, "{}", "no searches left"),

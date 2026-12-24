@@ -619,6 +619,23 @@ async def test_a_failed_refresh_keeps_the_list_and_says_why(client, add, provide
     assert "last_error" not in (await client.post(f"/api/connections/{added['id']}/refresh")).json()
 
 
+async def test_asking_again_forgets_what_a_model_refused_once(client, add, provider, runtime):
+    """The provider may take it by now, or it was only a server that was set up wrongly for an hour."""
+    added = await add()
+    await connections.remember_quirk(runtime.db, added["id"], "gpt-6-luna", "tools")
+
+    async def quirks():
+        async with runtime.db.read() as session:
+            return await session.scalar(select(Connection.quirks))
+
+    provider.answer = ProviderError("not_running", "Nothing answers.", "refused")
+    await client.post(f"/api/connections/{added['id']}/refresh")
+    assert await quirks() == {"gpt-6-luna": ["tools"]}
+    provider.answer = [ModelInfo(id="gpt-6-luna")]
+    await client.post(f"/api/connections/{added['id']}/refresh")
+    assert await quirks() == {}
+
+
 async def test_an_endless_list_is_cut_before_it_is_kept(client, add, provider):
     provider.answer = [ModelInfo(id=f"model-{number}") for number in range(MOST_MODELS + 5)]
     assert len(ids(await add(preset="custom", base_url="https://example.com/v1"))) == MOST_MODELS

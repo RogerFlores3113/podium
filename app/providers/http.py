@@ -140,10 +140,18 @@ async def drain(events: AsyncIterator) -> None:
                 pass
 
 
+def _read_json(text: str | bytes) -> Any:
+    """Raises ValueError for everything that cannot be read, also for lists inside lists without end."""
+    try:
+        return json.loads(text)
+    except RecursionError as error:
+        raise ValueError("Nested too deeply") from error
+
+
 def json_object(text: str | bytes) -> dict | None:
     """The JSON object in an event or a line. None for anything else, such as the half event of a cut stream."""
     try:
-        value = json.loads(text)
+        value = _read_json(text)
     except ValueError:
         return None
     return value if isinstance(value, dict) else None
@@ -233,7 +241,7 @@ async def _ask(http: httpx2.AsyncClient, target: Target, method: str, url: str, 
 
     response = await _persist(target, attempt, loading_tries=0)
     try:
-        return json.loads(response.content)
+        return _read_json(response.content)
     except ValueError as error:
         raise _not_a_model_server(target, response) from error
 
@@ -356,7 +364,7 @@ async def _read_body(response: httpx2.Response) -> bytes:
 def _error_in(body: bytes) -> Any:
     """The JSON of an answer that is an error in spite of its good status. None when it is a real answer."""
     try:
-        payload = json.loads(body)
+        payload = _read_json(body)
     except ValueError:
         return None
     first = payload[0] if isinstance(payload, list) and payload else payload
@@ -728,7 +736,7 @@ def _is_filtered(told: _Told) -> bool:
 
 def _read_refusal(body: bytes) -> _Told:
     try:
-        return _told(json.loads(body))
+        return _told(_read_json(body))
     except ValueError:
         return _Told(_plain(body))
 
