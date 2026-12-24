@@ -23,19 +23,21 @@ export function Line({ dictation }: { dictation: Dictation }) {
         {isListening ? 'Listening' : isFailed ? phase.why : phase.name === 'writing' ? 'Writing it down…' : 'Waiting for the microphone…'}
       </p>
       {isListening && <Clock since={phase.since} />}
-      <Button small onKeyDown={pressed} onClick={() => dictation.cancel()}>
-        {isFailed ? 'Discard' : 'Cancel'}
-      </Button>
-      {isListening && (
-        <Button small kind="primary" autoFocus onKeyDown={pressed} onClick={() => dictation.finish()}>
-          Done
+      <div>
+        <Button small onKeyDown={pressed} onClick={() => dictation.cancel()}>
+          {isFailed ? 'Discard' : 'Cancel'}
         </Button>
-      )}
-      {isFailed && (
-        <Button small kind="primary" onClick={() => void dictation.write()}>
-          Try again
-        </Button>
-      )}
+        {isListening && (
+          <Button small kind="primary" autoFocus onKeyDown={pressed} onClick={() => dictation.finish()}>
+            Done
+          </Button>
+        )}
+        {isFailed && (
+          <Button small kind="primary" onClick={() => void dictation.write()}>
+            Try again
+          </Button>
+        )}
+      </div>
     </div>
   )
 }
