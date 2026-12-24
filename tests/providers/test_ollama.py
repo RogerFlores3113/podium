@@ -425,6 +425,14 @@ async def test_a_model_that_is_not_there_comes_with_the_way_to_get_it(server, ht
     assert error.kind == "unknown_model" and "pull" not in error.message
 
 
+async def test_a_model_that_is_too_large_for_the_computer_says_so(server, http, no_waiting):
+    told = "model requires more system memory (12.0 GiB) than is available (8.0 GiB)"
+    server.on("/api/chat", reply({"error": told}, 500))
+    (error,) = await ask(server, http)
+    assert "needs more memory" in error.message and "smaller model" in error.message
+    assert (error.detail, error.status) == (told, 500)
+
+
 async def test_a_cloud_model_says_how_to_sign_in_unless_there_is_a_key(server, http):
     refusal = reply({"error": "unauthorized", "signin_url": "https://ollama.com/connect"}, 401)
     server.will(refusal, refusal)

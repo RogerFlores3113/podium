@@ -4,6 +4,7 @@ import asyncio
 import base64
 import hashlib
 import json
+import time
 
 import httpx2
 import pytest
@@ -89,6 +90,8 @@ def end(reason: str, details: dict | None = None, **usage) -> dict:
     delta = {"stop_reason": reason, "stop_sequence": None} | ({"stop_details": details} if details else {})
     return {"type": "message_delta", "delta": delta, "usage": usage or {"output_tokens": 2}}
 
+
+ASKED = Usage(input=9)  # what `start` tells about the question, before there is an answer
 
 # The cases A01 to A08 of the research notes.
 A01 = [
@@ -200,6 +203,7 @@ async def test_thinking_text_and_two_calls_arrive_in_order(server, http, every_w
     server.will(stream(*A01))
     *events, done = await ask(server, http)
     assert events == [
+        Usage(input=477, cached=100),
         ReasoningDelta("Plan.", 0),
         TextDelta("Let me check."),
         ToolCallStarted("toolu_1", "get_weather"),
@@ -214,7 +218,7 @@ async def test_thinking_text_and_two_calls_arrive_in_order(server, http, every_w
 async def test_hidden_thinking_shows_nothing_and_goes_back_as_it_came(server, http, every_way):
     server.will(stream(*A02))
     events = await ask(server, http)
-    assert events[:-1] == [TextDelta("Hi"), Usage(input=9, output=12)]
+    assert events[:-1] == [ASKED, TextDelta("Hi"), Usage(input=9, output=12)]
     body = await body_of(server, http, asking(user("Hello"), answered(events), user("More")))
     assert blocks_of(body) == [
         {"type": "thinking", "thinking": "", "signature": "EqQB"},
@@ -233,14 +237,14 @@ async def test_an_error_in_the_middle_keeps_the_text_before_it(server, http, eve
 async def test_events_nobody_knows_do_no_harm(server, http, every_way):
     server.will(stream(*A04))
     events = await ask(server, http)
-    assert events[:-1] == [TextDelta("Hi"), Usage(input=9, output=2)]
+    assert events[:-1] == [ASKED, TextDelta("Hi"), Usage(input=9, output=2)]
     assert events[-1].reason == "stop"
 
 
 async def test_a_refusal_is_no_answer_and_leaves_nothing_to_send_back(server, http, every_way):
     server.will(stream(*A05))
     events = await ask(server, http)
-    assert events == [Usage(input=9, output=0), Done("refusal", None)]
+    assert events == [ASKED, Usage(input=9, output=0), Done("refusal", None)]
 
 
 async def test_a_call_that_was_cut_off_never_runs(server, http, every_way):
@@ -270,7 +274,7 @@ async def test_a_finished_call_does_not_run_either_when_the_next_one_was_cut_off
 async def test_a_pause_goes_back_untouched_with_nothing_after_it(server, http, every_way):
     server.will(stream(*A07))
     events = await ask(server, http, asking(web_search=True))
-    assert events[:-1] == [ProviderSearch("srvtoolu_1", "x"), Usage(input=9, output=20)]
+    assert events[:-1] == [ASKED, ProviderSearch("srvtoolu_1", "x"), Usage(input=9, output=20)]
     assert events[-1].reason == "pause"
     body = await body_of(server, http, asking(user("Hello"), answered(events), web_search=True))
     search = {"type": "server_tool_use", "id": "srvtoolu_1", "name": "web_search", "input": {"query": "x"}}
@@ -338,6 +342,18 @@ async def test_an_ending_that_spoils_the_answer_is_an_error(server, http, reason
     *events, error = await ask(server, http)
     assert text_of(events) == "Half" and calls_of(events) == []
     assert isinstance(error, ProviderError) and error.kind == kind
+    assert events[-1] == Usage(input=9, output=2), "it is paid for all the same"
+
+
+async def test_a_question_is_counted_also_when_its_answer_is_stopped(server, http):
+    begun = start(input_tokens=5, cache_read_input_tokens=90_000, output_tokens=1)
+    server.will(stream(begun, *text(0, "Hi")[:-1], server.left))
+    seen = []
+    async for item in Adapter().stream(http, server.target(), asking()):
+        seen.append(item)
+        if isinstance(item, TextDelta):
+            break
+    assert seen == [Usage(input=90_005, cached=90_000), TextDelta("Hi")]
 
 
 # ---- connections that end too early ----
@@ -370,7 +386,7 @@ async def test_a_connection_dropped_before_the_first_byte_is_tried_again(server,
 async def test_stopping_hangs_up(server, http):
     server.will(stream(start(), *text(0, "Hel")[:-1], server.left))
     events = Adapter().stream(http, server.target(), asking())
-    assert await anext(events) == TextDelta("Hel")
+    assert [await anext(events), await anext(events)] == [ASKED, TextDelta("Hel")]
     await events.aclose()
     async with asyncio.timeout(0.1):
         await server.left.wait()
@@ -481,6 +497,21 @@ async def test_pictures_and_pdfs_go_out_as_bare_base64(server, http):
     ]
 
 
+async def test_a_large_file_does_not_hold_up_the_other_chats(server, http, monkeypatch):
+    def slow(_data: bytes) -> bytes:
+        time.sleep(0.2)
+        return b"AAAA"
+
+    monkeypatch.setattr("app.providers.anthropic.base64.b64encode", slow)
+    asked = asyncio.create_task(body_of(server, http, asking(user(PNG, "Look"))))
+    began, moments = time.perf_counter(), 0
+    while time.perf_counter() - began < 0.15:
+        await asyncio.sleep(0.01)
+        moments += 1
+    assert moments > 3
+    await asked
+
+
 async def test_a_model_that_cannot_see_gets_words_instead(server, http):
     blind = ModelInfo(id="m", images=False)
     body = await body_of(server, http, asking(user(PNG, Pdf(b"%PDF", "report.pdf", "Words"), "Hi"), model=blind))
@@ -556,6 +587,26 @@ async def test_tools_are_sorted_so_that_their_order_never_matters(server, http):
         ]
     )
     assert "tool_choice" not in one
+
+
+@pytest.mark.parametrize("word", ["oneOf", "anyOf", "allOf"])
+async def test_a_tool_that_takes_several_forms_shows_the_names_of_all_of_them(server, http, word):
+    """Anthropic refuses the whole request when a schema begins with one of these words."""
+    by_id = {"properties": {"id": {"type": "integer"}}, "required": ["id"]}
+    by_name = {"$ref": "#/$defs/name"}
+    schema = {"type": "object", "$defs": {"name": {"properties": {"name": {"type": "string"}}}}, word: [by_id, by_name]}
+    body = await body_of(server, http, asking(tools=[ToolSpec("find", "", schema)]))
+    (sent,) = body["tools"]
+    assert sent["input_schema"]["type"] == "object" and word not in sent["input_schema"]
+    assert sent["input_schema"]["properties"] == {"id": {"type": "integer"}, "name": {"type": "string"}}
+
+
+async def test_every_other_schema_goes_out_as_it_is(server, http):
+    either = {"anyOf": [{"type": "string"}, {"$ref": "#/$defs/n"}]}
+    schema = {"type": "object", "$defs": {"n": {"type": "integer"}}, "properties": {"id": either}}
+    schema |= {"additionalProperties": False, "required": ["id"]}
+    body = await body_of(server, http, asking(tools=[ToolSpec("find", "", schema)]))
+    assert body["tools"][0]["input_schema"] == schema
 
 
 async def test_calls_from_before_need_their_tools_also_when_none_may_be_used_now(server, http):
@@ -751,7 +802,7 @@ SEARCHED = [
 async def test_a_search_shows_its_words_and_the_pages_the_answer_cites(server, http, every_way):
     server.will(stream(*SEARCHED))
     events = await ask(server, http, asking(web_search=True))
-    assert events[:-2] == [
+    assert events[1:-2] == [
         ProviderSearch("srvtoolu_1", "claude"),
         ProviderSearch("srvtoolu_1", "claude", done=True),
         Sources([Source("https://a.example/1", "One")]),
@@ -777,7 +828,7 @@ async def test_a_failed_search_is_over_too(server, http):
     over = block(1, type="web_search_tool_result", tool_use_id="srvtoolu_1", content=failed)
     server.will(stream(*SEARCHED[:5], *over, *text(2, "No luck."), end("end_turn"), STOP))
     events = await ask(server, http, asking(web_search=True))
-    assert events[1] == ProviderSearch("srvtoolu_1", "claude", done=True) and text_of(events) == "No luck."
+    assert events[2] == ProviderSearch("srvtoolu_1", "claude", done=True) and text_of(events) == "No luck."
 
 
 async def test_a_search_that_was_stopped_during_a_pause_does_not_spoil_the_chat(server, http):
@@ -792,7 +843,7 @@ async def test_a_paused_answer_and_its_rest_are_one_message(server, http):
     turns = [user("Hello"), answered(await ask(server, http, asking(web_search=True)))]
     server.will(stream(start(), *FOUND, *text(2, "Done."), end("end_turn"), STOP))
     rest = await ask(server, http, asking(*turns, web_search=True))
-    assert rest[0] == ProviderSearch("srvtoolu_1", "", done=True)
+    assert rest[1] == ProviderSearch("srvtoolu_1", "", done=True)
     turns[1] = going_on(turns[1], answered(rest))
     body = await body_of(server, http, asking(*turns, user("More"), web_search=True))
     assert [message["role"] for message in body["messages"]] == ["user", "assistant", "user"]
@@ -827,6 +878,7 @@ async def test_a_refused_request_says_why(server, http, no_waiting, answer, kind
     [
         ("output_config.effort", "reasoning", {"thinking", "output_config"}),
         ("thinking.adaptive.display", "reasoning", {"thinking", "output_config"}),
+        ("effort", "reasoning", {"thinking", "output_config"}),
         ("cache_control", "cache_control", {"cache_control"}),
         ("temperature", "temperature", {"temperature"}),
         ("tools.0.custom.input_schema", "tools", {"tools"}),
@@ -836,7 +888,7 @@ async def test_a_refused_field_is_left_out_and_remembered(server, http, field, q
     request = asking(tools=[CLOCK], effort="high", params={"temperature": 0.5})
     server.will(refused(f"{field}: Extra inputs are not permitted"), stream(*A04))
     events = await ask(server, http, request)
-    assert events[:2] == [Learned(quirk), TextDelta("Hi")]
+    assert events[:3] == [Learned(quirk), ASKED, TextDelta("Hi")]
     first, second = (received.json for received in server.received)
     assert first.keys() - second.keys() == gone
 
@@ -849,6 +901,24 @@ async def test_pictures_become_words_when_the_model_refuses_them(server, http):
     events = await ask(server, http, asking(user(PNG, "What is this?")))
     assert events[0] == Learned("images")
     assert [part["type"] for part in blocks_of(server.received[1].json, "user")] == ["text", "text"]
+
+
+@pytest.mark.parametrize(
+    ("detail", "words"),
+    [
+        (
+            "messages.0.content.1.image.source.base64: image exceeds 5 MB maximum",
+            "a picture",
+        ),
+        ("messages.2.content.0.tool_result.content.1.image.source.base64.data: Could not process image", "a picture"),
+        ("messages.0.content.0.pdf.source.base64.data: The PDF specified was not valid.", "a PDF"),
+    ],
+)
+async def test_a_refused_file_is_named_and_the_person_hears_what_to_do(server, http, detail, words):
+    server.will(refused(detail))
+    (error,) = await ask(server, http, asking(user("Look", PNG)))
+    assert (error.kind, error.status, error.detail) == ("invalid_request", 400, detail)
+    assert error.message.startswith(f"Testhost did not accept {words} in this chat") and "again" in error.message
 
 
 async def test_a_refused_field_nobody_sent_is_an_error(server, http):
@@ -955,6 +1025,15 @@ async def test_a_server_that_never_ends_its_list_does_not_hold_podium_up(server,
     server.on("/v1/models", reply({"data": [{"id": "m"}], "has_more": True, "last_id": "m"}))
     assert {model.id for model in await Adapter().models(http, server.target())} == {"m"}
     assert len(server.received) == 2
+
+
+async def test_a_list_with_ever_new_pages_ends_too(server, http):
+    def page(_request):
+        return reply({"data": [{"id": "m"}], "has_more": True, "last_id": str(len(server.received))})
+
+    server.on("/v1/models", page)
+    async with asyncio.timeout(1):
+        assert {model.id for model in await Adapter().models(http, server.target())} == {"m"}
 
 
 async def test_broken_entries_of_a_list_are_skipped(server, http):

@@ -340,9 +340,10 @@ async def test_an_answer_cut_off_before_its_first_word_leaves_nothing_to_send_ba
 
 @pytest.mark.parametrize("status", ["failed", "cancelled"])
 async def test_an_answer_that_failed_is_an_error_with_googles_own_words(server, http, status):
-    server.will(stream(*said(0, "Hel"), end(status, errors=[{"code": "internal", "message": "It broke."}])))
+    broken = {"usage": COUNTED, "errors": [{"code": "internal", "message": "It broke."}]}
+    server.will(stream(*said(0, "Hel"), end(status, **broken)))
     *events, error = await ask(server, http)
-    assert text_of(events) == "Hel"
+    assert events == [TextDelta("Hel"), Usage(input=50, output=50, reasoning=20)], "it is paid for all the same"
     assert isinstance(error, ProviderError) and (error.kind, error.detail) == ("overloaded", "It broke.")
 
 
@@ -458,6 +459,7 @@ async def test_the_first_part_stays_when_the_second_breaks_off(server, http):
     server.will(stream(*FIRST_PART), stream(CREATED, *said(0, " a ti")[:-1]))
     *events, error = await ask(server, http)
     assert text_of(events) == "Once upon a ti" and error.kind == "interrupted"
+    assert Usage(input=9, output=2) in events, "it is paid for all the same"
 
 
 # ---- the request ----
@@ -898,6 +900,13 @@ async def test_a_list_that_never_ends_does_not_hold_podium_up(server, http):
     server.on("/v1beta/models", reply({"models": [entry], "nextPageToken": "same"}))
     assert {model.id for model in await Adapter().models(http, server.target(""))} == {"m"}
     assert len(server.received) == 2
+
+
+async def test_a_list_with_ever_new_pages_ends_too(server, http):
+    entry = {"name": "models/m", "supportedGenerationMethods": ["generateContent"]}
+    server.on("/v1beta/models", lambda _: reply({"models": [entry], "nextPageToken": str(len(server.received))}))
+    async with asyncio.timeout(1):
+        assert {model.id for model in await Adapter().models(http, server.target(""))} == {"m"}
 
 
 async def test_models_that_cannot_chat_and_broken_entries_are_skipped(server, http):

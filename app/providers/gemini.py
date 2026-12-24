@@ -60,6 +60,7 @@ from app.providers.http import (
 STREAMING = {"Accept": "text/event-stream", "Api-Revision": "2026-05-20"}  # the version of steps read here
 SAMPLING = {"temperature", "top_p", "top_k"}  # Gemini ignores the first two and refuses the third
 WEB_SEARCH = {"type": "google_search"}
+MOST_PAGES = 100  # of the list of models, against a server that always has one more
 EMBEDDINGS_AT_ONCE = 100  # Google refuses more
 
 # What a refusal calls a field, and what Podium calls it.
@@ -97,14 +98,15 @@ class Adapter:
     async def models(self, http: httpx2.AsyncClient, target: Target) -> list[ModelInfo]:
         url = _url(target, "v1beta/models")
         found, place = [], {}
-        while True:
+        for _ in range(MOST_PAGES):
             page = await get_json(http, target, url, headers=_headers(target), params={"pageSize": 1000} | place)
             page = page if isinstance(page, dict) else {}
             found += [_described(entry) for entry in page.get("models") or [] if _can_be_used(entry)]
             following = {"pageToken": page.get("nextPageToken")}
             if not following["pageToken"] or following == place:
-                return found
+                break
             place = following
+        return found
 
     async def embed(self, http: httpx2.AsyncClient, target: Target, model: str, texts: list[str]) -> list[list[float]]:
         url = _url(target, f"v1beta/models/{model}:batchEmbedContents")
@@ -148,6 +150,7 @@ async def _answer(
         token = answer.token_for_the_rest()
         if token is None or token == body.get("continuation_token"):
             break
+        yield answer.usage  # paid for, also when the rest never comes
         body["continuation_token"] = token
     for event in answer.finish(alone):
         yield event
@@ -365,6 +368,8 @@ class _Answer:
         """The end of the answer. Calls wait until here, because one from a cut-off answer must not run."""
         status = self.interaction["status"]
         if status in FAILED:
+            if self.usage != Usage():  # an answer that never began can be asked for again without a refused field
+                yield self.usage
             raise _refused(self.target, self.interaction)
         calls = [self._ready(place, step) for place, step in enumerate(self.steps) if step["type"] == "function_call"]
         if status in CUT_OFF:

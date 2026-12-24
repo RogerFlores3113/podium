@@ -146,7 +146,7 @@ def _in_cloud(target: Target, model_id: str) -> bool:
 
 @contextmanager
 def _in_plain_words(target: Target, model_id: str) -> Iterator[None]:
-    """Two refusals that a person can do something about, when Ollama runs on a computer of their own."""
+    """Three refusals that a person can do something about, when Ollama runs on a computer of their own."""
     try:
         yield
     except ProviderError as error:
@@ -155,6 +155,9 @@ def _in_plain_words(target: Target, model_id: str) -> Iterator[None]:
             text = f'{target.name} does not have this model. Run "ollama pull {model_id}" there, or pick another model.'
         elif error.kind == "bad_key" and not target.key and _in_cloud(target, model_id):
             text = 'This model runs in Ollama\'s cloud. Run "ollama signin" in a terminal, then try again.'
+        elif "requires more system memory" in error.detail:
+            text = "This model needs more memory than its computer has free. Close other programs there, "
+            text += "or pick a smaller model."
         if text is None or target.preset == CLOUD:
             raise
         raise ProviderError(error.kind, text, error.detail, status=error.status) from error

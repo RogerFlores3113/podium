@@ -5,12 +5,14 @@ every earlier message. A signature that comes back in another conversation is re
 is kept with a hash of what stood before it, and its thinking goes back only where that is still the same.
 """
 
+import asyncio
 import base64
 import hashlib
 import json
 import re
 from collections.abc import AsyncGenerator, Iterator
-from contextlib import AsyncExitStack, aclosing
+from contextlib import AsyncExitStack, aclosing, contextmanager
+from dataclasses import replace
 from functools import partial
 from typing import Any
 
@@ -52,6 +54,7 @@ from app.providers.http import (
     whole_answer,
     without_refused,
 )
+from app.providers.openai_chat import tool_schema
 
 ANTHROPIC = "api.anthropic.com"
 MAX_TOKENS = 16_000  # where nobody knows the limit of a model. The field has to be there.
@@ -60,12 +63,15 @@ LEVELS = ("low", "medium", "high", "xhigh", "max")
 SAMPLING = {"temperature", "top_p", "top_k"}  # Anthropic refuses them for every model
 CACHE = {"type": "ephemeral"}
 WEB_SEARCH = {"type": "web_search_20250305", "name": "web_search"}  # the version every model knows
+MOST_PAGES = 100  # of the list of models, against a server that always has one more
+ALTERNATIVES = {"oneOf", "anyOf", "allOf"}  # refused on the outermost level of a tool's schema
 OFF = {"claude-sonnet-5-5": "between_tools"}  # everywhere else it is "disabled"
 
 # What a refusal calls a field, and what Podium calls it.
 QUIRKS = {
     "thinking": "reasoning",
     "output_config": "reasoning",
+    "effort": "reasoning",
     "tools": "tools",
     "image": "images",
     "cache_control": "cache_control",
@@ -75,6 +81,7 @@ THINKING = {"thinking", "redacted_thinking"}
 SEARCHING = {"server_tool_use", "web_search_tool_result"}
 
 REASONS = {"tool_use": "tools", "max_tokens": "length", "pause_turn": "pause", "refusal": "refusal"}  # else "stop"
+REFUSED_FILE = re.compile(r"\.(image|pdf|document)\.source")  # a refusal gives the path of the block
 SPOILED = {
     "model_context_window_exceeded": (
         "context_too_long",
@@ -94,7 +101,7 @@ class Adapter:
 
     async def models(self, http: httpx2.AsyncClient, target: Target) -> list[ModelInfo]:
         found, place = [], {}
-        while True:
+        for _ in range(MOST_PAGES):
             page = await get_json(
                 http, target, _url(target, "models"), headers=_headers(target), params={"limit": 1000} | place
             )
@@ -102,8 +109,9 @@ class Adapter:
             found += [_described(entry) for entry in page.get("data") or [] if _can_be_used(entry)]
             following = {"after_id": page.get("last_id")}
             if not page.get("has_more") or following == place:
-                return found
+                break
             place = following
+        return found
 
     async def embed(self, http: httpx2.AsyncClient, target: Target, model: str, texts: list[str]) -> list[list[float]]:
         text = f"{target.name} has no embedding models. Pick one from another connection."
@@ -119,15 +127,17 @@ async def _answer(
     send = partial(open_stream, http, target, _url(target, "messages"), headers=_headers(target))
     steps = [step for turn in request.turns if isinstance(turn, ReplyTurn) for step in turn.steps]
     alone = False
-    body, prefix = _prepare(target, request, left_out, _first_trusted(steps))
+    prepare = partial(asyncio.to_thread, _prepare, target, request, left_out)  # a large PDF takes a while
+    body, prefix = await prepare(_first_trusted(steps))
     async with AsyncExitStack() as stack:
+        stack.enter_context(_in_plain_words(target))
         try:
             response = await stack.enter_async_context(send(body))
         except ProviderError as error:
             if not steps or not _refuses_thinking(error):
                 raise
             alone = True
-            body, prefix = _prepare(target, request, left_out, trusted=len(steps))
+            body, prefix = await prepare(len(steps))
             response = await stack.enter_async_context(send(body))
         answer = _Answer(target)
         async with aclosing(_frames(response)) as frames:
@@ -147,6 +157,21 @@ def _refuses_thinking(error: ProviderError) -> bool:
     """Whether thinking that goes back is the reason: its signature does not fit here, or cannot be read."""
     about_the_past = "signature" in error.detail or "cannot be modified" in error.detail
     return error.status == 400 and "thinking" in error.detail and about_the_past
+
+
+@contextmanager
+def _in_plain_words(target: Target) -> Iterator[None]:
+    """A refused file stays in the chat and would be refused with every later message, so the person has to know."""
+    try:
+        yield
+    except ProviderError as error:
+        found = REFUSED_FILE.search(error.detail) if error.kind == "invalid_request" else None
+        if not found:
+            raise
+        a_file, better = ("a picture", "a smaller one") if found[1] == "image" else ("a PDF", "another one")
+        text = f"{target.name} did not accept {a_file} in this chat. "
+        text += f"Go back to the message it belongs to, and send that again without it or with {better}."
+        raise ProviderError(error.kind, text, error.detail, status=error.status) from error
 
 
 def _url(target: Target, path: str) -> str:
@@ -207,7 +232,7 @@ def _tools(request: Request) -> list[dict]:
     A chat with calls in it is refused when no tool is declared at all. Then the names of those calls are enough.
     """
     tools = [
-        {"name": tool.name, "description": tool.description, "input_schema": tool.schema}
+        {"name": tool.name, "description": tool.description, "input_schema": _schema(tool.schema)}
         for tool in sorted(request.tools, key=lambda tool: tool.name)
     ]
     if request.web_search:
@@ -217,6 +242,10 @@ def _tools(request: Request) -> list[dict]:
     replies = [turn for turn in request.turns if isinstance(turn, ReplyTurn)]
     called = {call.name for turn in replies for step in turn.steps for call in step.calls}
     return [{"name": name, "input_schema": {"type": "object"}} for name in sorted(called)]
+
+
+def _schema(schema: dict) -> dict:
+    return tool_schema(schema) if ALTERNATIVES & schema.keys() else schema
 
 
 def _thinking(request: Request, max_tokens: int, by_default: bool) -> dict:
@@ -408,6 +437,8 @@ class _Answer:
         match frame:
             case {"type": "message_start", "message": {"usage": usage}}:
                 self._count(usage)
+                # The question is paid for also when the answer is stopped. How long that got is only told at the end.
+                yield replace(self._total(), output=0)
             case {"type": "content_block_start", "index": index, "content_block": block}:
                 self.blocks[index] = block
                 yield from self._begin(index, block)
@@ -432,6 +463,7 @@ class _Answer:
         if self.stop_reason is None:
             raise interrupted(self.target, self.began)
         if self.stop_reason in SPOILED:
+            yield self._total()
             raise ProviderError(*SPOILED[self.stop_reason])
         reason = REASONS.get(self.stop_reason, "stop")
         if reason == "tools":
