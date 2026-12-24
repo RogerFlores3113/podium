@@ -5,7 +5,7 @@ import type { Route } from '../api/client'
 export interface Asked {
   route: string
   path: string
-  /** Of JSON, or the fields of a form. */
+  /** Of JSON, the fields of a form, or a file that was sent as it is. */
   body: Record<string, any>
 }
 type Reply = object | null | ((asked: Asked) => unknown)
@@ -41,6 +41,7 @@ export class FakeServer {
 
 function contentOf(body: RequestInit['body']): Record<string, any> {
   if (body instanceof FormData) return Object.fromEntries(body)
+  if (body instanceof Blob) return body
   return typeof body === 'string' ? JSON.parse(body) : {}
 }
 

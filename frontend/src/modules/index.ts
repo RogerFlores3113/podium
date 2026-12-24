@@ -5,6 +5,7 @@ import { chatsModule } from './chats'
 import { compareModule } from './compare'
 import { dataModule } from './data'
 import { diagramsModule } from './diagrams'
+import { dictationModule } from './dictation'
 import { filesModule } from './files'
 import { memoryModule } from './memory'
 import { modelsModule } from './models'
@@ -50,6 +51,7 @@ export const builtIn: Module[] = [
   quoteModule,
   compareModule,
   diagramsModule,
+  dictationModule,
   voiceModule,
   notifyModule,
   picturesModule,

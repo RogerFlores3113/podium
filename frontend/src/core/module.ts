@@ -275,6 +275,8 @@ export interface Composer {
   readonly chat: OpenChat
   readonly state: Store<ComposerState>
   text(): string
+  /** The text before and after the cursor, without what is selected. */
+  around(): [before: string, after: string]
   /** Put text where the cursor is, or in place of everything. */
   write(text: string, where?: 'cursor' | 'all'): void
   focus(): void

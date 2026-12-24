@@ -1,17 +1,4 @@
-import { AxeBuilder } from '@axe-core/playwright'
-import type { Page } from '@playwright/test'
-import { expect, messageBox, modelButton, replies, send, test } from './podium'
-
-/** Everything axe finds that keeps somebody from using the page. */
-async function findings(page: Page): Promise<string[]> {
-  await page.evaluate(async () => {
-    const ending = document.getAnimations().filter(animation => animation.effect?.getComputedTiming().endTime !== Infinity)
-    await Promise.allSettled(ending.map(animation => animation.finished)) // what is fading in cannot be read yet
-  })
-  const { violations } = await new AxeBuilder({ page }).analyze()
-  const serious = violations.filter(({ impact }) => impact === 'serious' || impact === 'critical')
-  return serious.flatMap(({ id, nodes }) => nodes.map(({ target, failureSummary }) => `${id}: ${target.join(' ')}: ${failureSummary}`))
-}
+import { expect, findings, messageBox, modelButton, replies, send, test } from './podium'
 
 const RICH = `say # Beds
 

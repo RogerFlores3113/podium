@@ -152,6 +152,20 @@ test('a draft keeps what is ready, not what was still on its way', () => {
   expect(box().state.get().pieces.map((piece: Piece) => piece.name)).toEqual(['a.pdf'])
 })
 
+test('what stands around the cursor can be asked for, also when the chat is not on the page', () => {
+  const made = box()
+  made.write('Buy some beans')
+  expect(made.around()).toEqual(['Buy some beans', ''])
+  const field = document.createElement('textarea')
+  document.body.append(field)
+  const leave = made.mount(field)
+  field.setSelectionRange(4, 8)
+  expect(made.around()).toEqual(['Buy ', ' beans'])
+  leave()
+  field.remove()
+  expect(made.around()).toEqual(['Buy some beans', ''])
+})
+
 test('text is put where the cursor is, or in place of everything', () => {
   const { made, field } = mounted()
   type(made, field, 'Hello world')

@@ -107,6 +107,11 @@ export class MessageBox implements Composer {
     return this.#field?.value ?? this.#text
   }
 
+  around(): [before: string, after: string] {
+    const field = this.#field
+    return field ? [field.value.slice(0, field.selectionStart), field.value.slice(field.selectionEnd)] : [this.#text, '']
+  }
+
   /** What would be sent now. */
   parts(): UserPart[] {
     const pieces = this.state.get().pieces.flatMap(({ part }) => part ?? [])

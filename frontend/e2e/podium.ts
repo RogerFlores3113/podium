@@ -6,6 +6,7 @@ import { mkdtemp, rm } from 'node:fs/promises'
 import { createServer, type AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { AxeBuilder } from '@axe-core/playwright'
 import { test as base, expect, type Locator, type Page } from '@playwright/test'
 
 const ROOT = join(import.meta.dirname, '../..')
@@ -145,6 +146,17 @@ export const modelButton = (page: Page): Locator => page.getByRole('button', { n
 export async function pick(page: Page, name: string): Promise<void> {
   await modelButton(page).click()
   await page.getByRole('option', { name }).click()
+}
+
+/** Everything axe finds that keeps somebody from using the page. */
+export async function findings(page: Page): Promise<string[]> {
+  await page.evaluate(async () => {
+    const ending = document.getAnimations().filter(animation => animation.effect?.getComputedTiming().endTime !== Infinity)
+    await Promise.allSettled(ending.map(animation => animation.finished)) // what is fading in cannot be read yet
+  })
+  const { violations } = await new AxeBuilder({ page }).analyze()
+  const serious = violations.filter(({ impact }) => impact === 'serious' || impact === 'critical')
+  return serious.flatMap(({ id, nodes }) => nodes.map(({ target, failureSummary }) => `${id}: ${target.join(' ')}: ${failureSummary}`))
 }
 
 // ---- processes ----
