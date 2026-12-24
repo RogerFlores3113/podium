@@ -17,10 +17,10 @@ from sqlalchemy import select, update
 
 from app.auth import Identity
 from app.db import new_id, now
-from app.models import Conversation, File, Message, Secret, Skill
-from app.providers.base import Image, Source
-from app.services import keys, memories, skills, user_settings, web
-from app.services.user_settings import UserSettings
+from app.models import Connection, Conversation, File, Message, Project, Secret, Skill
+from app.providers.base import Drawing, Drawn, Image, ProviderError, Source, Usage
+from app.services import files, keys, media, memories, skills, user_settings, web
+from app.services.user_settings import ModelRef, UserSettings
 from app.tools import base, python, tools_for
 from app.tools import memory as memory_tools
 from app.tools import web as web_tools
@@ -473,9 +473,145 @@ async def test_a_chat_without_any_text_is_explained(run, write):
         await run("read_chat", chat_id=str((await write("Weekend", "")).id))
 
 
-# ---- Python ----
+# ---- pictures ----
 
 PNG = b"\x89PNG\r\n\x1a\n" + b"0" * 20
+WEBP = b"RIFF\x10\0\0\0WEBPVP8 "
+
+
+class Painter:
+    """Stands in for the provider of the model for pictures."""
+
+    def __init__(self):
+        self.answer: Drawn | ProviderError = Drawn([Image(PNG, "image/png")], Usage())
+        self.asked: list[Drawing] = []
+
+    async def draw(self, _http, _target, drawing: Drawing) -> Drawn:
+        self.asked.append(drawing)
+        if isinstance(self.answer, ProviderError):
+            raise self.answer
+        return self.answer
+
+
+@pytest.fixture
+def painter(monkeypatch) -> Painter:
+    painter = Painter()
+    monkeypatch.setattr(media, "adapter_for", lambda _protocol: painter)
+    return painter
+
+
+@pytest.fixture
+async def studio(scope) -> ToolScope:
+    """The same chat, for somebody who chose a model for pictures."""
+    async with scope.runtime.db.write() as session:
+        row = Connection(user_id="local", name="Studio", preset="custom", protocol="openai-chat", base_url="http://s")
+        session.add(row)
+    return with_settings(scope, image_model=ModelRef(connection_id=row.id, model_id="paint-1"))
+
+
+@pytest.fixture
+def keep(scope):
+    """Puts a picture into this chat, or where `place` says."""
+
+    async def keep(name: str, data: bytes = PNG, **place) -> File:
+        file = await files.keep(scope.runtime, "local", scope.chat.id, name, "image/png", data)
+        async with scope.runtime.db.write() as session:
+            where = {"conversation_id": scope.chat.id} | place
+            await session.execute(update(File).where(File.id == file.id).values(where))
+        return file
+
+    return keep
+
+
+async def test_pictures_are_offered_only_with_a_model_that_can_be_used(scope, studio):
+    assert "create_image" not in await offered(scope)
+    assert "create_image" in await offered(studio)
+    assert "create_image" not in await offered(studio, me=Identity("somebody-else"))
+    async with scope.runtime.db.write() as session:
+        await session.execute(update(Connection).values(enabled=False))
+    assert "create_image" not in await offered(studio)
+
+
+async def test_a_picture_is_shown_and_kept_with_the_chat(run, studio, painter, shown):
+    made = await run("create_image", studio, prompt="A red fox in the snow", name="red-fox", shape="wide")
+    [drawing] = painter.asked
+    assert (drawing.model.id, drawing.prompt, drawing.shape) == ("paint-1", "A red fox in the snow", "wide")
+    assert drawing.given == [] and shown == ["red-fox"]
+    [file] = made.files
+    assert (file.name, file.kind, file.conversation_id) == ("red-fox.png", "image", studio.chat.id)
+    assert await studio.runtime.storage.get(file.storage_path) == PNG
+    assert made.images == [Image(PNG, "image/png")] and "red-fox.png" in made.text
+
+
+async def test_a_picture_can_be_changed_by_its_name(run, studio, painter, keep):
+    await keep("photo.jpg", b"\xff\xd8\xff the photo")
+    await run("create_image", studio, prompt="Add a hat", name="photo-with-hat", pictures=["Photo.JPG"])
+    assert [image.data for image in painter.asked[0].given] == [b"\xff\xd8\xff the photo"]
+    await run("create_image", studio, prompt="A blue one", name="blue", pictures="photo-with-hat.png")
+    assert [image.data for image in painter.asked[1].given] == [PNG]
+
+
+async def test_the_picture_closest_to_the_chat_is_meant(run, scope, studio, painter, keep):
+    async with scope.runtime.db.write() as session:
+        ours, other = Project(user_id="local", name="Foxes"), Project(user_id="local", name="Cats")
+        session.add_all([ours, other])
+        await session.flush()
+        scope.chat.project_id = ours.id
+    await keep("fox.png", b"\x89PNG\r\n\x1a\nlibrary", conversation_id=None)
+    await keep("cat.png", conversation_id=None, project_id=other.id)
+    wish = {"prompt": "Another one", "name": "other", "pictures": ["fox.png"]}
+    await run("create_image", studio, **wish)
+    await keep("fox.png", b"\x89PNG\r\n\x1a\nproject", conversation_id=None, project_id=ours.id)
+    await run("create_image", studio, **wish)
+    await keep("fox.png", b"\x89PNG\r\n\x1a\nchat")
+    await run("create_image", studio, **wish)
+    assert [drawing.given[0].data[8:] for drawing in painter.asked] == [b"library", b"project", b"chat"]
+    with pytest.raises(ToolFailed, match="No picture is named 'cat.png'. There are: .*fox.png"):
+        await run("create_image", studio, prompt="A cat", name="cat", pictures=["cat.png"])
+
+
+async def test_every_picture_of_a_chat_gets_a_name_of_its_own(run, studio, painter):
+    painter.answer = Drawn([Image(WEBP, "image/png"), Image(PNG, "image/png"), Image(WEBP, "")], Usage())
+    for name in ("Red Fox.PNG", "red fox", "../"):
+        await run("create_image", studio, prompt="A fox", name=name)
+    names = set(await kept(studio.runtime))
+    assert {"Red Fox.webp", "Red Fox.png", "Red Fox-2.webp"} < names, "the bytes say what a picture is"
+    assert {"red fox-3.webp", "red fox-2.png", "red fox-4.webp"} < names
+    assert {"picture.webp", "picture.png", "picture-2.webp"} < names
+
+
+@pytest.mark.parametrize(
+    ("given", "told"),
+    [
+        ({"prompt": "  "}, "needs"),
+        ({"pictures": ["fox.png"]}, "No picture is named 'fox.png'. There is none at all."),
+        ({"pictures": [f"{number}.png" for number in range(6)]}, "too many pictures. Name up to 5"),
+    ],
+)
+async def test_a_model_hears_what_was_wrong_with_its_call(run, studio, painter, given, told):
+    with pytest.raises(ToolFailed, match=told):
+        await run("create_image", studio, **{"prompt": "A fox", "name": "fox"} | given)
+    assert painter.asked == []
+
+
+async def test_a_picture_that_was_refused_tells_the_model_why(run, studio, painter):
+    painter.answer = ProviderError("invalid_request", "Studio refused the request.", "The safety system said no.")
+    with pytest.raises(ToolFailed, match="Studio refused the request. The safety system said no."):
+        await run("create_image", studio, prompt="A fox", name="fox")
+    painter.answer = Drawn([Image(b"<html>", "image/png")], Usage())
+    with pytest.raises(ToolFailed, match="not a picture"):
+        await run("create_image", studio, prompt="A fox", name="fox")
+    assert await kept(studio.runtime) == {}
+
+
+async def test_a_picture_whose_contents_are_lost_is_named(run, studio, painter, keep):
+    file = await keep("fox.png")
+    await studio.runtime.storage.delete(file.storage_path)
+    with pytest.raises(ToolFailed, match="fox.png: The contents of this file are missing"):
+        await run("create_image", studio, prompt="A hat", name="hat", pictures=["fox.png"])
+
+
+# ---- Python ----
 
 
 class E2BRefusesKey(Exception):

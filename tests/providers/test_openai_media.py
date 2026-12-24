@@ -18,6 +18,7 @@ PNG_URL = f"data:image/png;base64,{ENCODED}"
 JPEG_URL = f"data:image/jpeg;base64,{base64.b64encode(JPEG).decode()}"
 FOX = Drawing(ModelInfo(id="paint-1", kind="image"), "A fox in the snow")
 WORDS = Recording(b"RIFF spoken", "audio/webm")
+LIGHT = {"output_format": "webp", "output_compression": 90}  # asked of OpenAI itself. Copies may not know it
 Adapter = openai_chat.Adapter
 
 
@@ -51,7 +52,8 @@ async def test_a_picture_comes_back_as_bytes_with_the_tokens_it_took(server, htt
 @pytest.mark.parametrize(
     ("preset", "shape", "path", "sent"),
     [
-        ("openai", "wide", "/v1/images/generations", {"size": "1536x1024"}),
+        ("openai", "wide", "/v1/images/generations", {"size": "1536x1024", **LIGHT}),
+        ("openai", None, "/v1/images/generations", LIGHT),
         ("custom", "tall", "/v1/images/generations", {"size": "1024x1536"}),
         ("xai", "tall", "/v1/images/generations", {"aspect_ratio": "2:3", "response_format": "b64_json"}),
         ("xai", None, "/v1/images/generations", {"response_format": "b64_json"}),
@@ -104,6 +106,13 @@ async def test_a_picture_to_change_goes_out_as_a_form(server, http):
         "size": ["1024x1024"],
         "image": [("picture-1.png", "image/png", PNG)],
     }
+
+
+async def test_openai_is_asked_for_a_light_picture_when_it_changes_one_too(server, http):
+    server.will(reply({"data": [{"b64_json": ENCODED}]}))
+    await Adapter().draw(http, server.target(preset="openai"), replace(FOX, given=[Image(PNG, "image/png")]))
+    sent = form_of(server.request)
+    assert (sent["output_format"], sent["output_compression"]) == (["webp"], ["90"])
 
 
 async def test_several_pictures_come_as_a_list(server, http):

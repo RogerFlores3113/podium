@@ -9,7 +9,7 @@ from sqlalchemy import select
 
 from app.auth import Identity
 from app.db import new_id
-from app.models import Conversation, File, Secret
+from app.models import Connection, Conversation, File, Secret
 from app.services import keys, skills, user_settings
 from app.tools import python, tools_for
 from app.tools.base import ToolScope
@@ -27,6 +27,7 @@ ORDER = [
     "search_memories",
     "save_memory",
     "use_skill",
+    "create_image",
     "run_python",
 ]
 
@@ -69,7 +70,7 @@ def offered(runtime):
 
 @pytest.fixture
 async def everything(runtime, monkeypatch):
-    """All that any tool needs: a file in the library, a skill, and Python."""
+    """All that any tool needs: a file in the library, a skill, a model for pictures, and Python."""
     module = ModuleType(python.PACKAGE)
     module.__spec__ = ModuleSpec(python.PACKAGE, None)
     monkeypatch.setitem(sys.modules, python.PACKAGE, module)
@@ -77,6 +78,11 @@ async def everything(runtime, monkeypatch):
     async with runtime.db.write() as session:
         session.add(a_file("local"))
         await skills.add(session, "local", skills.Folder("greet", "Greets.", "Say hello.", {}))
+        studio = Connection(user_id="local", name="S", preset="custom", protocol="openai-chat", base_url="http://s")
+        session.add(studio)
+        await session.flush()
+        model = {"connection_id": str(studio.id), "model_id": "paint-1"}
+        await user_settings.change(session, "local", {"image_model": model})
 
 
 def a_file(user_id: str) -> File:
@@ -112,7 +118,7 @@ async def test_the_list_names_every_tool_a_chat_can_have(client, everything, off
 
 async def test_a_new_person_is_told_what_each_tool_waits_for(missing, offered):
     waiting = await missing()
-    assert set(waiting) == {"search_files", "read_file", "use_skill", "run_python"}
+    assert set(waiting) == {"search_files", "read_file", "use_skill", "create_image", "run_python"}
     assert set(waiting) == set(ORDER) - set(await offered())
     assert "skill" in waiting["use_skill"] and "file" in waiting["read_file"]
 
@@ -122,6 +128,7 @@ async def test_a_new_person_is_told_what_each_tool_waits_for(missing, offered):
     [
         ({"memory": False}, {"search_chats", "read_chat", "search_memories", "save_memory"}),
         ({"past_chats": False}, {"search_chats", "read_chat"}),
+        ({"image_model": None}, {"create_image"}),
         ({"search_engine": "brave"}, {"web_search"}),
         ({"search_engine": "searxng"}, {"web_search"}),
         ({"search_engine": "provider"}, {"web_search"}),

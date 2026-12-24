@@ -109,17 +109,19 @@ async def bring_along(session: AsyncSession, chat: Conversation, attached: Itera
             file.conversation_id = chat.id
 
 
-_READABLE = (
+_IN_REACH = (
     File.user_id == bindparam("user"),
     or_(
         File.conversation_id == bindparam("chat"),
         File.project_id == bindparam("project"),
         File.conversation_id.is_(None) & File.project_id.is_(None),
     ),
-    File.text.is_not(None) | (File.status == "processing"),
 )
+_READABLE = (*_IN_REACH, File.text.is_not(None) | (File.status == "processing"))
+_NEWEST_FIRST = select(File).order_by(File.created_at.desc()).options(defer(File.text, raiseload=True))
 ONE_READABLE = select(File.id).where(*_READABLE).limit(1)
-ALL_READABLE = select(File).where(*_READABLE).order_by(File.created_at.desc()).options(defer(File.text, raiseload=True))
+ALL_READABLE = _NEWEST_FIRST.where(*_READABLE)
+ALL_PICTURES = _NEWEST_FIRST.where(*_IN_REACH, File.kind == "image")
 
 
 async def readable(session: AsyncSession, user_id: str, chat: Conversation) -> list[File]:
@@ -127,13 +129,21 @@ async def readable(session: AsyncSession, user_id: str, chat: Conversation) -> l
     each with the newest first. Files that are still being read count, for they may turn out to have a text.
 
     They come without their texts, which can be many megabytes. Get one with get_file to read it."""
-    rows = await session.scalars(ALL_READABLE, _where(user_id, chat))
-    return sorted(rows, key=lambda file: (file.conversation_id is None, file.project_id is None))
+    return _closest_first(await session.scalars(ALL_READABLE, _where(user_id, chat)))
+
+
+async def pictures(session: AsyncSession, user_id: str, chat: Conversation) -> list[File]:
+    """What a model can change or go by, in the same order."""
+    return _closest_first(await session.scalars(ALL_PICTURES, _where(user_id, chat)))
 
 
 async def is_any_readable(session: AsyncSession, user_id: str, chat: Conversation) -> bool:
     """The same question for every message of every chat, so it does not look at a whole library."""
     return await session.scalar(ONE_READABLE, _where(user_id, chat)) is not None
+
+
+def _closest_first(rows: Iterable[File]) -> list[File]:
+    return sorted(rows, key=lambda file: (file.conversation_id is None, file.project_id is None))
 
 
 def _where(user_id: str, chat: Conversation) -> dict:

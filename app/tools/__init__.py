@@ -1,9 +1,9 @@
 """The tools a reply can use. Each area of Podium offers its own."""
 
-from app.tools import chats, files, memory, python, servers, skills, web
+from app.tools import chats, files, memory, pictures, python, servers, skills, web
 from app.tools.base import Tool, ToolScope, ToolSource
 
-BUILT_IN: list[ToolSource] = [area.offer for area in (web, files, chats, memory, skills, python)]
+BUILT_IN: list[ToolSource] = [area.offer for area in (web, files, chats, memory, skills, pictures, python)]
 
 
 async def tools_for(scope: ToolScope) -> list[Tool]:

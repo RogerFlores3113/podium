@@ -14,7 +14,7 @@ from app.models import File
 from app.runtime import Runtime
 from app.services import keys, skills, user_settings, web
 from app.services.user_settings import UserSettings
-from app.tools import python
+from app.tools import pictures, python
 from app.tools.base import Rule
 
 router = APIRouter(tags=["tools"])
@@ -41,6 +41,7 @@ BUILT_IN = (
     BuiltIn("search_memories", "Search memories", "Looks up what Podium remembers about you."),
     BuiltIn("save_memory", "Save memories", "Remembers something about you for later chats."),
     BuiltIn("use_skill", "Use skills", "Loads the instructions of a skill when a task fits it."),
+    BuiltIn("create_image", "Make pictures", "Makes and changes pictures with the model you chose for them."),
     BuiltIn("run_python", "Run Python", "Calculates, draws charts and makes files, on a separate computer at E2B."),
 )
 
@@ -135,6 +136,7 @@ async def _missing(app: Runtime, me: Identity, chosen: UserSettings) -> dict[str
         has_files = await session.scalar(select(exists().where(File.user_id == me.user_id, may_have_text)))
         has_skills = bool(await skills.enabled_names(session, me.user_id))
         for_search = await _missing_for_search(session, me, chosen.search_engine)
+        for_pictures = await pictures.missing(session, me, chosen.image_model)
         for_python = await python.missing(session, me)
     files = None if has_files else "There is no file with a text yet. Add one to a chat, a project or your library."
     memory = None if chosen.memory else "Memory is switched off. Switch it on first."
@@ -148,6 +150,7 @@ async def _missing(app: Runtime, me: Identity, chosen: UserSettings) -> dict[str
         "search_memories": memory,
         "save_memory": memory,
         "use_skill": None if has_skills else "There is no skill to use yet. Add one, or switch one on.",
+        "create_image": for_pictures,
         "run_python": for_python,
     }
 

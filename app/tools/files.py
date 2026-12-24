@@ -72,7 +72,7 @@ async def _search(me: Identity, chat: Conversation, context: ToolContext, given:
     found = await _in_reach(context.runtime, me, chat)
     if names := given.get("file_names"):
         names = names if isinstance(names, list) else [names]
-        found = [file for name in names for file in _named(found, str(name))]
+        found = [file for name in names for file in named(found, str(name))]
     own = [file for file in found if names or file.conversation_id]  # a whole library would take too long
     await _wait_for(context.runtime, own)
     passages = await retrieval.search(context.runtime, me, question, [file.id for file in found])
@@ -94,7 +94,7 @@ def _entry(number: int, passage: Passage) -> str:
 async def _read(me: Identity, chat: Conversation, context: ToolContext, given: dict) -> ToolResult:
     name, number = text_of(given, "name"), number_of(given, "part", 1)
     context.progress(name)
-    wanted = _named(await _in_reach(context.runtime, me, chat), name)[0]
+    wanted = named(await _in_reach(context.runtime, me, chat), name)[0]
     await _wait_for(context.runtime, [wanted])
     async with context.runtime.db.read() as session:
         file = await files.get_file(session, me.user_id, wanted.id)
@@ -113,14 +113,15 @@ async def _in_reach(runtime: Runtime, me: Identity, chat: Conversation) -> list[
         return await files.readable(session, me.user_id, chat)
 
 
-def _named(found: list[File], name: str) -> list[File]:
+def named(found: list[File], name: str, what: str = "file with a text") -> list[File]:
     """All files with this name. The one closest to the chat comes first."""
     same = [file for file in found if file.name == name]
     same = same or [file for file in found if file.name.casefold() == name.strip().casefold()]
     if not same:
         names = list(dict.fromkeys(file.name for file in found))
         more = f" and {len(names) - NAMES} more" if len(names) > NAMES else ""
-        raise ToolFailed(f"No file with a text is named {name!r}. There are: {', '.join(names[:NAMES])}{more}.")
+        there = f"There are: {', '.join(names[:NAMES])}{more}." if names else "There is none at all."
+        raise ToolFailed(f"No {what} is named {name!r}. {there}")
     return same
 
 

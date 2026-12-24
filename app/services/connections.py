@@ -151,7 +151,7 @@ async def load(runtime: Runtime, me: Identity, connection_id: uuid.UUID, model_i
     try:
         await ollama.load(runtime.http, await asyncio.to_thread(target_for, connection), model_id)
     except ProviderError as error:
-        raise _as_problem(error) from error
+        raise as_problem(error) from error
 
 
 async def _read(runtime: Runtime, me: Identity, connection_id: uuid.UUID) -> Connection:
@@ -337,7 +337,8 @@ def _ask_for_secrets_again(connection: Connection, columns: dict) -> None:
         raise Problem(422, "key_needed", message)
 
 
-def _as_problem(error: ProviderError | Problem) -> Problem:
+def as_problem(error: ProviderError) -> Problem:
+    """What a provider says when nobody is in a chat with it."""
     return Problem(422, error.kind, error.message, error.detail)
 
 

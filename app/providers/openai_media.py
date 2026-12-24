@@ -6,7 +6,7 @@ provider wants differently is a small function here. What comes back is read tol
 
 import base64
 import re
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any
 
 import httpx2
@@ -89,6 +89,12 @@ def _usual(drawing: Drawing) -> _Order:
     return _Order("images/edits", body, files)
 
 
+def _openai(drawing: Drawing) -> _Order:
+    """A picture goes out again with every later message of its chat, and as a PNG it has ten times the size."""
+    order = _usual(drawing)
+    return replace(order, body=order.body | {"output_format": "webp", "output_compression": 90})
+
+
 def _xai(drawing: Drawing) -> _Order:
     body = _asked(drawing) | {"response_format": "b64_json"} | _ratio(drawing)
     if not drawing.given:
@@ -114,7 +120,7 @@ def _openrouter(drawing: Drawing) -> _Order:
     return _Order("images", _asked(drawing) | _ratio(drawing) | given)
 
 
-_ORDERS = {"xai": _xai, "together": _together, "openrouter": _openrouter}
+_ORDERS = {"openai": _openai, "xai": _xai, "together": _together, "openrouter": _openrouter}
 
 
 def _asked(drawing: Drawing) -> dict[str, Any]:

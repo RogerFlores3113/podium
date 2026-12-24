@@ -229,7 +229,7 @@ async def post_form(
     http: httpx2.AsyncClient,
     target: Target,
     url: str,
-    fields: dict[str, str],
+    fields: dict[str, str | int],
     files: list[FormFile],
     *,
     headers: Headers,
@@ -237,7 +237,7 @@ async def post_form(
 ) -> Any:
     """For the addresses that take files as a web page would send them. The answer is JSON all the same."""
     parts = [(name, (file_name, data, mime)) for name, file_name, data, mime in files]
-    fields = {name: _sendable(value) for name, value in fields.items()}
+    fields = {name: _sendable(str(value)) for name, value in fields.items()}
     return await _ask(http, target, "POST", url, seconds, headers=headers, data=fields, files=parts)
 
 
