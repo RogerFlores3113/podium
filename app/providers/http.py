@@ -39,6 +39,7 @@ Headers = Mapping[str, str]
 FormFile = tuple[str, str, bytes, str]  # the name of the field, the name of the file, its contents and type
 
 RETRIES = 2
+NOT_BUILT_IN = 501  # the status of a server that cannot do this at all, so waiting does not help
 FIRST_PAUSE, LONGEST_PAUSE = 0.5, 8.0  # seconds between tries when the server does not say how long
 LONGEST_WAIT = 20.0  # when the server asks for more, the person hears about it instead of watching a spinner
 LOADING_PAUSE, LOADING_TRIES = 1.0, 600  # a big local model can need minutes to get into memory
@@ -412,7 +413,7 @@ def _can_pass(error: ProviderError, headers: Headers) -> bool:
     told = headers.get("x-should-retry", "").strip().lower()
     if told in ("true", "false"):
         return told == "true"
-    return error.status in (408, 409, 429) or error.status >= 500
+    return error.status in (408, 409, 429) or (error.status >= 500 and error.status != NOT_BUILT_IN)
 
 
 def _content_type(response: httpx2.Response) -> str:
@@ -759,7 +760,7 @@ def _kind_of(status: int, told: _Told) -> ErrorKind:
         return "rate_limit"
     if status == 503 and "loading model" in text:
         return "loading"
-    if status >= 500:
+    if status >= 500 and status != NOT_BUILT_IN:
         return "overloaded"
     return "bad_response" if status < 300 else "invalid_request"
 

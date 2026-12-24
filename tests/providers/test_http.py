@@ -334,7 +334,7 @@ async def test_what_can_pass_by_itself_is_tried_twice_more_with_growing_pauses(s
     assert 0.3 < no_waiting[0] <= 0.5 < no_waiting[1] <= 1
 
 
-@pytest.mark.parametrize("status", [400, 401, 402, 403, 404, 413, 422])
+@pytest.mark.parametrize("status", [400, 401, 402, 403, 404, 413, 422, 501])
 async def test_what_cannot_pass_by_itself_is_not_tried_again(server, http, no_waiting, status):
     server.will(reply({"error": "no"}, status), sse("never"))
     assert (await refused(read(http, server.target()))).status == status
@@ -729,6 +729,12 @@ REFUSALS = {
         "overloaded",
     ),
     "E31": (500, "", "overloaded"),
+    "E32": (  # llama.cpp 13636. Waiting does not help there.
+        501,
+        '{"error":{"code":501,"message":"This server does not support embeddings. Start it with `--embeddings`",'
+        '"type":"not_supported_error"}}',
+        "invalid_request",
+    ),
 }
 
 
