@@ -13,6 +13,7 @@ PDF_PAGE_BYTES = 3_000  # of text on a page, to guess how many pages the model w
 _KINDS = re.compile(
     r"([A-Za-z]+)|(\d+)|([\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af])|([^\x00-\x7f])|(\s*\n\s*)|([^\w\s]|_)"
 )
+_ESCAPED = re.compile(r"\\+u[0-9a-f]{4}")  # how JSON can write a letter outside of ASCII
 _counted: dict[int, int] = {}  # by the text's hash: a long chat is counted again with every message
 
 
@@ -61,11 +62,11 @@ def of_turn(turn: UserTurn | ReplyTurn) -> int:
     total = 0
     for step in turn.steps:
         total += of_text(step.text)
-        total += sum(of_text(json.dumps(call.input)) + 10 for call in step.calls)
+        total += sum(of_text(json.dumps(call.input, ensure_ascii=False)) + 10 for call in step.calls)
         total += sum(of_block(block) for outcome in step.outcomes for block in outcome.blocks)
-        total += of_text(json.dumps(step.replay)) // 2 if step.replay else 0
+        total += of_text(_ESCAPED.sub("é", json.dumps(step.replay))) // 2 if step.replay else 0
     return total
 
 
 def of_tools(tools: list[ToolSpec]) -> int:
-    return sum(of_text(json.dumps([tool.name, tool.description, tool.schema])) for tool in tools)
+    return sum(of_text(json.dumps([tool.name, tool.description, tool.schema], ensure_ascii=False)) for tool in tools)

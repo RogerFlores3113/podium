@@ -11,7 +11,7 @@ from app.api.deps import App, Me
 from app.db import now
 from app.errors import invalid, not_found
 from app.models import Conversation, File, Message, Project
-from app.runs.parts import MessageOut
+from app.runs.parts import MessageOut, settled, storable
 from app.search import find_messages
 from app.services import chats, files
 from app.services.chats import ChatOut
@@ -95,24 +95,34 @@ async def list_chats(
     if before:
         unpinned = unpinned.where(Conversation.updated_at < before)
     async with app.db.read() as session:
-        rows = list(await session.scalars(unpinned.order_by(Conversation.updated_at.desc()).limit(limit + 1)))
+        newest = unpinned.order_by(Conversation.updated_at.desc())
+        rows = list(await session.scalars(newest.limit(limit + 1)))
+        if more := len(rows) > limit:  # the next page starts below this moment, so all chats of it are on this one
+            rows = list(await session.scalars(newest.where(Conversation.updated_at >= rows[limit - 1].updated_at)))
         pinned = wanted.where(Conversation.pinned_at.is_not(None)).order_by(Conversation.pinned_at)
         first = [] if before else list(await session.scalars(pinned))
-    return ChatPage(pinned=first, chats=rows[:limit], more=len(rows) > limit)
+    return ChatPage(pinned=first, chats=rows, more=more)
 
 
 @router.get("/chats/{chat_id}")
 async def get_chat(chat_id: uuid.UUID, app: App, me: Me) -> ChatWithMessages:
-    async with app.db.read() as session:
-        chat = await chats.get_chat(session, me.user_id, chat_id)
-        messages = await chats.messages_of(session, chat_id)
-    run = next((run for run in app.runs.active(me) if run.chat.id == chat_id), None)
+    for _ in range(2):  # a reply can end while this reads, and then the second time has all of it
+        async with app.db.read() as session:
+            chat = await chats.get_chat(session, me.user_id, chat_id)
+            messages = await chats.messages_of(session, chat_id)
+        run = next((run for run in app.runs.of_chat(me, chat_id) if run.answering), None)
+        unfinished = [message for message in messages if message.status == "running"]
+        if run or not unfinished:
+            break
+    if not run:
+        for message in unfinished:  # its last save failed, so nobody will ever finish it
+            message.status, message.parts = "interrupted", settled(message.parts)
     return ChatWithMessages(chat=chat, messages=messages, run_id=run.id if run else None)
 
 
 @router.patch("/chats/{chat_id}")
 async def change_chat(chat_id: uuid.UUID, body: ChatChanges, app: App, me: Me) -> ChatOut:
-    changes = body.model_dump(exclude_unset=True)
+    changes = storable(body.model_dump(exclude_unset=True))
     async with app.db.write() as session:
         chat = await chats.get_chat(session, me.user_id, chat_id)
         if changes.get("title"):
@@ -133,6 +143,9 @@ async def change_chat(chat_id: uuid.UUID, body: ChatChanges, app: App, me: Me) -
             chat.leaf_id = changes["leaf_id"]
         if changes.get("settings"):
             chat.settings = chat.settings | changes["settings"]
+    if changes.get("title"):
+        for run in app.runs.of_chat(me, chat_id):
+            run.rename(chat.title)
     return chat
 
 
@@ -163,13 +176,18 @@ async def _check_project(session, me: Me, project_id: uuid.UUID | None) -> None:
 @router.post("/chats/delete", status_code=204)
 async def delete_chats(body: ChatIds, app: App, me: Me) -> None:
     """One or many. Ids that are not there are ignored, so a repeated request is fine."""
-    for run in app.runs.active(me):
-        if run.chat.id in body.ids:
-            run.stop()
+    _stop_runs(app, me, body.ids)
     await files.delete_with_contents(app, and_(File.user_id == me.user_id, File.conversation_id.in_(body.ids)))
     async with app.db.write() as session:
         mine = Conversation.user_id == me.user_id
         await session.execute(delete(Conversation).where(mine, Conversation.id.in_(body.ids)))
+    _stop_runs(app, me, body.ids)  # also one that was just beginning
+
+
+def _stop_runs(app: App, me: Me, chat_ids: list[uuid.UUID]) -> None:
+    for run in app.runs.active(me):
+        if run.chat.id in chat_ids:
+            run.stop()
 
 
 @router.post("/chats/{chat_id}/copy")
@@ -187,6 +205,7 @@ async def copy_chat(chat_id: uuid.UUID, body: Copy, app: App, me: Me) -> ChatOut
 
 @router.get("/search")
 async def search(app: App, me: Me, q: str = Query(max_length=200)) -> Found:
+    q = storable(q)
     if not q.strip():
         return Found(chats=[], messages=[])
     async with app.db.read() as session:

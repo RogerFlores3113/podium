@@ -1,8 +1,9 @@
 """What messages are made of, and the frames that carry them to the browser."""
 
+import math
 import uuid
 from datetime import datetime
-from typing import Annotated, Literal
+from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter
 
@@ -121,6 +122,32 @@ def file_ids(parts: list[dict]) -> list[uuid.UUID]:
 def complete(part: dict) -> dict:
     """The same part with all its fields. Whoever reads a message can count on them being there."""
     return _ANY_PART.validate_python(part).model_dump(mode="json")
+
+
+def storable(value: Any) -> Any:
+    """The same value without what some step of the way refuses: half characters (UTF-8), the character zero
+    (Postgres) and numbers that are none (JSON). Models, tools and pages send all of them."""
+    match value:
+        case str():
+            whole = value.replace("\x00", "").encode("utf-16-le", "surrogatepass")
+            return whole.decode("utf-16-le", "replace")  # two halves that stand together become one character
+        case float() if not math.isfinite(value):
+            return None
+        case dict():
+            return {storable(name): storable(inner) for name, inner in value.items()}
+        case list():
+            return [storable(inner) for inner in value]
+    return value
+
+
+def settled(parts: list[dict]) -> list[dict]:
+    """The parts of a reply that is over. A tool call that was still waiting or running did not end."""
+    return [
+        part | {"status": "stopped", "progress": None}
+        if part["type"] == "tool" and part["status"] in ("pending", "approval", "running")
+        else part
+        for part in parts
+    ]
 
 
 class ModelUsed(BaseModel):

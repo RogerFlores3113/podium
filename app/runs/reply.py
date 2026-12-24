@@ -36,7 +36,7 @@ from app.providers.base import (
 )
 from app.runs import context, tokens
 from app.runs.feed import Feed
-from app.runs.parts import complete, message_out
+from app.runs.parts import complete, message_out, settled, storable
 from app.runtime import Runtime
 from app.services import connections, files
 from app.tools.base import Declined, Tool, ToolContext, ToolFailed, ToolResult
@@ -46,6 +46,7 @@ logger = logging.getLogger(__name__)
 MAX_STEPS = 60  # tool rounds in one reply, against a model that never stops calling
 MAX_RESULT = 60_000  # characters of a tool result the model gets to read
 SHRINK = 0.6  # when the model says the chat is too long for it, try again with this much
+CUT_OFF = "The tool was cut off before it was done. It may have done some of its work."
 CRASHED = "Something went wrong inside Podium. The log has the details."
 
 
@@ -89,6 +90,8 @@ class Reply:
         self._began = time.perf_counter()
         self._first_token: float | None = None
         self._writing = 0.0  # seconds the model spent writing, for tokens per second
+        self._written = 0  # tokens it wrote in that time
+        self._half = ""  # of a character that came in two pieces
         self._thinking: _Thinking | None = None
         self._unfinished: list[int] = []  # parts of calls the model is still writing
 
@@ -155,36 +158,41 @@ class Reply:
         calls: list[_Call] = []
         usage, wrote_since = Usage(), None
         stream = adapter_for(brief.target.protocol).stream(self.runtime.http, brief.target, request)
-        async with aclosing(stream) as events:
-            async for event in events:
-                match event:
-                    case TextDelta(text):
-                        wrote_since = wrote_since or self._mark_first_token()
-                        self._add_text("text", text, number)
-                    case ReasoningDelta(text, block):
-                        wrote_since = wrote_since or self._mark_first_token()
-                        self._add_reasoning(text, block, number)
-                    case ToolCallStarted(id, name):
-                        self._start_call(id, name, number)
-                    case ToolCallReady() as call:
-                        calls.append(self._complete_call(call, number))
-                    case ProviderSearch(id, query, done):
-                        self._show_search(id, query, done, number)
-                    case Sources(items):
-                        self._add_sources(items)
-                    case ImageMade(data, mime):
-                        await self._keep_image(data, mime)
-                    case Usage() as latest:
-                        usage = latest
-                    case Learned(quirk):
-                        learned = connections.remember_quirk(self.runtime.db, brief.target.id, brief.model.id, quirk)
-                        self.runtime.jobs.soon(learned)
-                    case Done() as done:
-                        self._end_thinking()
-                        self._count(usage, wrote_since)
-                        self._replays.append(done.replay)
-                        written = [part["text"] for part in self._parts_of(number) if part["type"] == "text"]
-                        return done, calls, "\n\n".join(written)
+        try:
+            async with aclosing(stream) as events:
+                async for event in events:
+                    match event:
+                        case TextDelta(text):
+                            wrote_since = wrote_since or self._mark_first_token()
+                            self._add_text("text", text, number)
+                        case ReasoningDelta(text, block):
+                            wrote_since = wrote_since or self._mark_first_token()
+                            self._add_reasoning(text, block, number)
+                        case ToolCallStarted(id, name):
+                            wrote_since = wrote_since or time.perf_counter()
+                            self._start_call(id, name, number)
+                        case ToolCallReady() as call:
+                            calls.append(self._complete_call(call, number))
+                        case ProviderSearch(id, query, done):
+                            self._show_search(id, query, done, number)
+                        case Sources(items):
+                            self._add_sources(items)
+                        case ImageMade(data, mime):
+                            await self._keep_image(data, mime)
+                        case Usage() as latest:
+                            usage = latest
+                        case Learned(quirk):
+                            learned = connections.remember_quirk(
+                                self.runtime.db, brief.target.id, brief.model.id, quirk
+                            )
+                            self.runtime.jobs.soon(learned)
+                        case Done() as done:
+                            self._end_thinking()
+                            self._replays.append(done.replay)
+                            written = [part["text"] for part in self._parts_of(number) if part["type"] == "text"]
+                            return done, calls, "\n\n".join(written)
+        finally:  # a reply that was stopped or broke off has to be paid as well
+            self._count(usage, wrote_since, number)
         raise ProviderError("interrupted", f"The connection to {brief.target.name} ended before the reply did.")
 
     def _specs(self) -> list[ToolSpec]:
@@ -243,6 +251,10 @@ class Reply:
             return await tool.run(about, call.ready.input)
         except Declined:
             raise
+        except asyncio.CancelledError:
+            if asyncio.current_task().cancelling():
+                raise
+            return ToolResult(CUT_OFF, failed=True)  # something inside the tool ended, not this reply
         except ToolFailed as error:
             return ToolResult(str(error), failed=True)
         except Exception as error:
@@ -250,7 +262,7 @@ class Reply:
             return ToolResult(f"The tool crashed ({type(error).__name__}).", failed=True)
 
     def _end_call(self, call: "_Call", status: str, result: ToolResult, ms: int | None = None) -> ToolOutcome:
-        text = result.text
+        text = storable(result.text)
         if len(text) > MAX_RESULT:
             text = f"{text[:MAX_RESULT]}\n[Cut here: {len(text) - MAX_RESULT} more characters]"
         self._set_part(
@@ -279,7 +291,7 @@ class Reply:
 
     def _add_part(self, part: dict) -> int:
         self._end_thinking()
-        part = complete(part)
+        part = complete(storable(part))
         self.parts.append(part)
         self.dirty = True
         index = len(self.parts) - 1
@@ -287,12 +299,14 @@ class Reply:
         return index
 
     def _set_part(self, index: int, **changes) -> None:
-        self.parts[index] = self.parts[index] | changes
+        self.parts[index] = self.parts[index] | storable(changes)
         self.dirty = True
         frame = {"type": "part", "id": str(self.message.id), "index": index, "part": self.parts[index]}
         self.feed.send(frame)
 
     def _add_text(self, kind: str, text: str, number: int) -> None:
+        if not (text := self._whole(text)):
+            return
         last = self.parts[-1] if self.parts else None
         if not last or last["type"] != kind or last["step"] != number:
             if not text.strip():  # models like to begin with line breaks
@@ -303,6 +317,13 @@ class Reply:
         last["text"] += text
         self.dirty = True
         self.feed.text(self.message.id, len(self.parts) - 1, text)
+
+    def _whole(self, text: str) -> str:
+        """Some servers cut a character that has two halves, such as an emoji, and send one after the other."""
+        text, self._half = self._half + text, ""
+        if "\ud800" <= text[-1:] <= "\udbff":
+            text, self._half = text[:-1], text[-1]
+        return storable(text)
 
     def _add_reasoning(self, text: str, block: int, number: int) -> None:
         if self._thinking and block != self._thinking.block:
@@ -337,7 +358,8 @@ class Reply:
 
     def _complete_call(self, ready: ToolCallReady, number: int) -> "_Call":
         """Goes by the order of the calls as well as their ids, because some servers repeat an id."""
-        index = next((n for n in self._unfinished if self.parts[n]["id"] == ready.id), None)
+        begun = [n for n in self._unfinished if self.parts[n]["id"] == ready.id and self.parts[n]["step"] == number]
+        index = begun[0] if begun else None
         if index is None:
             index = self._start_call(ready.id, ready.name, number)
         self._unfinished.remove(index)
@@ -375,8 +397,11 @@ class Reply:
     def _tell_left_out(self, count: int) -> None:
         text = f"This chat is longer than {self.brief.model.name or self.brief.model.id} can read. "
         text += f"It did not see the first {count} messages."
-        if not any(part["type"] == "notice" and part["kind"] == "left_out" for part in self.parts):
+        told = (n for n, part in enumerate(self.parts) if part["type"] == "notice" and part["kind"] == "left_out")
+        if (index := next(told, None)) is None:
             self._notice("left_out", text)
+        else:  # the model could read even less than expected
+            self._set_part(index, text=text)
 
     def _explain(self, reason: str) -> None:
         texts = {
@@ -394,9 +419,11 @@ class Reply:
         self._first_token = self._first_token or moment
         return moment
 
-    def _count(self, usage: Usage, wrote_since: float | None) -> None:
+    def _count(self, usage: Usage, wrote_since: float | None, number: int) -> None:
         if wrote_since is not None:
             self._writing += time.perf_counter() - wrote_since
+            thought_openly = any(part["type"] == "reasoning" for part in self._parts_of(number))
+            self._written += usage.output - (0 if thought_openly else usage.reasoning)
         total = self._usage
         self._usage = Usage(
             input=total.input + usage.input,
@@ -405,7 +432,7 @@ class Reply:
             cache_write=total.cache_write + usage.cache_write,
             reasoning=total.reasoning + usage.reasoning,
         )
-        self._held = usage.input + usage.output
+        self._held = usage.input + usage.output or self._held
         cost = usage.cost if usage.cost is not None else _list_price(self.brief.model, usage)
         if cost is not None:
             self._cost = (self._cost or 0) + cost
@@ -423,7 +450,7 @@ class Reply:
             "cost": self._cost,
             "ttft_ms": round((self._first_token - self._began) * 1000) if self._first_token else None,
             "ms": round((time.perf_counter() - self._began) * 1000),
-            "tps": round(usage.output / self._writing, 1) if self._writing > 0.05 else None,
+            "tps": round(self._written / self._writing, 1) if self._writing > 0.05 else None,
         }
 
     # ---- the end ----
@@ -434,19 +461,14 @@ class Reply:
         if message.status != "running":
             return
         self._end_thinking()
-        # A call the model had not finished writing never happened. One that was waiting or running did not end.
-        message.parts = [
-            part | {"status": "stopped", "progress": None}
-            if part["type"] == "tool" and part["status"] in ("pending", "approval", "running")
-            else part
-            for index, part in enumerate(message.parts)
-            if index not in self._unfinished
-        ]
+        # A call the model had not finished writing never happened.
+        message.parts = settled([part for index, part in enumerate(message.parts) if index not in self._unfinished])
         message.status = status
-        message.error = error
+        message.error = storable(error)
         message.usage = self._usage_out()
         if self.brief and any(replay is not None for replay in self._replays):
-            message.replay = {"author": context.author_of(self.brief.target, self.brief.model), "steps": self._replays}
+            author = context.author_of(self.brief.target, self.brief.model)
+            message.replay = storable({"author": author, "steps": self._replays})
         message.finished_at = now()
         self.dirty = True
         self.feed.send({"type": "message", "message": message_out(message)})

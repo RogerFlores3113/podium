@@ -9,6 +9,7 @@ from sqlalchemy import update
 
 from app.models import Connection, User
 from app.providers.base import Done, TextDelta
+from app.services import chats, files
 from tests.fakes.scripted import ScriptedAdapter
 
 
@@ -73,6 +74,61 @@ async def test_a_running_reply_is_listed_followed_and_stopped(client, send, mode
     assert frames(sent)[-2]["message"]["status"] == "stopped"
     assert frames(followed)[-2] == frames(sent)[-2]
     assert (await client.get("/api/runs")).json() == []
+
+
+async def test_a_chat_that_is_read_while_its_reply_ends_has_the_whole_reply(client, send, model, runtime, monkeypatch):
+    go, read = asyncio.Event(), chats.messages_of
+    model.will(TextDelta("half "), go, TextDelta("whole"), Done("stop"))
+    body = send()
+    sending = asyncio.create_task(client.post("/api/runs", json=body))
+    async with asyncio.timeout(5):
+        while not (await client.get("/api/runs")).json():
+            await asyncio.sleep(0.01)
+
+    async def read_slowly(session, chat_id):
+        messages = await read(session, chat_id)
+        go.set()
+        await sending
+        return messages
+
+    monkeypatch.setattr(chats, "messages_of", read_slowly)
+    chat = (await client.get(f"/api/chats/{body['chat_id']}")).json()
+    assert chat["run_id"] is None
+    assert (chat["messages"][-1]["status"], chat["messages"][-1]["parts"][0]["text"]) == ("complete", "half whole")
+
+
+async def test_a_new_name_is_seen_by_all_who_watch_and_who_come_later(client, send, model, runtime):
+    model.will(asyncio.Event())
+    body = send()
+    sending = asyncio.create_task(client.post("/api/runs", json=body))
+    async with asyncio.timeout(5):
+        while not (runs := (await client.get("/api/runs")).json()):
+            await asyncio.sleep(0.01)
+    await client.patch(f"/api/chats/{body['chat_id']}", json={"title": "Mine"})
+    following = asyncio.create_task(client.get(f"/api/runs/{runs[0]['id']}/events"))
+    await asyncio.sleep(0.05)
+    await client.post(f"/api/runs/{runs[0]['id']}/stop")
+    assert {"type": "title", "chat_id": body["chat_id"], "title": "Mine"} in frames(await sending)
+    assert frames(await following)[0]["title"] == "Mine"
+
+
+async def test_a_run_that_begins_while_its_chat_is_deleted_is_stopped(client, send, model, runtime, monkeypatch):
+    model.will(Done("stop"))
+    body = send()
+    await client.post("/api/runs", json=body)
+    model.will(asyncio.Event())
+    another_try = body | {"message": None, "parent_id": body["message"]["id"], "replies": send()["replies"]}
+    begun = []
+
+    async def delete_slowly(*_about):
+        begun.append(asyncio.create_task(client.post("/api/runs", json=another_try)))
+        while not (await client.get("/api/runs")).json():
+            await asyncio.sleep(0.01)
+
+    monkeypatch.setattr(files, "delete_with_contents", delete_slowly)
+    async with asyncio.timeout(5):
+        await client.post("/api/chats/delete", json={"ids": [body["chat_id"]]})
+        assert frames(await begun[0])[-1]["type"] == "end"
 
 
 async def test_a_run_that_is_over_is_not_found(client):

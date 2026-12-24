@@ -1,5 +1,6 @@
 """What a model is given to read."""
 
+import json
 import uuid
 from datetime import datetime
 
@@ -121,6 +122,24 @@ async def test_ids_and_replay_are_kept_for_the_model_that_made_them_only():
 
 
 # ---- making room ----
+
+
+def test_a_chat_that_is_not_in_english_is_not_counted_many_times_over():
+    text = "Обычный русский текст о погоде и о природе. " * 20
+    for replay in ([{"text": text}], {"content": json.dumps([{"text": text}])}):
+        turn = ReplyTurn([Step(text, [ToolCall("1", "look", {"for": text})], replay=replay)])
+        assert tokens.of_turn(turn) < 3 * tokens.of_text(text)
+
+
+def test_what_was_told_before_the_cut_is_told_after_it_once():
+    told = "<context>\nHas a dog\n</context>"
+    chat = [UserTurn([Text(f"Hi\n\n{told}")]), *talk(10)[1:], UserTurn([Text("newest")])]
+    fitted = fit(chat, 1_000)
+    assert fitted.left_out > 0
+    assert fitted.turns[0].blocks[0] == Text(told)
+    assert sum(tokens.of_turn(turn) for turn in fitted.turns) <= 1_000
+    newer = [*chat[:-1], UserTurn([Text("newest\n\n<context>\nHas a cat\n</context>")])]
+    assert "dog" not in str(fit(newer, 150).turns), "the newest message knows better"
 
 
 def words(count: int) -> str:

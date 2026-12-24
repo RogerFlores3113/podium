@@ -22,6 +22,7 @@ from app.models import (
     User,
 )
 from app.runtime import Runtime
+from app.search import tidy
 from app.services import files
 
 HOUR = 3600
@@ -38,18 +39,17 @@ async def clean_up(runtime: Runtime) -> None:
     await _drop_old_sign_ins(runtime)
     if settings.hosted:
         await _drop_old_guests(runtime)
+    await tidy(runtime.db)
 
 
 async def _drop_chats_nobody_sees(runtime: Runtime) -> None:
     """Temporary chats a day after their last message, and chats that got a file but never a message."""
     unseen = or_(Conversation.temporary, Conversation.leaf_id.is_(None))
     old = Conversation.updated_at < now() - A_DAY
-    async with runtime.db.read() as session:
-        ids = list(await session.scalars(select(Conversation.id).where(unseen, old)))
-    if ids:
-        await files.delete_with_contents(runtime, File.conversation_id.in_(ids))
-        async with runtime.db.write() as session:
-            await session.execute(delete(Conversation).where(Conversation.id.in_(ids)))
+    # Looked up again for the second step: the person can keep a chat, or write in it, at this very moment.
+    await files.delete_with_contents(runtime, File.conversation_id.in_(select(Conversation.id).where(unseen, old)))
+    async with runtime.db.write() as session:
+        await session.execute(delete(Conversation).where(unseen, old))
 
 
 async def _drop_old_sign_ins(runtime: Runtime) -> None:

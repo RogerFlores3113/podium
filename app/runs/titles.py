@@ -6,6 +6,7 @@ import re
 from app.auth import Identity
 from app.models import Conversation, Message
 from app.providers.base import ProviderError
+from app.runs.parts import storable
 from app.runtime import Runtime
 from app.services import ask
 from app.services.user_settings import UserSettings
@@ -36,8 +37,9 @@ async def title_for(
 
 
 def clean(written: str) -> str | None:
-    """Models add quotes, a label, Markdown or a second line, whatever they were told."""
-    lines = [line.strip() for line in written.strip().splitlines() if line.strip()]
+    """Models add thoughts, quotes, a label, Markdown or a second line, whatever they were told."""
+    answer = storable(written).rpartition("</think>")[2]  # some local models think in the answer itself
+    lines = [line.strip() for line in answer.splitlines() if line.strip()]
     if not lines:
         return None
     title = _MARKED.sub(r"\2", lines[0])

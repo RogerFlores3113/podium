@@ -16,6 +16,8 @@ from app.services.chats import title_from
         ("# Bread in C#", "Bread in C#"),
         ("What __init__ does with *args", "What __init__ does with *args"),
         ("\n\n「パンの作り方」", "「パンの作り方」"),
+        ("The person asks about bread.\nA short name fits.\n</think>\n\nSourdough", "Sourdough"),
+        ("Bread\x00 \ud83d\ude00", "Bread \U0001f600"),
         ("", None),
         ("  \n ", None),
         (

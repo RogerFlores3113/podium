@@ -11,7 +11,7 @@ from sqlalchemy.orm import aliased
 from app.db import new_id
 from app.errors import not_found
 from app.models import Chunk, Conversation, File, Message
-from app.runs.parts import file_ids
+from app.runs.parts import file_ids, settled
 
 
 class ChatOut(BaseModel):
@@ -74,29 +74,30 @@ async def copy_branch(session: AsyncSession, chat: Conversation, path: list[Mess
     session.add(copy)
     await session.flush()
     files = await _copy_files(session, chat.id, copy.id, path)
-    parent_id = None
-    for message in path:
-        new = Message(
-            id=new_id(),
-            conversation_id=copy.id,
-            parent_id=parent_id,
-            user_id=message.user_id,
-            role=message.role,
-            status="interrupted" if message.status == "running" else message.status,
-            parts=[_with_new_files(part, files) for part in message.parts],
-            content=message.content,
-            model=message.model,
-            usage=message.usage,
-            error=message.error,
-            replay=message.replay,
-            context=message.context,
-            created_at=message.created_at,
-            finished_at=message.finished_at,
-        )
-        session.add(new)
-        await session.flush()  # one by one: the row number is the order of the chat
-        parent_id = new.id
-    copy.leaf_id = parent_id
+    ids = [new_id() for _ in path]
+    rows = [
+        {
+            "id": id,
+            "conversation_id": copy.id,
+            "parent_id": parent_id,
+            "user_id": message.user_id,
+            "role": message.role,
+            "status": "interrupted" if message.status == "running" else message.status,
+            "parts": [_with_new_files(part, files) for part in settled(message.parts)],
+            "content": message.content,
+            "model": message.model,
+            "usage": message.usage,
+            "error": message.error,
+            "replay": message.replay,
+            "context": message.context,
+            "created_at": message.created_at,
+            "finished_at": message.finished_at,
+        }
+        for id, parent_id, message in zip(ids, [None, *ids[:-1]], path, strict=True)
+    ]
+    # In one go, because nobody else can write until it is done. The order of the rows is that of the chat.
+    await session.execute(insert(Message), rows)
+    copy.leaf_id = ids[-1]
     return copy
 
 

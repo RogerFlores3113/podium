@@ -21,7 +21,7 @@ from app import models, schema
 from app.db import Base, Database
 from app.schema import KNOWN, NEWEST, NewerDatabase, OtherDatabase, back_up, prepare
 from app.search import find_chunks, find_messages
-from tests.conftest import needs_postgres
+from tests.conftest import empty_postgres, needs_postgres
 
 MIGRATIONS = Path(app.__file__).parent / "migrations"
 OLD_HEAD = "e7f3a1b9c042"
@@ -265,6 +265,50 @@ async def test_a_carried_over_database_has_the_same_tables_as_a_new_one(carried_
 
     async with carried_over.writer.connect() as connection:
         assert await connection.run_sync(differences) == []
+
+
+@needs_postgres
+async def test_a_carried_over_database_searches_the_same_way_as_a_new_one(carried_over):
+    indexes = text("SELECT indexname, indexdef FROM pg_indexes WHERE indexname LIKE '%\\_fts' ORDER BY indexname")
+    async with carried_over.read() as session:
+        old = (await session.execute(indexes)).all()
+    async with empty_postgres() as url:
+        new = Database(url)
+        await prepare(new)
+        async with new.read() as session:
+            assert (await session.execute(indexes)).all() == old
+        await new.close()
+
+
+@needs_postgres
+async def test_old_calls_with_values_that_postgres_refuses_do_not_stop_the_upgrade(postgres_url, monkeypatch):
+    arguments = ['{"code": "a\\u0000b"}', '{"n": NaN}', '{"s": "\\ud83d"}', "[1]", "{broken"]
+    calls = [{"id": str(index), "function": {"name": "x", "arguments": text}} for index, text in enumerate(arguments)]
+    odd = old_message(SENT_AGAIN, 9, "assistant", "", tool_calls=json.dumps(calls))
+    monkeypatch.setitem(OLD_ROWS, "messages", [odd])
+    db = await old_database(postgres_url)
+    await prepare(db)
+    async with db.read() as session:
+        parts = await session.scalar(select(models.Message.parts))
+    assert [part["input"] for part in parts] == [{"code": "ab"}, {"n": None}, {"s": "\ufffd"}, {}, {}]
+    await db.close()
+
+
+@needs_postgres
+async def test_old_results_of_calls_that_share_an_id_go_to_each_in_turn(postgres_url, monkeypatch):
+    calls = [{"id": "call_0", "function": {"name": "x", "arguments": "{}"}}] * 2
+    rows = [
+        old_message(SEARCHED, 6, "assistant", "", tool_calls=json.dumps(calls)),
+        old_message(FOUND, 7, "tool", "first", tool_call_id="call_0"),
+        old_message(ANSWERED, 8, "tool", "second", tool_call_id="call_0"),
+    ]
+    monkeypatch.setitem(OLD_ROWS, "messages", rows)
+    db = await old_database(postgres_url)
+    await prepare(db)
+    async with db.read() as session:
+        parts = await session.scalar(select(models.Message.parts))
+    assert [part["output"] for part in parts] == ["first", "second"]
+    await db.close()
 
 
 @needs_postgres

@@ -4,18 +4,25 @@ The database keeps the index current by itself: FTS5 with triggers on SQLite, a 
 Postgres. A reply that is still being written enters the index once, when it is finished.
 """
 
-import re
+import unicodedata
 import uuid
 from dataclasses import dataclass
 
 from sqlalchemy import DDL, event, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.db import Database
 from app.models import Chunk, Message
 
 HIT_START, HIT_END = "\x02", "\x03"  # around each matched word in a snippet; the client makes them visible
-_WORD = re.compile(r"\w+")
-_POSTGRES_VECTOR = "to_tsvector('simple', left({row}content, 200000))"  # a tsvector may not exceed 1 MB
+MOST_WORDS = 200  # of one search. Models paste whole pages, and Postgres gives up on very many.
+# Postgres keeps addresses, paths, decimals and tags as one word each, so nobody would find "example" in
+# example.com. With spaces instead of these signs they are words like all others, as they are on SQLite.
+_JOINING = "./@_?=&#+~<>-:"
+_POSTGRES_APART = f"translate({{text}}, '{_JOINING}', '{' ' * len(_JOINING)}')"
+_POSTGRES_VECTOR = "to_tsvector('simple', {text})".format(  # a tsvector may not exceed 1 MB
+    text=_POSTGRES_APART.format(text="left({row}content, 200000)")
+)
 
 
 def _sqlite_index(table: str, key: str, *, changes: str, belongs: str = "true") -> list[str]:
@@ -71,7 +78,7 @@ class ChunkHit:
 
 def _query(typed: str, dialect: str, *, any_word: bool) -> str:
     """Every word, and the last one as a beginning. Quoting makes each operator plain text."""
-    words = _WORD.findall(typed)
+    words = _words(typed)
     if not words:
         return ""
     if dialect == "sqlite":
@@ -81,6 +88,13 @@ def _query(typed: str, dialect: str, *, any_word: bool) -> str:
     terms = [f"'{word}'" for word in words]
     terms[-1] += ":*"
     return (" | " if any_word else " & ").join(terms)
+
+
+def _words(typed: str) -> list[str]:
+    """Letters and digits with the marks that belong to them: without those, Hindi and Thai fall to pieces."""
+    composed = unicodedata.normalize("NFC", typed)
+    spaced = "".join(sign if sign.isalnum() or unicodedata.category(sign)[0] == "M" else " " for sign in composed)
+    return [word for word in spaced.split() if any(sign.isalnum() for sign in word)][:MOST_WORDS]
 
 
 _FIND_MESSAGES = {
@@ -108,14 +122,17 @@ _FIND_MESSAGES = {
               AND c.user_id = :user_id AND NOT c.temporary
             ORDER BY m.seq DESC LIMIT 1000
         ),
+        apart AS (SELECT recent.*, {_POSTGRES_APART.format(text="content")} AS plain FROM recent),
         best AS (
-            SELECT recent.*, ts_rank_cd(to_tsvector('simple', content), typed.query, 1) AS score
-            FROM recent, typed ORDER BY score DESC, seq DESC LIMIT :limit
-        )
-        SELECT best.id, best.conversation_id,
-               ts_headline('simple', best.content, typed.query,
-                   'StartSel=' || chr(2) || ', StopSel=' || chr(3) || ', MaxWords=14, MinWords=7') AS snippet
-        FROM best, typed ORDER BY best.score DESC, best.seq DESC
+            SELECT apart.*, ts_rank_cd(to_tsvector('simple', plain), typed.query, 1) AS score,
+                   'StartSel=' || chr(2) || ', StopSel=' || chr(3) || ', MaxWords=14, MinWords=7' AS look
+            FROM apart, typed ORDER BY score DESC, seq DESC LIMIT :limit
+        ),
+        shown AS (SELECT best.*, ts_headline('simple', content, typed.query, look) AS snippet FROM best, typed)
+        SELECT id, conversation_id,
+               CASE WHEN strpos(snippet, chr(2)) > 0 THEN snippet  -- else the match is a part of an address
+                    ELSE ts_headline('simple', plain, typed.query, look) END AS snippet
+        FROM shown, typed ORDER BY score DESC, seq DESC
     """,
 }
 
@@ -132,6 +149,15 @@ async def find_messages(session: AsyncSession, user_id: str, typed: str, limit: 
     statement = text(_FIND_MESSAGES[dialect].replace("{score}", score).replace("{order}", order))
     rows = await session.execute(statement, {"query": query, "user_id": user_id, "limit": limit})
     return [MessageHit(_uuid(row.id), _uuid(row.conversation_id), row.snippet) for row in rows]
+
+
+async def tidy(db: Database) -> None:
+    """Take out what was deleted. SQLite only marks it, and until the index is written anew, the words of a
+    deleted chat and their places stay in the file. A second at most, for 100,000 messages."""
+    if db.is_sqlite:
+        async with db.write() as session:
+            for index in ("messages_fts", "chunks_fts"):
+                await session.execute(text(f"INSERT INTO {index}({index}) VALUES ('optimize')"))
 
 
 _FIND_CHUNKS = {

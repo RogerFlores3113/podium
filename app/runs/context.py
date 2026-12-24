@@ -5,6 +5,7 @@ what they already read. Whatever changes (the date, new memories) travels with t
 came up in, and is saved with it.
 """
 
+import re
 import uuid
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, replace
@@ -33,12 +34,15 @@ Podium shows Markdown, tables, code blocks with a language name, Mermaid diagram
 DECLINED = "The user declined this tool call."
 UNFINISHED = "This call did not finish."
 LEFT_OUT = "[This result was left out to make room. Call the tool again if it is still needed.]"
+CUT = "\n[Cut here to make room. Ask for less at once if the rest is needed.]"
 
 # When older messages have to go, this share of the space goes at once. Dropping a little with
 # every message would change the beginning every time, and no provider could reuse it.
 BREATHING_ROOM = 0.3
 REPLY_SHARE = 0.25  # of a model's context, kept free for its answer
 REPLY_TOKENS = 16_000
+SMALLEST_RESULT = 200  # tokens of a tool's result that stay, however little room there is
+_CONTEXT = re.compile(r"<context>\n(?:(?!<context>\n).)*\n</context>\Z", re.DOTALL)
 
 
 @dataclass(frozen=True, slots=True)
@@ -139,7 +143,7 @@ async def _steps(message: Message, files: dict[uuid.UUID, File], read: Reader, a
         # Another provider's ids can be repeated, or have a form this one refuses.
         call_id = part["id"] if own else f"call_{message.id.hex[:12]}_{index}"
         step.calls.append(ToolCall(call_id, part["name"], part["input"]))
-        blocks: list[Block] = [Text(part.get("output") or UNFINISHED)]
+        blocks: list[Block] = [Text(UNFINISHED if part.get("output") is None else part["output"])]
         for about in part.get("files", []):
             if (file := files.get(uuid.UUID(str(about["file_id"])))) and file.kind == "image":
                 blocks += await read(file, 1)
@@ -173,6 +177,7 @@ def fit(turns: list[UserTurn | ReplyTurn], room: int | None) -> Fitted:
     if excess <= 0:
         return Fitted(turns, 0)
     newest = max((number for number, turn in enumerate(turns) if isinstance(turn, UserTurn)), default=0)
+    excess += tokens.of_text(_context_of(turns[:newest]))
     block = max(int(room * BREATHING_ROOM), 1)
     to_drop = -(-excess // block) * block  # rounded up, so the cut stays put for many messages
     dropped = count = 0
@@ -180,12 +185,27 @@ def fit(turns: list[UserTurn | ReplyTurn], room: int | None) -> Fitted:
         dropped += sizes[count]
         count += 1
     kept = turns[count:]
+    if (told := _context_of(turns[:count])) and not _context_of(kept[:1]):
+        kept = [UserTurn([Text(told), *kept[0].blocks]), *kept[1:]]
     if dropped < excess and isinstance(kept[-1], ReplyTurn):
-        kept = [*kept[:-1], _without_early_results(kept[-1], excess - dropped)]
+        kept = [*kept[:-1], _with_less_results(kept[-1], excess - dropped)]
     return Fitted(kept, count)
 
 
-def _without_early_results(turn: ReplyTurn, excess: int) -> ReplyTurn:
+def _context_of(turns: list[UserTurn | ReplyTurn]) -> str:
+    """The date and the memories as they were told last in these turns. They are told only when they change, so
+    they must not go away together with an old message."""
+    written = (
+        block.text
+        for turn in reversed(turns)
+        if isinstance(turn, UserTurn)
+        for block in reversed(turn.blocks)
+        if isinstance(block, Text)
+    )
+    return next((found.group() for text in written if (found := _CONTEXT.search(text))), "")
+
+
+def _with_less_results(turn: ReplyTurn, excess: int) -> ReplyTurn:
     """A reply that used many tools can outgrow the model by itself. Its first results go first."""
     steps = []
     for step in turn.steps[:-1]:
@@ -198,4 +218,26 @@ def _without_early_results(turn: ReplyTurn, excess: int) -> ReplyTurn:
             excess -= before - len(outcomes) * tokens.of_text(LEFT_OUT)
             step = replace(step, outcomes=outcomes)
         steps.append(step)
-    return ReplyTurn([*steps, turn.steps[-1]])
+    last = turn.steps[-1]
+    return ReplyTurn([*steps, _with_shorter_results(last, excess) if excess > 0 else last])
+
+
+def _with_shorter_results(step: Step, excess: int) -> Step:
+    """The model has just asked for these, so it gets the beginning of each. The longest are cut first."""
+    sizes = sorted(tokens.of_block(outcome.blocks[0]) for outcome in step.outcomes)
+    room, limit = max(sum(sizes) - excess, 0), 0
+    for number, size in enumerate(sizes):
+        limit = room // (len(sizes) - number)
+        if size > limit:
+            break
+        room -= size
+    outcomes = [
+        replace(outcome, blocks=[_beginning(outcome.blocks[0], max(limit, SMALLEST_RESULT)), *outcome.blocks[1:]])
+        for outcome in step.outcomes
+    ]
+    return replace(step, outcomes=outcomes)
+
+
+def _beginning(text: Text, limit: int) -> Text:
+    size, room = tokens.of_text(text.text), limit - tokens.of_text(CUT)
+    return text if size <= limit else Text(text.text[: int(len(text.text) * room / size)] + CUT)

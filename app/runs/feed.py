@@ -7,6 +7,7 @@ from collections.abc import AsyncIterator, Callable
 
 FRAME_SECONDS = 1 / 60  # screens cannot show text more often than this
 QUIET_SECONDS = 15  # proxies cut a connection that says nothing for too long, and models can think for minutes
+MOST_WAITING = 4_000_000  # characters kept for one browser that does not read them
 STILL_HERE = ": still here\n\n"  # a comment, which readers of server-sent events skip
 
 
@@ -15,7 +16,7 @@ class Feed:
 
     def __init__(self, snapshot: Callable[[], dict]):
         self._snapshot = snapshot
-        self._watchers: set[asyncio.Queue[str | None]] = set()
+        self._watchers: set[_Watcher] = set()
         self._waiting: dict[tuple[uuid.UUID, int], list[str]] = {}
         self._timer: asyncio.TimerHandle | None = None
         self._flushed_at = 0.0
@@ -41,19 +42,23 @@ class Feed:
         self.send({"type": "end"})
         self.closed = True
         for watcher in self._watchers:
-            watcher.put_nowait(None)
+            watcher.end()
 
     async def watch(self) -> AsyncIterator[str]:
-        """Server-sent events: everything so far as one snapshot, then what follows."""
+        """Server-sent events: everything so far as one snapshot, then what follows.
+
+        For a browser that is too slow, or gone without a word, this stops without the end frame. When it
+        connects again, one snapshot has all that it missed.
+        """
         self._flush()
-        watcher: asyncio.Queue[str | None] = asyncio.Queue()
-        watcher.put_nowait(_event(self._snapshot()))
+        watcher = _Watcher()
+        watcher.put(_event(self._snapshot()))
         if self.closed:
-            watcher.put_nowait(_event({"type": "end"}))
-            watcher.put_nowait(None)
+            watcher.put(_event({"type": "end"}))
+            watcher.end()
         self._watchers.add(watcher)
         try:
-            while (event := await _next(watcher)) is not None:
+            while (event := await watcher.next()) is not None:
                 yield event
         finally:
             self._watchers.discard(watcher)
@@ -72,16 +77,39 @@ class Feed:
     def _deliver(self, frame: dict) -> None:
         if self._watchers:
             event = _event(frame)
-            for watcher in self._watchers:
-                watcher.put_nowait(event)
+            for watcher in list(self._watchers):
+                watcher.put(event)
+                if watcher.size > MOST_WAITING:
+                    watcher.give_up()
+                    self._watchers.discard(watcher)
 
 
-async def _next(watcher: asyncio.Queue[str | None]) -> str | None:
-    try:
-        async with asyncio.timeout(QUIET_SECONDS):
-            return await watcher.get()
-    except TimeoutError:
-        return STILL_HERE
+class _Watcher:
+    """What one browser still has to get."""
+
+    def __init__(self) -> None:
+        self.size = 0  # characters
+        self._events: asyncio.Queue[str | None] = asyncio.Queue()
+
+    def put(self, event: str) -> None:
+        self.size += len(event)
+        self._events.put_nowait(event)
+
+    def end(self) -> None:
+        self._events.put_nowait(None)
+
+    def give_up(self) -> None:
+        self._events = asyncio.Queue()
+        self.end()
+
+    async def next(self) -> str | None:
+        try:
+            async with asyncio.timeout(QUIET_SECONDS):
+                event = await self._events.get()
+        except TimeoutError:
+            return STILL_HERE
+        self.size -= len(event or "")
+        return event
 
 
 def _event(frame: dict) -> str:

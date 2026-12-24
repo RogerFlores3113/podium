@@ -78,7 +78,7 @@ class Database:
             self.reader = _sqlite_engine(url, begin="BEGIN DEFERRED", pool_size=4, read_only=True)
             self.writer = _sqlite_engine(url, begin="BEGIN IMMEDIATE", pool_size=1, read_only=False)
         else:
-            self.reader = self.writer = create_async_engine(url, pool_pre_ping=True)
+            self.reader = self.writer = _engine(url, pool_pre_ping=True)
         self._read = async_sessionmaker(self.reader, expire_on_commit=False)
         self._write = async_sessionmaker(self.writer, expire_on_commit=False)
 
@@ -99,8 +99,13 @@ class Database:
             await self.writer.dispose()
 
 
+def _engine(url: str, **options) -> AsyncEngine:
+    """Its errors do not quote the values of a statement. They go to the log, and the values are chats and files."""
+    return create_async_engine(url, hide_parameters=True, **options)
+
+
 def _sqlite_engine(url: str, *, begin: str, pool_size: int, read_only: bool) -> AsyncEngine:
-    engine = create_async_engine(url, pool_size=pool_size, max_overflow=0, pool_timeout=60)
+    engine = _engine(url, pool_size=pool_size, max_overflow=0, pool_timeout=60)
 
     @event.listens_for(engine.sync_engine, "connect")
     def configure(connection, _record):

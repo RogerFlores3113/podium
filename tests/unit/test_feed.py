@@ -88,6 +88,30 @@ async def test_a_silent_model_does_not_make_the_connection_look_dead(monkeypatch
     assert "at last" in await anext(watching)
 
 
+async def test_a_browser_that_reads_nothing_is_let_go_and_gets_everything_when_it_comes_back(monkeypatch):
+    monkeypatch.setattr(feeds, "MOST_WAITING", 1_000)
+    shown = []
+    feed = Feed(lambda: {"type": "snapshot", "text": "".join(shown)})
+    stuck = feed.watch()
+    await anext(stuck)
+    for _ in range(100):
+        shown.append("x" * 50)
+        feed.send({"type": "text", "text": "x" * 50})
+    assert feed._watchers == set()
+    assert [event async for event in stuck] == [], "without the end frame, so the browser connects again"
+    feed.close()
+    assert [frame["type"] for frame in await everything(feed)] == ["snapshot", "end"]
+
+
+async def test_a_browser_that_is_slow_at_the_beginning_still_gets_what_came_meanwhile():
+    feed = a_feed()
+    watching = feed.watch()
+    await anext(watching)
+    feed.send({"type": "part"})
+    feed.close()
+    assert [json.loads(event.removeprefix("data: "))["type"] async for event in watching] == ["part", "end"]
+
+
 async def test_a_watcher_that_leaves_is_forgotten():
     feed = a_feed()
     watching = feed.watch()

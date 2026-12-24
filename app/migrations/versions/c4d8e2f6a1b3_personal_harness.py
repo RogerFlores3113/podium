@@ -19,6 +19,8 @@ import sqlalchemy as sa
 from alembic import op
 from sqlalchemy.dialects.postgresql import JSONB
 
+from app.runs.parts import storable
+
 revision = "c4d8e2f6a1b3"
 down_revision = "e7f3a1b9c042"
 branch_labels = None
@@ -26,6 +28,8 @@ depends_on = None
 
 OLD_EMBEDDING_MODEL = "openai/text-embedding-3-small"
 BATCH = 500
+# The same as in app/search.py on the day of this migration.
+SEARCHED = "to_tsvector('simple', translate(left(content, 200000), './@_?=&#+~<>-:', '              '))"
 
 TOOL_NAMES = {
     "document_search": "search_files",
@@ -281,9 +285,7 @@ def _move_documents() -> None:
     op.create_table(
         "chunks",
         sa.Column("id", sa.BigInteger(), autoincrement=True, nullable=False),
-        _uuid(
-            "file_id", sa.ForeignKey("files.id", ondelete="CASCADE", name="chunks_file_id_fkey"), nullable=False
-        ),
+        _uuid("file_id", sa.ForeignKey("files.id", ondelete="CASCADE", name="chunks_file_id_fkey"), nullable=False),
         _owner(),
         sa.Column("content", sa.Text(), nullable=False),
         sa.Column("chunk_index", sa.Integer(), nullable=False),
@@ -309,9 +311,7 @@ def _move_documents() -> None:
         last = rows[-1].id
     op.create_index("ix_chunks_file_id", "chunks", ["file_id"])
     op.create_index("ix_chunks_user_id", "chunks", ["user_id"])
-    op.execute(
-        "CREATE INDEX ix_chunks_fts ON chunks USING gin (to_tsvector('simple', left(content, 200000)))"
-    )
+    op.execute(f"CREATE INDEX ix_chunks_fts ON chunks USING gin ({SEARCHED})")
     op.drop_table("old_chunks")
     op.drop_table("documents")
 
@@ -393,10 +393,7 @@ def _move_messages() -> None:
             )
     op.create_index("ix_messages_conversation_id", "messages", ["conversation_id"])
     op.create_index("ix_messages_parent_id", "messages", ["parent_id"])
-    op.execute(
-        "CREATE INDEX ix_messages_fts ON messages USING gin (to_tsvector('simple', left(content, 200000))) "
-        "WHERE status <> 'running'"
-    )
+    op.execute(f"CREATE INDEX ix_messages_fts ON messages USING gin ({SEARCHED}) WHERE status <> 'running'")
     op.drop_table("old_messages")
 
 
@@ -407,10 +404,11 @@ def fold(rows: list[dict]) -> list[dict]:
     result. Here they become the parts of a single reply.
     """
     messages: list[dict] = []
-    waiting: dict[str, dict] = {}  # tool parts whose result has not come yet, by call id
+    waiting: list[dict] = []  # tool parts of the last model call. Some servers give several calls the same id
     for row in rows:
         if row["role"] == "tool":
-            if part := waiting.pop(row["tool_call_id"], None):
+            if part := next((part for part in waiting if part["id"] == row["tool_call_id"]), None):
+                waiting.remove(part)
                 part |= {"status": "done", "output": row["content"]}
             continue
         reply = messages[-1] if messages and messages[-1]["role"] == row["role"] == "assistant" else None
@@ -435,10 +433,8 @@ def fold(rows: list[dict]) -> list[dict]:
         if row["content"]:
             reply["parts"].append({"type": "text", "text": row["content"], "step": step})
             reply["content"] = "\n\n".join(filter(None, [reply["content"], row["content"]]))
-        for call in row["tool_calls"] or []:
-            part = _tool_part(call, step)
-            reply["parts"].append(part)
-            waiting[part["id"]] = part
+        waiting = [_tool_part(call, step) for call in row["tool_calls"] or []]
+        reply["parts"] += waiting
         reply["finished_at"] = row["created_at"]
     return messages
 
@@ -446,7 +442,8 @@ def fold(rows: list[dict]) -> list[dict]:
 def _tool_part(call: dict, step: int) -> dict:
     function = call.get("function") or {}
     try:
-        arguments = json.loads(function.get("arguments") or "{}")
+        # Until now this was one text. Taken apart, it can hold values that Postgres refuses.
+        arguments = storable(json.loads(function.get("arguments") or "{}"))
     except ValueError:
         arguments = {}
     name = function.get("name") or "tool"

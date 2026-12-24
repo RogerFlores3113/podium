@@ -1,10 +1,11 @@
 """What is cleared away, and what is not."""
 
 import time
+import uuid
 from datetime import timedelta
 
 import pytest
-from sqlalchemy import select
+from sqlalchemy import select, text, update
 
 from app import housekeeping
 from app.config import settings
@@ -42,6 +43,34 @@ async def test_temporary_and_empty_chats_go_after_a_day_with_their_files(runtime
     assert await names(runtime, File.name) == set()
     with pytest.raises(FileNotFoundError):
         await runtime.storage.get(path)
+
+
+async def test_a_chat_that_is_kept_at_the_last_moment_stays(runtime, monkeypatch):
+    old = now() - timedelta(hours=25)
+    await add(runtime, Conversation(user_id="local", title="kept", temporary=True, leaf_id=new_id(), updated_at=old))
+
+    async def keep_it(*_about):
+        async with runtime.db.write() as session:
+            await session.execute(update(Conversation).values(temporary=False))
+
+    monkeypatch.setattr("app.services.files.delete_with_contents", keep_it)
+    await housekeeping.clean_up(runtime)
+    assert await names(runtime, Conversation.title) == {"kept"}
+
+
+async def test_no_word_of_a_deleted_chat_stays_in_the_database_file(runtime):
+    if not runtime.db.is_sqlite:
+        pytest.skip("Postgres tidies up by itself")
+    old = now() - timedelta(hours=25)
+    chat = Conversation(id=new_id(), user_id="local", temporary=True, leaf_id=new_id(), updated_at=old)
+    said = Message(conversation_id=chat.id, user_id="local", role="user", content="zebrafish")
+    await add(runtime, chat, said)
+    await add(runtime, Conversation(id=uuid.UUID(int=1), user_id="local", leaf_id=new_id()))
+    await add(runtime, Message(conversation_id=uuid.UUID(int=1), user_id="local", role="user", content="kept"))
+    await housekeeping.clean_up(runtime)
+    async with runtime.db.read() as session:
+        index = b"".join(await session.scalars(text("SELECT block FROM messages_fts_data")))
+    assert b"kept" in index and b"zebrafish" not in index
 
 
 async def test_only_sign_ins_that_ended_are_dropped(runtime):

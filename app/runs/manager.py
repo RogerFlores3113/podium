@@ -20,7 +20,7 @@ from app.providers.base import Block, ModelInfo, Target
 from app.providers.profiles import responses_profile
 from app.runs import context
 from app.runs.feed import Feed
-from app.runs.parts import UserPart, file_ids, message_out, plain_text
+from app.runs.parts import UserPart, file_ids, message_out, plain_text, settled, storable
 from app.runs.reply import Brief, Reply
 from app.runs.titles import title_for
 from app.runtime import Runtime
@@ -32,6 +32,9 @@ from app.tools.base import Tool, ToolScope
 logger = logging.getLogger(__name__)
 
 SAVE_SECONDS = 2  # how much of a reply a crash can lose
+SAVE_AGAIN = (1, 2, 4, 8, 15, 30)  # seconds between the attempts to save a finished reply
+PATIENCE = 5  # seconds a new message waits for the save of the reply before it
+NOT_SAVED = "Podium could not save this reply. Copy it before you leave this page, and check that the disk has room."
 Decision = Literal["allow", "chat", "always", "deny"]
 
 
@@ -120,7 +123,7 @@ class Run:
         self.options = options
         self.settings = settings
         self.feed = Feed(self._snapshot)
-        self.answering = True
+        self.saved = asyncio.Event()  # set when nothing more is written into the replies
         self.replies = [
             Reply(runtime, message, self.feed, partial(self._brief, order), partial(self._ask, message.id))
             for message, order in zip(replies, orders, strict=True)
@@ -130,6 +133,15 @@ class Run:
         self._tasks: list[asyncio.Task] = []
         self._naming: asyncio.Task | None = None
         self._stopped: str | None = None
+
+    @property
+    def answering(self) -> bool:
+        return not self.saved.is_set()
+
+    @property
+    def written(self) -> bool:
+        """Every reply has ended. The last words may still have to be saved."""
+        return all(reply.message.status != "running" for reply in self.replies)
 
     @property
     def waiting(self) -> bool:
@@ -148,6 +160,11 @@ class Run:
         """A new message matters more, above all to a model that answers one request at a time."""
         if self._naming:
             self._naming.cancel()
+
+    def rename(self, title: str) -> None:
+        """Who watches sees the new name at once, and who comes later does not get the old one."""
+        self.chat.title = title
+        self.feed.send({"type": "title", "chat_id": str(self.chat.id), "title": title})
 
     async def answer(self, message_id: uuid.UUID, index: int, decision: Decision) -> None:
         question = self._questions.get((message_id, index))
@@ -192,8 +209,8 @@ class Run:
         await asyncio.wait([saver])  # only then is it known what it could not save
         for reply in self.replies:
             reply.end(self._stopped or "stopped")  # one that was stopped before it began
-        await self._save()
-        self.answering = False
+        await self._save_to_the_end()
+        self.saved.set()
         if not self._stopped:
             self._naming = asyncio.create_task(self._name_chat())
             await asyncio.wait([self._naming])
@@ -268,7 +285,7 @@ class Run:
             current.settings = current.settings | {"titled": True}
             current.title = title or current.title
         if title:
-            self.feed.send({"type": "title", "chat_id": str(chat.id), "title": title})
+            self.rename(title)
 
     def _snapshot(self) -> dict:
         messages = [message_out(message) for message in (*self.path[-1:], *(reply.message for reply in self.replies))]
@@ -284,6 +301,22 @@ class Run:
                 await self._save()
             except Exception:
                 logger.exception("A reply could not be saved yet")
+
+    async def _save_to_the_end(self) -> None:
+        """Nothing else has the finished replies, and a full disk or a busy database can be better in a moment."""
+        for pause in SAVE_AGAIN:
+            try:
+                return await self._save()
+            except Exception:
+                logger.exception("A finished reply could not be saved yet")
+                await asyncio.sleep(pause)
+        try:
+            await self._save()
+        except Exception:
+            for message in (reply.message for reply in self.replies):
+                message.status, message.error = "error", {"kind": "not_saved", "message": NOT_SAVED, "detail": ""}
+                self.feed.send({"type": "message", "message": message_out(message)})
+            raise
 
     async def _save(self) -> None:
         changed = [reply for reply in self.replies if reply.dirty]
@@ -313,7 +346,8 @@ class RunManager:
         self._runtime = runtime
         self._runs: dict[uuid.UUID, Run] = {}
         self._tasks: set[asyncio.Task] = set()
-        self._starting: set[uuid.UUID] = set()  # chats whose run is being set up
+        # Runs that are being set up, by person and chat, with the id of their first reply.
+        self._starting: dict[tuple[Identity, uuid.UUID], tuple[uuid.UUID, asyncio.Task[Run]]] = {}
         self._closing = False
 
     async def start(self, me: Identity, wanted: NewRun) -> Run:
@@ -321,32 +355,29 @@ class RunManager:
         if self._closing:
             raise Problem(503, "closing", "Podium is closing. Start it again to go on.")
         first = wanted.replies[0].id
-        for run in self._runs.values():
-            if run.chat.id != wanted.chat_id:
-                continue
-            if run.replies[0].message.id == first and run.me == me:
+        for run in self.of_chat(me, wanted.chat_id):
+            if run.replies[0].message.id == first:
                 return run  # the same request again, after a lost connection
             if run.answering:
-                raise _busy()
+                await _until_saved(run)
+                return await self.start(me, wanted)
             run.stop_naming()
-        if wanted.chat_id in self._starting:
+        place = me, wanted.chat_id
+        if place not in self._starting:
+            self._starting[place] = first, asyncio.create_task(self._begin(me, wanted))
+        begun, beginning = self._starting[place]
+        if begun != first:
             raise _busy()
-        self._starting.add(wanted.chat_id)
-        try:
-            run = await self._set_up(me, wanted)
-            self._runs[run.id] = run
-        finally:
-            self._starting.discard(wanted.chat_id)
-        task = asyncio.create_task(self._carry(run))
-        self._tasks.add(task)
-        task.add_done_callback(self._tasks.discard)
-        return run
+        return await asyncio.shield(beginning)
 
     def get(self, me: Identity, run_id: uuid.UUID) -> Run:
         run = self._runs.get(run_id)
         if run is None or run.me != me:
             raise not_found("run")
         return run
+
+    def of_chat(self, me: Identity, chat_id: uuid.UUID) -> list[Run]:
+        return [run for run in self._runs.values() if run.me == me and run.chat.id == chat_id]
 
     def active(self, me: Identity) -> list[Run]:
         return [run for run in self._runs.values() if run.me == me and run.answering]
@@ -369,9 +400,20 @@ class RunManager:
     async def sweep(self) -> None:
         """Replies that a crash left unfinished. Nobody is working on them any more."""
         async with self._runtime.db.write() as session:
-            await session.execute(
-                update(Message).where(Message.status == "running").values(status="interrupted", finished_at=now())
-            )
+            for message in await session.scalars(select(Message).where(Message.status == "running")):
+                message.status, message.finished_at = "interrupted", now()
+                message.parts = settled(message.parts)
+
+    async def _begin(self, me: Identity, wanted: NewRun) -> Run:
+        try:
+            run = await self._set_up(me, wanted)
+            self._runs[run.id] = run
+        finally:
+            del self._starting[me, wanted.chat_id]
+        task = asyncio.create_task(self._carry(run))
+        self._tasks.add(task)
+        task.add_done_callback(self._tasks.discard)
+        return run
 
     async def _carry(self, run: Run) -> None:
         try:
@@ -380,6 +422,7 @@ class RunManager:
             logger.exception("A run failed")
             run.feed.close()
         finally:
+            run.saved.set()
             del self._runs[run.id]
 
     async def _set_up(self, me: Identity, wanted: NewRun) -> Run:
@@ -432,7 +475,7 @@ class RunManager:
     async def _new_message(
         self, session, me: Identity, chat: Conversation, path: list[Message], wanted: NewRun, settings: UserSettings
     ) -> Message:
-        parts = [part.model_dump(mode="json") for part in wanted.message.parts]
+        parts = [storable(part.model_dump(mode="json")) for part in wanted.message.parts]
         attached = await files.get_files(session, me.user_id, file_ids(parts))
         for index, part in enumerate(parts):
             if part["type"] == "file":
@@ -467,6 +510,17 @@ class RunManager:
 def _yes_for(tool: Tool) -> str:
     """What a yes for the whole chat covers: this tool, and only as long as it stays the same."""
     return f"{tool.name}@{tool.version}" if tool.version else tool.name
+
+
+async def _until_saved(run: Run) -> None:
+    """A browser sends the next message as soon as it has the last word, a moment before that is saved."""
+    if not run.written:
+        raise _busy()
+    try:
+        async with asyncio.timeout(PATIENCE):
+            await run.saved.wait()
+    except TimeoutError:
+        raise _busy() from None
 
 
 def _busy() -> Problem:

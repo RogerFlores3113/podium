@@ -1,13 +1,15 @@
 """Chats over HTTP: listing, changing, branching, deleting, searching."""
 
+import time
 import uuid
 from datetime import timedelta
 
 import pytest
-from sqlalchemy import select
+from sqlalchemy import insert, select, update
 
 from app.db import new_id, now
 from app.models import Chunk, Conversation, File, Message, Project
+from app.services import chats
 
 
 @pytest.fixture
@@ -91,6 +93,33 @@ async def test_the_list_goes_on_where_the_last_page_ended(client, write):
     assert not rest.json()["more"]
 
 
+async def test_chats_of_the_same_moment_are_not_lost_between_two_pages(client, runtime):
+    moment = now()
+    async with runtime.db.write() as session:
+        for number in range(5):
+            session.add(Conversation(user_id="local", title=str(number), leaf_id=new_id(), updated_at=moment))
+        earlier = moment - timedelta(minutes=1)
+        session.add(Conversation(user_id="local", title="earlier", leaf_id=new_id(), updated_at=earlier))
+    first = (await client.get("/api/chats", params={"limit": 2})).json()
+    rest = await client.get("/api/chats", params={"limit": 2, "before": first["chats"][-1]["updated_at"]})
+    assert {chat["title"] for chat in first["chats"]} == set("01234") and first["more"]
+    assert [chat["title"] for chat in rest.json()["chats"]] == ["earlier"]
+
+
+async def test_a_reply_nobody_works_on_any_more_is_not_shown_as_running(client, write, runtime):
+    chat = await write("question", "half an ans")
+    waiting = {"type": "tool", "id": "1", "name": "send", "status": "approval", "step": 0}
+    async with runtime.db.write() as session:
+        reply = update(Message).where(Message.id == chat.leaf_id)
+        await session.execute(reply.values(status="running", parts=[waiting]))
+    [_, reply] = (await client.get(f"/api/chats/{chat.id}")).json()["messages"]
+    assert (reply["status"], reply["parts"][0]["status"]) == ("interrupted", "stopped")
+    copy = (await client.post(f"/api/chats/{chat.id}/copy", json={"message_id": str(chat.leaf_id)})).json()
+    async with runtime.db.read() as session:
+        copied = await session.scalar(select(Message).where(Message.id == uuid.UUID(copy["leaf_id"])))
+    assert (copied.status, copied.parts[0]["status"]) == ("interrupted", "stopped")
+
+
 async def test_a_chat_comes_with_every_message_of_every_branch(client, write, runtime):
     chat = await write("question", "answer")
     async with runtime.db.write() as session:
@@ -150,13 +179,13 @@ async def test_a_temporary_chat_can_be_kept_but_not_the_other_way_round(client, 
 
 
 async def test_many_chats_move_at_once_and_only_into_ones_own_project(client, write, runtime):
-    chats = [await write("a"), await write("b")]
+    mine = [await write("a"), await write("b")]
     theirs = await write("theirs", user="someone-else")
     async with runtime.db.write() as session:
         project = Project(user_id="local", name="Bread")
         foreign = Project(user_id="someone-else", name="Theirs")
         session.add_all([project, foreign])
-    ids = [str(chat.id) for chat in [*chats, theirs]]
+    ids = [str(chat.id) for chat in [*mine, theirs]]
     moved = await client.post("/api/chats/change", json={"ids": ids, "project_id": str(project.id)})
     assert moved.status_code == 204
     assert await titles(client, project_id=str(project.id)) == ([], ["b", "a"])
@@ -212,6 +241,22 @@ async def test_a_copy_holds_the_branch_up_to_the_message_and_its_own_files(clien
         assert [chunk.content for chunk in await session.scalars(select(Chunk))] == ["flour"]
 
 
+async def test_copying_a_long_chat_does_not_hold_up_the_others(client, write, runtime):
+    chat = await write("one")
+    ids = [chat.leaf_id, *(new_id() for _ in range(3_000))]
+    rows = [
+        {"id": id, "parent_id": parent, "conversation_id": chat.id, "user_id": "local", "role": "user", "content": "x"}
+        for parent, id in zip(ids, ids[1:], strict=False)
+    ]
+    async with runtime.db.write() as session:
+        await session.execute(insert(Message), rows)
+    began = time.perf_counter()
+    copy = (await client.post(f"/api/chats/{chat.id}/copy", json={"message_id": str(ids[-1])})).json()
+    assert time.perf_counter() - began < 1.5
+    async with runtime.db.read() as session:
+        assert len(await chats.branch(session, uuid.UUID(copy["id"]), uuid.UUID(copy["leaf_id"]))) == 3_001
+
+
 async def test_a_temporary_chat_is_not_copied(client, write):
     chat = await write("one", temporary=True)
     refused = await client.post(f"/api/chats/{chat.id}/copy", json={"message_id": str(chat.leaf_id)})
@@ -233,7 +278,7 @@ async def test_search_finds_titles_and_words_also_in_the_archive(client, write):
     assert [chat["title"] for chat in by_title["chats"]] == ["Sourdough bread"]
 
 
-@pytest.mark.parametrize("typed", ["", "   ", "%", "'\"*()"])
+@pytest.mark.parametrize("typed", ["", "   ", "%", "'\"*()", "\x00", "x\x00y"])
 async def test_searching_for_nothing_finds_nothing(client, write, typed):
     await write("100 percent")
     assert (await client.get("/api/search", params={"q": typed})).json() == {"chats": [], "messages": []}

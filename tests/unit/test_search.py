@@ -1,5 +1,7 @@
 """Finding messages and file passages by their words."""
 
+import unicodedata
+
 import pytest
 from sqlalchemy import delete, text, update
 
@@ -52,6 +54,36 @@ async def test_text_without_words_finds_nothing(db, typed):
 async def test_search_operators_are_plain_text(db, typed):
     await chat_with(db, "say not bread and x drop")
     assert await snippets(db, typed)
+
+
+@pytest.mark.parametrize(
+    ("content", "typed"),
+    [
+        ("see example.com for it", "example.com"),
+        ("see https://github.com/foo/bar for it", "foo"),
+        ("open app/runs/feed.py now", "feed.py"),
+        ("write to jo@example.com", "jo@example.com"),
+        ("pi is 3.14 or so", "3.14"),
+        ("use a <title> here", "title"),
+        ("यह हिन्दी है", "हिन्दी"),
+        ("a long résumé", unicodedata.normalize("NFD", "résumé")),
+    ],
+)
+async def test_addresses_numbers_and_every_script_are_found(db, content, typed):
+    await chat_with(db, content)
+    [found] = await snippets(db, typed)
+    assert HIT_START in found
+
+
+MANY_WORDS = " ".join(f"w{number}" for number in range(20_000))
+
+
+@pytest.mark.parametrize("typed", ["w" * 5_000, MANY_WORDS, "a\x00b", "\ud83d x"])
+async def test_a_search_with_anything_in_it_is_answered(db, typed):
+    await chat_with(db, "anything")
+    async with db.read() as session:
+        assert await find_messages(session, "local", typed) == []
+        assert await find_chunks(session, "local", typed) == []
 
 
 async def test_other_peoples_and_temporary_chats_are_never_found(db):

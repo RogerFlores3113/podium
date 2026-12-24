@@ -5,8 +5,9 @@ from datetime import UTC, datetime, timedelta, timezone
 
 import pytest
 from sqlalchemy import func, select
+from sqlalchemy.exc import IntegrityError
 
-from app.db import now
+from app.db import new_id, now
 from app.models import Conversation, Message
 
 
@@ -77,6 +78,14 @@ async def test_deleting_a_very_long_chat_deletes_every_message(db):
         await session.delete(await session.get(Conversation, chat.id))
     async with db.read() as session:
         assert await session.scalar(select(func.count()).select_from(Message)) == 0
+
+
+async def test_a_failure_does_not_repeat_what_a_message_said(db):
+    """Failures go to the log file, also those about temporary chats."""
+    with pytest.raises(IntegrityError) as failure:
+        async with db.write() as session:
+            session.add(message(Conversation(id=new_id(), user_id="local"), "my secret diary"))
+    assert "diary" not in str(failure.value)
 
 
 async def test_now_knows_its_time_zone():

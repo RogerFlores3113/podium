@@ -30,6 +30,7 @@ from app.providers.base import (
     Usage,
     UserTurn,
 )
+from app.runs import context, tokens
 from app.runs.manager import NewChat, NewMessage, NewReply, NewRun, RunOptions
 from app.runs.parts import MessageOut
 from app.runs.reply import MAX_RESULT
@@ -285,6 +286,82 @@ async def test_closing_podium_saves_the_reply_as_cut_off(chat, model, runtime):
     assert (saved.status, saved.content) == ("interrupted", "half")
 
 
+def failing(times: int, write):
+    """A database that refuses to be written to, so many times."""
+    failures = iter([OSError("disk full")] * times)
+
+    def write_or_fail():
+        if failure := next(failures, None):
+            raise failure
+        return write()
+
+    return write_or_fail
+
+
+async def test_the_last_save_is_tried_again_so_a_finished_reply_is_not_lost(chat, model, runtime, monkeypatch, caplog):
+    monkeypatch.setattr("app.runs.manager.SAVE_AGAIN", (0, 0, 0))
+    model.will(TextDelta("Hello"), Done("stop"))
+    run = await chat.start("Hi")
+    monkeypatch.setattr(runtime.db, "write", failing(2, runtime.db.write))
+    reply = (await follow(run))[str(run.replies[0].message.id)]
+    saved = (await chat.saved())[-1]
+    assert (reply["status"], saved.status, saved.content) == ("complete", "complete", "Hello")
+    assert "disk full" in caplog.text
+
+
+async def test_the_person_is_told_when_a_reply_cannot_be_saved_at_all(chat, model, runtime, monkeypatch):
+    monkeypatch.setattr("app.runs.manager.SAVE_AGAIN", (0,))
+    model.will(TextDelta("Hello"), Done("stop"))
+    run = await chat.start("Hi")
+    monkeypatch.setattr(runtime.db, "write", failing(9, runtime.db.write))
+    reply = (await follow(run))[str(run.replies[0].message.id)]
+    assert (reply["status"], reply["error"]["kind"]) == ("error", "not_saved")
+    assert reply["parts"][0]["text"] == "Hello", "there is still something to copy"
+
+
+async def test_the_next_message_waits_for_the_last_save_instead_of_being_refused(chat, model):
+    model.will(TextDelta("Hello"), Done("stop"))
+    run = await chat.start("Hi")
+    async for event in run.feed.watch():
+        if json.loads(event.removeprefix("data: "))["type"] == "message":
+            break  # a browser sends what is waiting as soon as it has this
+    await chat.say("And?")
+    assert [message.status for message in await chat.saved()] == ["complete"] * 4
+
+
+async def test_a_question_that_waited_in_a_crash_is_not_asked_for_ever(chat, model, offer, runtime):
+    offer(tool("send", "sent", rule="ask"))
+    will_call(model, "send")
+    run = await chat.start("Send it")
+    await until(lambda: run.waiting)
+    await run._save()
+    await runtime.runs.sweep()
+    assert (await chat.saved())[-1].parts[0]["status"] == "stopped"
+    run.stop()
+    await follow(run)
+
+
+# ---- what cannot be stored as it came ----
+
+
+async def test_a_character_that_comes_in_two_halves_is_put_together(chat, model):
+    model.will(TextDelta("Hi \ud83d"), TextDelta("\ude00 there"), Done("stop"))
+    reply = await chat.say("Hi")
+    assert reply["parts"][0]["text"] == (await chat.saved())[-1].content == "Hi \U0001f600 there"
+
+
+async def test_a_reply_is_saved_whatever_signs_are_in_it(chat, model, offer):
+    offer(tool("look", "a\x00b \udc00"))
+    model.will(ToolCallReady("1", "look", {"n": float("nan"), "\x00": "\ud83d"}), Done("tools", replay=["\x00"]))
+    model.will(TextDelta("x\x00y"), Done("stop"))
+    run = await chat.start("zero \x00")
+    frames = "".join([event async for event in run.feed.watch()])
+    assert "NaN" not in frames and frames.encode()
+    question, saved = await chat.saved()
+    assert (question.content, saved.status, saved.content) == ("zero ", "complete", "xy")
+    assert (saved.parts[0]["input"], saved.parts[0]["output"]) == ({"n": None, "": "\ufffd"}, "ab \ufffd")
+
+
 # ---- failures ----
 
 
@@ -352,6 +429,20 @@ async def test_the_reader_is_told_what_a_small_model_did_not_see(chat, model, ru
     notice = reply["parts"][0]
     assert notice["type"] == "notice" and notice["kind"] == "left_out"
     assert "longer than Small can read" in notice["text"]
+
+
+async def test_the_reader_is_told_the_last_number_when_the_model_reads_even_less(chat, model):
+    for number in range(6):
+        model.will(TextDelta("a" * 2_000), Done("stop"))
+        await chat.say(f"{number}" * 2_000)
+    model.requests.clear()
+    for _ in range(2):
+        model.will(ProviderError("context_too_long", "Too long."))
+    model.will(TextDelta("fine"), Done("stop"))
+    reply = await chat.say("last question")
+    left_out = [13 - len(request.turns) for request in model.requests]
+    assert 0 < left_out[1] < left_out[2]
+    assert f"the first {left_out[2]} messages" in reply["parts"][0]["text"]
 
 
 async def test_the_length_limit_is_explained(chat, model):
@@ -450,6 +541,37 @@ async def test_a_very_long_result_is_cut_and_says_so(chat, model, offer):
     assert output.endswith("[Cut here: 5 more characters]")
 
 
+async def test_a_tool_that_gave_nothing_back_has_still_finished(chat, model, offer):
+    offer(tool("look", ""))
+    will_call(model, "look")
+    await chat.say("Go")
+    await chat.say("And?")
+    outcome = model.requests[-1].turns[1].steps[0].outcomes[0]
+    assert (outcome.blocks, outcome.failed) == ([Text("")], False)
+
+
+async def test_a_tool_that_is_cut_off_from_inside_does_not_stop_the_reply(chat, model, offer):
+    offer(tool("look", asyncio.CancelledError("Cancelled by cancel scope 7f")))
+    will_call(model, "look")
+    model.will(TextDelta("It did not work."), Done("stop"))
+    reply = await chat.say("Go")
+    assert (reply["status"], reply["parts"][0]["status"]) == ("complete", "error")
+    assert "cut off" in reply["parts"][0]["output"]
+
+
+async def test_a_result_that_is_larger_than_a_small_model_is_cut_to_fit(chat, model, offer, runtime):
+    async with runtime.db.write() as session:
+        await session.execute(update(Connection).values(models=[{"id": "small", "name": "Small", "context": 8_000}]))
+    offer(tool("read", "word " * 12_000))
+    offer(tool("date", "It is Thursday."))
+    will_call(model, "read", "date")
+    assert (await chat.say("Go"))["status"] == "complete"
+    assert sum(tokens.of_turn(turn) for turn in model.requests[1].turns) < 6_000
+    long, short = [outcome.blocks[0].text for outcome in model.requests[1].turns[-1].steps[-1].outcomes]
+    assert long.startswith("word word") and long.endswith(context.CUT)
+    assert short == "It is Thursday."
+
+
 async def test_pictures_from_a_tool_are_shown_to_the_model_and_the_person(chat, model, offer, runtime):
     circle = await files.add(runtime, "local", "circle.png", PNG)
     offer(tool("draw", ToolResult("a circle", images=[Image(PNG, "image/png")], files=[circle])))
@@ -535,6 +657,17 @@ async def test_calls_that_share_an_id_are_told_apart(chat, model, offer):
     assert len(set(ids)) == 2
 
 
+async def test_an_id_from_an_earlier_step_does_not_take_the_new_call(chat, model, offer):
+    offer(tool("look", "ok"))
+    first, second = ToolCallStarted("call_0", "look"), ToolCallStarted("call_1", "look")
+    model.will(first, ToolCallReady("call_0", "look", {}), second, Done("length"))  # cut off in the second call
+    model.will(first, second, *(ToolCallReady(f"call_{n}", "look", {"n": n}) for n in (0, 1)), Done("tools"))
+    run = await chat.start("Go")
+    await run.runtime.runs.wait(run)
+    calls = [part for part in (await chat.saved())[-1].parts if part["type"] == "tool"]
+    assert [(part["step"], part["input"]) for part in calls] == [(0, {}), (1, {"n": 0}), (1, {"n": 1})]
+
+
 async def test_an_answer_to_nothing_is_an_error(chat, model):
     model.will(asyncio.Event())
     run = await chat.start("Hi")
@@ -599,6 +732,27 @@ async def test_a_refused_field_is_remembered_for_next_time(chat, model, runtime,
             await asyncio.sleep(0.01)
 
 
+async def test_a_reply_that_was_stopped_shows_what_it_cost(chat, model):
+    model.will(Usage(input=1_000, output=1), TextDelta("Hello"), asyncio.Event())
+    run = await chat.start("Hi")
+    await until(lambda: run.replies[0].parts)
+    run.stop()
+    await follow(run)
+    usage = (await chat.saved())[-1].usage
+    assert (usage["input"], usage["context"], usage["cost"]) == (1_000, 1_001, pytest.approx(1_010 / 1e6))
+
+
+async def test_the_speed_counts_only_what_was_written_in_that_time(chat, model, offer):
+    offer(tool("look", "ok"))
+    call = ToolCallReady("1", "look", {})
+    model.will(ToolCallStarted("1", "look"), 0.1, call, Usage(input=1, output=100), Done("tools"))
+    # A thousand tokens of thinking that nobody was shown, before the first word.
+    model.will(TextDelta("a"), 0.1, TextDelta("b"), Usage(input=1, output=1_100, reasoning=1_000), Done("stop"))
+    usage = (await chat.say("Go"))["usage"]
+    assert usage["output"] == 1_200
+    assert 500 < usage["tps"] <= 1_000
+
+
 # ---- the tree ----
 
 
@@ -641,6 +795,31 @@ async def test_the_same_request_twice_is_one_run(chat, model, runtime):
     assert refused.value.kind == "already_sent"
 
 
+async def test_the_same_request_twice_at_the_same_moment_is_one_run(chat, model, runtime):
+    order = NewRun(
+        chat_id=chat.id,
+        message=NewMessage(id=new_id(), parts=[{"type": "text", "text": "Hi"}]),
+        replies=[NewReply(id=new_id(), model=chat.ref)],
+    )
+    first, second = await asyncio.gather(runtime.runs.start(ME, order), runtime.runs.start(ME, order))
+    assert first is second
+    await runtime.runs.wait(first)
+    assert len(await chat.saved()) == 2
+
+
+async def test_a_stranger_cannot_tell_that_a_chat_is_answering(chat, model, runtime):
+    model.will(asyncio.Event())
+    run = await chat.start("Hi")
+    async with runtime.db.write() as session:
+        theirs = Connection(user_id="stranger", name="A", preset="custom", protocol="openai-chat", base_url="http://m")
+        session.add(theirs)
+    chat.ref = ModelRef(connection_id=theirs.id, model_id="small")
+    with pytest.raises(Problem) as refused:
+        await chat.start("Hi", after=None, me=Identity("stranger"))
+    assert refused.value.kind == "not_found"
+    run.stop()
+
+
 async def test_a_chat_that_is_answering_takes_no_second_message(chat, model):
     model.will(asyncio.Event())
     run = await chat.start("Hi")
@@ -674,6 +853,18 @@ async def test_only_a_question_can_be_answered_again(chat):
 
 
 # ---- what the model is told ----
+
+
+async def test_memories_are_still_known_when_the_message_they_came_with_is_left_out(chat, model, runtime):
+    async with runtime.db.write() as session:
+        session.add(Memory(user_id="local", category="fact", content="Has a dog named Miso"))
+        await session.execute(update(Connection).values(models=[{"id": "small", "name": "Small", "context": 4_000}]))
+    for number in range(5):
+        model.will(TextDelta("well " * 700), Done("stop"))
+        await chat.say(f"{number} " * 300)
+    seen = model.requests[-1].turns
+    assert len(seen) < 9
+    assert "Miso" in seen[0].blocks[0].text and texts(model.requests[-1]).count("Miso") == 1
 
 
 def texts(request) -> str:
