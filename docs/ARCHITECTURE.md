@@ -104,3 +104,19 @@ network. It keeps running replies in memory, so exactly one process may serve a 
 - Pages that a model wrote run in a frame without an origin and under a policy that allows no network
   (`frontend/public/preview.html`).
 - Files are read in a separate process with limits and without secrets (`services/extract.py`).
+
+## What keeps it fast
+
+`uv run python -m scripts.measure` shows how much time Podium itself adds, in about a minute and without a key. The
+browser has the same kind of test in `frontend/e2e/performance.spec.ts`.
+
+- One pool of connections to providers stays open, so a message does not wait for a new one.
+- A statement that runs with every message stands ready at the top of its module. Putting one together in Python takes
+  longer than running it.
+- Each statement makes one trip to the thread of SQLite, which the wait for a thread makes the slowest part of it
+  (`_Cursor` in `db.py`). Never open a session inside another one: there are few connections, and one for writing.
+- The messages of the chats used last stay in memory (`RunManager`). Loading a long chat takes longer than all else
+  before a reply.
+- The first load of the interface is smaller than 150 kB. Pages, code colours, formulas and diagrams come when they are
+  needed.
+- While a reply is written, only its last block is parsed and drawn again, once per frame.
