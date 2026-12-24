@@ -8,6 +8,7 @@ import { filesModule } from './files'
 import { memoryModule } from './memory'
 import { modelsModule } from './models'
 import { modulesModule } from './modules'
+import { notifyModule } from './notify'
 import { personalModule } from './personal'
 import { previewModule } from './preview'
 import { projectsModule } from './projects'
@@ -47,6 +48,7 @@ export const builtIn: Module[] = [
   compareModule,
   diagramsModule,
   voiceModule,
+  notifyModule,
   pythonModule,
   shortcutsModule,
   dataModule,
