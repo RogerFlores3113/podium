@@ -412,6 +412,12 @@ async def test_a_file_of_another_chat_is_copied_and_stays_when_that_chat_goes(cl
         assert list(passages) == ["Water the beans in the evening."]
 
 
+async def test_a_file_that_is_used_twice_in_a_chat_is_copied_once(client, place):
+    old, chat = await place("beans.txt"), str(new_id())
+    use = [client.post(f"/api/files/{old['id']}/use", json={"chat_id": chat}) for _ in range(3)]
+    assert len({answer.json()["id"] for answer in await asyncio.gather(*use)} - {old["id"]}) == 1
+
+
 async def test_a_file_that_the_chat_can_reach_is_used_itself(client, runtime):
     project = await save(runtime, Project(user_id="local", name="House"))
     chat = await save(runtime, Conversation(user_id="local", project_id=project.id))

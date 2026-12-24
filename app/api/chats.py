@@ -10,10 +10,10 @@ from sqlalchemy import ColumnElement, and_, select, true, update
 from app.api.deps import App, Me
 from app.db import now
 from app.errors import invalid, not_found
-from app.models import Conversation, File, Message, Project
+from app.models import Conversation, Message, Project
 from app.runs.parts import MessageOut, settled, storable
 from app.search import find_messages
-from app.services import chats, guests
+from app.services import chats
 from app.services.chats import ChatOut
 
 router = APIRouter(tags=["chats"])
@@ -208,8 +208,6 @@ async def copy_chat(chat_id: uuid.UUID, body: Copy, app: App, me: Me) -> ChatOut
         path = await chats.branch(session, chat_id, body.message_id)
         if not path:
             raise not_found("message")
-        sizes = await session.scalars(select(File.size).where(File.conversation_id == chat_id))
-        await guests.check_room(session, me, sum(sizes))
         return await chats.copy_branch(session, chat, path)
 
 

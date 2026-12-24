@@ -35,13 +35,14 @@ async def guest(visitor):
     return visitor
 
 
-async def ask(guest, model_id=None, replies=1, chat_id=None) -> dict:
+async def ask(guest, model_id=None, replies=1, chat_id=None, file=None) -> dict:
     """Asks in a new chat, or in this one. Returns the answer of the server."""
     [connection] = (await guest.get("/api/connections")).json()
     model = {"connection_id": connection["id"], "model_id": model_id or connection["models"][0]["id"]}
+    files = [{"type": "file", "file_id": file["id"]}] if file else []
     body = {
         "chat_id": chat_id or str(uuid.uuid4()),
-        "message": {"id": str(uuid.uuid4()), "parts": [{"type": "text", "text": "Hi"}]},
+        "message": {"id": str(uuid.uuid4()), "parts": [{"type": "text", "text": "Hi"}, *files]},
         "replies": [{"id": str(uuid.uuid4()), "model": model} for _ in range(replies)],
     }
     return await guest.post("/api/runs", json=body)
@@ -114,7 +115,7 @@ async def test_copies_count_like_other_files_of_a_guest(guest, model, monkeypatc
     form = {"files": {"file": ("a.txt", b"12345678")}, "data": {"chat_id": chat_id}}
     file = (await guest.post("/api/files", **form)).json()
     model.will(TextDelta("Hello"), Done("stop"))
-    await ask(guest, chat_id=chat_id)
+    await ask(guest, chat_id=chat_id, file=file)
     [message, _] = (await guest.get(f"/api/chats/{chat_id}")).json()["messages"]
 
     async def copies() -> list[int]:
@@ -128,6 +129,34 @@ async def test_copies_count_like_other_files_of_a_guest(guest, model, monkeypatc
     assert (await guest.post(f"/api/files/{file['id']}/use", json={"chat_id": chat_id})).status_code == 200
     monkeypatch.setattr(guests, "FILES", 24)
     assert await copies() == [200, 200]
+
+
+async def test_a_copied_chat_needs_room_only_for_the_files_it_takes_along(guest, model, monkeypatch):
+    chat_id = str(uuid.uuid4())
+    model.will(TextDelta("Hello"), Done("stop"))
+    await ask(guest, chat_id=chat_id)
+    [message, _] = (await guest.get(f"/api/chats/{chat_id}")).json()["messages"]
+    await guest.post("/api/files", files={"file": ("later.txt", b"12345678")}, data={"chat_id": chat_id})
+    monkeypatch.setattr(guests, "FILES", 10)
+    assert (await guest.post(f"/api/chats/{chat_id}/copy", json={"message_id": message["id"]})).status_code == 200
+
+
+async def test_files_that_come_at_the_same_time_do_not_share_the_last_room(guest, monkeypatch):
+    chat_id = str(uuid.uuid4())
+    form = {"files": {"file": ("a.txt", b"12345678")}, "data": {"chat_id": chat_id}}
+    file = (await guest.post("/api/files", **form)).json()
+
+    async def use(_: int) -> int:
+        body = {"chat_id": str(uuid.uuid4())}
+        return (await guest.post(f"/api/files/{file['id']}/use", json=body)).status_code
+
+    async def add(number: int) -> int:
+        return (await guest.post("/api/files", files={"file": ("b.txt", b"1234567%d" % number)})).status_code
+
+    monkeypatch.setattr(guests, "FILES", 16)
+    assert sorted(await asyncio.gather(*map(use, range(4)))) == [200, 413, 413, 413]
+    monkeypatch.setattr(guests, "FILES", 24)
+    assert sorted(await asyncio.gather(*map(add, range(4)))) == [200, 413, 413, 413]
 
 
 async def test_one_place_cannot_send_guests_without_end(visitor, runtime, monkeypatch):

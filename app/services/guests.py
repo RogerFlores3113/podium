@@ -3,7 +3,7 @@
 from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.auth import Identity, identify, new_guest
+from app.auth import GUEST, Identity, identify, new_guest
 from app.config import settings
 from app.db import Database
 from app.errors import Problem
@@ -52,10 +52,12 @@ async def count_replies(session: AsyncSession, me: Identity, replies: int) -> No
         raise Problem(429, "guest_limit_reached", f"Guests can ask for {most} replies. Sign in to go on.")
 
 
-async def check_room(session: AsyncSession, me: Identity, size: int) -> None:
-    """Refuses a file for which a guest has no room left."""
-    if not me.guest:
+async def check_room(session: AsyncSession, user_id: str, size: int) -> None:
+    """Refuses a file for which a guest has no room left, in the transaction that adds it."""
+    if not user_id.startswith(GUEST):
         return
-    kept = await session.scalar(select(func.coalesce(func.sum(File.size), 0)).where(File.user_id == me.user_id))
+    if session.get_bind().dialect.name == "postgresql":  # or files that come at once would all find the same room
+        await session.execute(select(func.pg_advisory_xact_lock(func.hashtextextended(user_id, 0))))
+    kept = await session.scalar(select(func.coalesce(func.sum(File.size), 0)).where(File.user_id == user_id))
     if kept + size > FILES:
         raise Problem(413, "guest_limit_reached", "Guests can keep 50 MB of files. Sign in to add more.")

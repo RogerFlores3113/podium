@@ -27,7 +27,7 @@ from app.models import Chunk, Conversation, File, Project
 from app.providers.base import Block, Image, ModelInfo, Pdf, Text, framed
 from app.runs import tokens
 from app.runtime import Runtime
-from app.services import chunks, embeddings, extract
+from app.services import chunks, embeddings, extract, guests
 
 logger = logging.getLogger(__name__)
 
@@ -85,8 +85,8 @@ def as_part(file: File) -> dict:
 
 
 async def get_file(session: AsyncSession, user_id: str, file_id: uuid.UUID, hold: bool = False) -> File:
-    """With `hold` nobody can delete it until this transaction ends."""
-    file = await session.get(File, file_id, with_for_update={"read": True} if hold else None)
+    """With `hold` nobody else can hold, change or delete it until this transaction ends."""
+    file = await session.get(File, file_id, with_for_update=hold or None)
     if file is None or file.user_id != user_id:
         raise not_found("file")
     return file
@@ -222,13 +222,17 @@ async def reaches(session: AsyncSession, chat_id: uuid.UUID, file: File) -> bool
 
 
 async def copy_into_chat(session: AsyncSession, file: File, chat_id: uuid.UUID) -> File:
-    """A file goes with the chat it belongs to, so another chat that uses it needs its own."""
+    """A file goes with the chat it belongs to, so another chat that uses it needs its own. One is enough."""
     await _open_chat(session, file.user_id, chat_id)
+    same = (File.conversation_id == chat_id, File.storage_path == file.storage_path, File.name == file.name)
+    if copied := await session.scalar(select(File).where(*same).limit(1)):
+        return copied
     return await copy(session, file, conversation_id=chat_id, project_id=None, created_at=now())
 
 
 async def copy(session: AsyncSession, file: File, **changes) -> File:
     """A new row and its passages for the same contents. The caller holds the file."""
+    await guests.check_room(session, file.user_id, file.size)
     values = {column.key: getattr(file, column.key) for column in File.__table__.columns}
     new = File(**values | {"id": new_id()} | changes)
     session.add(new)
@@ -319,6 +323,7 @@ async def _store(
             await claim(session, path)
             if not await runtime.storage.holds(path):  # the last file that shared them was deleted a moment ago
                 await runtime.storage.put(user_id, data)
+            await guests.check_room(session, user_id, len(data))
             session.add(file)
     except Exception:
         async with runtime.db.write() as session:
