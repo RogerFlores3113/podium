@@ -164,6 +164,25 @@ async def test_removing_a_server_forgets_its_sign_in(runtime, visit):
         assert not [row.key for row in await kept(runtime) if "/tokens/" in row.key]
 
 
+async def test_a_sign_in_does_not_count_for_an_address_that_was_changed_meanwhile(runtime, visit):
+    async with visit() as (server, desk):
+        back = await browse(await runtime.mcp.begin_sign_in("local", server.id, PODIUM, None))
+        await runtime.mcp.change("local", server.id, {"url": "http://127.0.0.1:9/mcp"}, None)
+        with pytest.raises(Problem, match="The address of this server changed. Begin again"):
+            await runtime.mcp.finish_sign_in("local", back)
+        assert not (await runtime.mcp.server("local", server.id)).options.get("signed_in")
+        assert (desk.access, await kept_for(runtime, server)) == ({}, [])
+
+
+async def test_a_sign_in_for_a_server_that_was_removed_meanwhile_leaves_no_tokens(runtime, visit):
+    async with visit() as (server, desk):
+        back = await browse(await runtime.mcp.begin_sign_in("local", server.id, PODIUM, None))
+        await runtime.mcp.remove("local", server.id)
+        with pytest.raises(Problem, match="This tool server does not exist"):
+            await runtime.mcp.finish_sign_in("local", back)
+        assert (desk.access, await kept_for(runtime, server)) == ({}, [])
+
+
 async def test_a_service_that_has_to_know_podium_first_gets_what_the_person_registered(runtime, visit):
     async with visit(takes_new_apps=False) as (server, desk):
         with pytest.raises(Problem, match="Register an app there, and enter its client ID here") as caught:

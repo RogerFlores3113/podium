@@ -8,7 +8,7 @@ from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
 from app.api.deps import App, Me
 from app.mcp import paste, tools
-from app.mcp.hub import Hub
+from app.mcp.hub import Hub, fingerprint
 from app.mcp.tools import Rule
 from app.models import McpServer
 
@@ -42,6 +42,7 @@ class ServerOut(BaseModel):
     args: list[str]
     cwd: str | None
     env_names: list[str]
+    to_confirm: str  # stands for the command, arguments, folder and names of variables as they are here
     url: str | None
     header_names: list[str]
     enabled: bool
@@ -81,7 +82,7 @@ class FoundServer(BaseModel):
     url: str | None
     headers: dict[str, str]
     missing: list[BlankOut]
-    warning: str | None  # what the command could do
+    warning: str | None  # why to look twice before adding it
 
 
 class NewServer(BaseModel):
@@ -98,7 +99,11 @@ class NewServer(BaseModel):
 
 
 class ServerChanges(BaseModel):
-    """Only the fields that are sent are changed. A command that changed has to be confirmed again."""
+    """Only the fields that are sent are changed. A command that changed has to be confirmed again.
+
+    `confirmed` is the `to_confirm` of the server the person was looking at when they agreed to the command,
+    with the changes sent here. If it changed since then in another window, nothing is saved.
+    """
 
     name: Name | None = None
     enabled: bool | None = None
@@ -109,7 +114,7 @@ class ServerChanges(BaseModel):
     url: Address | None = None
     headers: dict[Text, Text | None] | None = Field(None, max_length=100)  # like env
     rules: dict[str, Rule] | None = None  # by the name of the tool
-    confirmed: bool = False
+    confirmed: str | None = None
 
 
 class LogOut(BaseModel):
@@ -204,6 +209,7 @@ def _out(hub: Hub, server: McpServer) -> ServerOut:
         args=server.args,
         cwd=server.cwd,
         env_names=server.options.get("env_names", []),
+        to_confirm=fingerprint(server),
         url=server.url,
         header_names=server.options.get("header_names", []),
         enabled=server.enabled,

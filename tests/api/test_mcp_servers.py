@@ -164,10 +164,12 @@ async def test_a_program_waits_for_the_yes_to_its_command(client, add, until_sta
     assert server["state"] == "needs_ok"
     assert server["message"] == "Podium starts this program after you have confirmed the command."
     assert lines(journal) == []
-    await change(client, server, confirmed=True)
+    await change(client, server, confirmed=server["to_confirm"])
     await until_state(server, "ready")
     changed = await change(client, server, args=[*server["args"], "--more"])
     assert (changed["state"], changed["message"][:20]) == ("needs_ok", "The command changed.")
+    window = client.patch(f"{SERVERS}/{server['id']}", json={"confirmed": server["to_confirm"]})
+    assert (await refusal(window, 409))["kind"] == "changed_meanwhile"
 
 
 async def test_values_are_never_given_back(client, add, until_state, runtime):

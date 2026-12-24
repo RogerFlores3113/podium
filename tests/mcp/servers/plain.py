@@ -51,6 +51,8 @@ def call(number, name: str, arguments: dict, _meta: dict | None = None) -> None:
         return
     if name == "change":
         send(method="notifications/tools/list_changed")
+    if name == "nonsense":
+        return send(id=number, result={"content": "of no known kind"})
     if name == "secret":
         arguments = {"key": os.environ.get("KEY")}
     send(id=number, result={"content": [{"type": "text", "text": json.dumps(arguments)}]})

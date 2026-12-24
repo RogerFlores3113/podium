@@ -5,6 +5,7 @@ to load, so the hub imports them when the first server is used.
 """
 
 import asyncio
+import json
 import logging
 import math
 import random
@@ -25,6 +26,7 @@ from mcp.client.sse import sse_client
 from mcp.client.streamable_http import streamable_http_client
 from mcp.client.subscriptions import ListenNotSupportedError, SubscriptionLost
 from mcp.types import (
+    PARSE_ERROR,
     Implementation,
     PromptListChangedNotification,
     ResourceListChangedNotification,
@@ -48,10 +50,14 @@ FIRST_PAUSE = 1  # seconds after the first failure. Each further one doubles it.
 LONGEST_PAUSE = 60
 STEADY = 60  # seconds after which a connection counts as good, so that the pauses begin small again
 MAX_PAGES = 50
+MAX_LIST = 2_000_000  # characters of all descriptions together. Every reply has to go through them.
+MAX_PROGRESS = 200  # characters
 MAX_ANSWER = 32 * 1024 * 1024  # bytes, enough for a few pictures
 
 ME = Implementation(name="Podium", version=version("podium"))
 CHANGES = (ToolListChangedNotification, PromptListChangedNotification, ResourceListChangedNotification)
+
+TOO_MUCH = "This server describes more tools than Podium can take, so the last ones are left out."
 
 State = Literal["starting", "ready", "sign_in", "failed", "off"]
 
@@ -68,6 +74,7 @@ class Spec:
     headers: dict[str, str] = field(default_factory=dict)
     auth: httpx2.Auth | None = None  # adds the token of a sign-in to every request
     protocol: str | None = None  # the version it spoke last time
+    target: str = ""  # which server this is, see tools.target_of
 
 
 class Connection:
@@ -108,6 +115,11 @@ class Connection:
 
     # ---- for any task ----
 
+    @property
+    def target(self) -> str:
+        """Which server the tools belong to."""
+        return self._spec.target
+
     def start(self) -> None:
         """Connects without making anyone wait."""
         self._task = asyncio.create_task(self._own())
@@ -132,7 +144,8 @@ class Connection:
 
                 async def report(done: float, total: float | None, message: str | None) -> None:
                     limit.deadline = anyio.current_time() + CALL
-                    progress(_clean(message) or (f"{done:g} of {total:g}" if total else f"{done:g}"))
+                    line = message or (f"{done:g} of {total:g}" if total else f"{done:g}")
+                    progress(_clean(line)[:MAX_PROGRESS])
 
                 result = await client.call_tool(tool, arguments, progress_callback=report)
         except TimeoutError:
@@ -146,8 +159,13 @@ class Connection:
             raise ToolFailed(
                 f"The connection to {name} was lost during the call. It may have run, so check before you repeat it."
             ) from error
-        except MCPError as error:
-            raise ToolFailed(f"{name} refused the call: {_clean(error.message)}") from error
+        except (MCPError, ValueError) as error:
+            if isinstance(error, MCPError) and error.code != PARSE_ERROR:
+                raise ToolFailed(f"{name} refused the call: {_clean(error.message)}") from error
+            text = (
+                f"{name} gave an answer that Podium cannot read. The call may have run, so check before you repeat it."
+            )
+            raise ToolFailed(text) from None
         return _clean(result.model_dump(mode="json", by_alias=True, exclude_none=True))
 
     def _refused(self, error: OAuthError) -> str:
@@ -330,6 +348,7 @@ class Connection:
 
         async def note(response: httpx2.Response) -> None:
             self._status = response.status_code
+            _limit(response)
 
         client = http_client(**options)
         client.event_hooks["response"].append(note)
@@ -340,15 +359,17 @@ class Connection:
     async def _list_tools(self, client: Client) -> None:
         self.message = None
         offers = client.server_capabilities.tools
-        self.tools = await _pages(client.list_tools, "tools") if offers else []
+        self.tools, all_of_them = await _pages(client.list_tools, "tools") if offers else ([], True)
+        if not all_of_them:
+            self.message = TOO_MUCH
 
     async def _list_others(self, client: Client) -> None:
         """Nothing depends on these, so a server that gets them wrong only has none."""
         can = client.server_capabilities
         with suppress(MCPError, OAuthError, ValueError):
-            self.resources = await _pages(client.list_resources, "resources") if can.resources else []
+            self.resources = (await _pages(client.list_resources, "resources"))[0] if can.resources else []
         with suppress(MCPError, OAuthError, ValueError):
-            self.prompts = await _pages(client.list_prompts, "prompts") if can.prompts else []
+            self.prompts = (await _pages(client.list_prompts, "prompts"))[0] if can.prompts else []
 
     async def _mend(self, message: Any, call_next: Callable[[Any], Awaitable[dict]]) -> dict:
         """The library refuses a whole list because of one tool with a broken description."""
@@ -462,18 +483,41 @@ def http_client(**options) -> httpx2.AsyncClient:
     return httpx2.AsyncClient(mounts=mounts, **options)
 
 
-async def _pages(fetch: Callable[..., Awaitable[Any]], kind: str) -> list[dict]:
-    """A whole list as plain data, each name once. A server that never gets to the end does not keep Podium busy."""
-    found, cursor = {}, None
+def _limit(response: httpx2.Response) -> None:
+    """The library reads an answer into memory, however long it is. Only for events it has a limit of its own."""
+    if response.headers.get("content-type", "").lower().startswith("text/event-stream"):
+        return
+    read = response.aiter_bytes
+
+    async def read_some(chunk_size: int | None = None) -> AsyncIterator[bytes]:
+        size = 0
+        async for piece in read(chunk_size):
+            size += len(piece)
+            if size > MAX_ANSWER:
+                raise httpx2.StreamError("The answer is too long.")
+            yield piece
+
+    response.aiter_bytes = read_some
+
+
+async def _pages(fetch: Callable[..., Awaitable[Any]], kind: str) -> tuple[list[dict], bool]:
+    """A list as plain data, each name once, and whether all of it had room.
+
+    A server that never gets to the end does not keep Podium busy.
+    """
+    found, cursor, size = {}, None, 0
     for _ in range(MAX_PAGES):
         page = await fetch(cursor=cursor, cache_mode="refresh")
         for item in getattr(page, kind):
             known = _clean(item.model_dump(mode="json", by_alias=True, exclude_none=True))
+            size += len(json.dumps(known))
+            if size > MAX_LIST:
+                return list(found.values()), False
             found.setdefault(known.get("uri") or known["name"], known)
         if page.next_cursor in (None, "", cursor):
             break
         cursor = page.next_cursor
-    return list(found.values())
+    return list(found.values()), True
 
 
 def _clean(value: Any) -> Any:

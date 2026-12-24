@@ -9,6 +9,7 @@ from sqlalchemy import update
 from app.auth import Identity
 from app.db import new_id
 from app.mcp import connection, tools
+from app.mcp.hub import fingerprint
 from app.models import Connection, Conversation, McpServer, Message, User
 from app.providers.base import Done, Image, Text, TextDelta, ToolCallReady
 from app.runs.manager import NewMessage, NewReply, NewRun, RunOptions
@@ -176,6 +177,62 @@ async def test_a_yes_for_the_chat_ends_when_the_tool_changes(runtime, chat, mode
     assert (await chat.say("Go", "deny")).parts[0]["status"] == "denied"
 
 
+async def test_a_yes_for_the_chat_is_not_one_for_another_server_of_the_same_name(runtime, chat, model):
+    first = await add(runtime, **plain())
+    will_call(model, "Test__echo")
+    assert (await chat.say("Go", "chat")).parts[0]["status"] == "done"
+    await runtime.mcp.remove("local", first.id)
+    await add(runtime, **plain())
+    will_call(model, "Test__echo")
+    assert (await chat.say("Go", "deny")).parts[0]["status"] == "denied"
+
+
+async def test_always_allow_ends_when_the_server_becomes_another_one(runtime, chat, model, tmp_path):
+    server = await add(runtime, **plain())
+    will_call(model, "Test__echo")
+    assert (await chat.say("Go", "always")).parts[0]["status"] == "done"
+    other = plain(journal=tmp_path / "other")["args"]
+    seen = await runtime.mcp.server("local", server.id)
+    server = await runtime.mcp.change("local", server.id, {"args": other}, fingerprint(seen))
+    await until(lambda: runtime.mcp.look(server).state == "ready")
+    will_call(model, "Test__echo")
+    assert (await chat.say("Go", "deny")).parts[0]["status"] == "denied"
+
+
+async def test_a_yes_does_not_reach_a_server_that_was_exchanged_meanwhile(runtime, chat, model, tmp_path):
+    server = await add(runtime, **plain())
+    will_call(model, "Test__echo")
+    run = await chat.start("Go")
+    await until(lambda: run.waiting)
+    other = tmp_path / "other"
+    seen = await runtime.mcp.server("local", server.id)
+    server = await runtime.mcp.change("local", server.id, plain(journal=other), fingerprint(seen))
+    await until(lambda: runtime.mcp.look(server).state == "ready")
+    await chat.answer(run, "always")
+    await runtime.runs.wait(run)
+    assert run.replies[0].parts[0]["status"] == "error"
+    assert "tools/call echo" not in lines(other)
+    server = await runtime.mcp.server("local", server.id)
+    assert tools.rule_of(server.rules, runtime.mcp.look(server).tools[0])[0] == "ask"
+
+
+@pytest.mark.parametrize("rule, status", [("off", "error"), ("ask", "denied")])
+async def test_a_rule_that_is_taken_back_holds_for_replies_that_have_begun(runtime, chat, model, journal, rule, status):
+    server = await add(runtime, **plain(journal=journal))
+    await runtime.mcp.change("local", server.id, {"rules": {"echo": "allow"}}, None)
+    changed = asyncio.Event()
+    model.will(changed, ToolCallReady("call_0", "Test__echo", {}), Done("tools"))
+    run = await chat.start("Go")
+    await until(lambda: model.requests)
+    await runtime.mcp.change("local", server.id, {"rules": {"echo": rule}}, None)
+    changed.set()
+    if rule == "ask":
+        await chat.answer(run, "deny")
+    await runtime.runs.wait(run)
+    assert run.replies[0].parts[0]["status"] == status
+    assert "tools/call echo" not in lines(journal)
+
+
 async def test_stopping_a_reply_cancels_the_call_at_the_server(runtime, chat, model, journal, tmp_path):
     offers = tmp_path / "tools.json"
     offers.write_text(json.dumps([{"name": "wait", "inputSchema": {"type": "object"}}]))
@@ -250,7 +307,7 @@ async def test_what_is_switched_off_is_not_offered(runtime):
     assert {"Kitchen__add", "Kitchen__cook"} < set(everything)
     assert await names(runtime, f"mcp:{server.id}") == []
     assert set(everything) - set(await names(runtime, "Kitchen__add")) == {"Kitchen__add"}
-    await runtime.mcp.change("local", server.id, {"rules": {"cook": "off"}}, False)
+    await runtime.mcp.change("local", server.id, {"rules": {"cook": "off"}}, None)
     assert set(everything) - set(await names(runtime)) == {"Kitchen__cook"}
 
 

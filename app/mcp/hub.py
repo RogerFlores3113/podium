@@ -47,11 +47,14 @@ HEADER_NAME = re.compile(r"[!#$%&'*+.^_`|~0-9A-Za-z-]+")
 NO_PROGRAMS = "Only a Podium on your own computer can start programs. Use a server with an address here."
 ONLY_HTTPS = "Podium on the web only connects to addresses that begin with https://."
 CONFIRM = "Podium starts this program after you have confirmed the command."
+CHANGED_MEANWHILE = "This server was changed in another window. Look at it again, then repeat your change."
 CONFIRM_AGAIN = "The command changed. Podium starts it after you have confirmed it again."
+REMOVED = "The person has removed this server or turned it off."
 UNREADABLE = "The variables or headers of this server can no longer be read. Enter them again."
 
 SECRETS = {"env": ("env_cipher", "env_names"), "headers": ("headers_cipher", "header_names")}  # column, option
 TARGET = ("command", "args", "cwd", "url")  # which server it is
+GIVEN = ("url", "env_cipher", "headers_cipher")  # what new values are added to
 USED = ("enabled", "approved", "env_cipher", "headers_cipher", *TARGET)  # what a connection is made from
 
 
@@ -122,7 +125,7 @@ class Hub:
             title=ready.title if ready else server.options.get("title"),
             version=ready.version if ready else server.options.get("version"),
             protocol=ready.protocol if ready else server.protocol,
-            tools=[tools.entry(tool) for tool in ready.tools] if ready else server.tools,
+            tools=[tools.entry(tool, ready.target) for tool in ready.tools] if ready else server.tools,
             resources=ready.resources if ready else [],
             prompts=ready.prompts if ready else [],
             log=connection.log.lines if connection else [],
@@ -143,14 +146,17 @@ class Hub:
         await self._follow(server)
         return server
 
-    async def change(self, user_id: str, server_id: uuid.UUID, wanted: dict, confirmed: bool) -> McpServer:
-        """`wanted` as in ServerChanges, only what was sent. `confirmed` means the command as it is afterwards."""
+    async def change(self, user_id: str, server_id: uuid.UUID, wanted: dict, confirmed: str | None) -> McpServer:
+        """`wanted` as in ServerChanges, only what was sent. With `confirmed` the person agrees to the command as
+        it is afterwards. It is the `fingerprint` of the server they were looking at."""
         old = await self.server(user_id, server_id)
         columns, names = await _entered(old, wanted)
         async with self._saving(old, columns.get("name")) as session:
             server = await _mine(session, user_id, server_id)
+            if _values(server, GIVEN) != _values(old, GIVEN) or confirmed not in (None, fingerprint(server)):
+                raise Problem(409, "changed_meanwhile", CHANGED_MEANWHILE)
             before = _values(server, USED)
-            _put(server, columns, names, confirmed)
+            _put(server, columns, names, bool(confirmed))
             server.rules = self._with_rules(server, wanted.get("rules") or {})
         if connection := self._connections.get((user_id, server_id)):
             connection.name = server.name
@@ -175,7 +181,7 @@ class Hub:
         return server
 
     async def allow(self, user_id: str, server_id: uuid.UUID, tool: dict) -> None:
-        """Never ask again before this tool runs, as long as it stays what it is in this `entry`."""
+        """Never ask again before this tool runs, as long as it and its server stay what they are in this `entry`."""
         async with self._runtime.db.write() as session:
             server = await _mine(session, user_id, server_id)
             server.rules = tools.with_rule(server.rules, tool, "allow")
@@ -213,6 +219,14 @@ class Hub:
                 found.append((server, connection.tools))
         return found
 
+    async def rule(self, user_id: str, server_id: uuid.UUID, tool: dict) -> tools.Rule:
+        """What the person wants right now for the tool in this `entry`."""
+        try:
+            server = await self.server(user_id, server_id)
+        except Problem as error:
+            raise ToolFailed(REMOVED) from error
+        return tools.rule_of(server.rules, tool)[0]
+
     async def call(
         self, user_id: str, server_id: uuid.UUID, tool: dict, arguments: dict, progress: Callable[[str], None]
     ) -> dict:
@@ -222,9 +236,10 @@ class Hub:
             await self._open(user_id)  # hosted Podium closed it in a quiet moment
         connection = self._connections.get((user_id, server_id))
         if connection is None:
-            raise ToolFailed("The person has removed this server or turned it off.")
+            raise ToolFailed(REMOVED)
         await connection.ready()
-        now = next((tools.entry(known) for known in connection.tools if known["name"] == tool["name"]), None)
+        offered = (tools.entry(known, connection.target) for known in connection.tools if known["name"] == tool["name"])
+        now = next(offered, None)
         if now is None or now["version"] != tool["version"]:
             text = f"{connection.name} changed this tool in the meantime, so it did not run."
             raise ToolFailed(f"{text} The person can look at it in the settings.")
@@ -247,9 +262,18 @@ class Hub:
 
     async def finish_sign_in(self, user_id: str, address: str) -> McpServer:
         """Takes the address the browser came back to."""
-        server_id, repeated = await (await self._load()).finish(user_id, address)
+        sign_ins = await self._load()
+        server_id, url, repeated = await sign_ins.finish(user_id, address)
+        try:
+            server = await self.server(user_id, server_id)
+            if server.url != url:
+                message = "The address of this server changed. Begin again in the settings."
+                raise Problem(409, "sign_in_failed", message)
+        except Problem:  # nobody would find these tokens again
+            await sign_ins.forget(McpServer(id=server_id, user_id=user_id, url=url))
+            raise
         if repeated:  # the person has reloaded the page
-            return await self.server(user_id, server_id)
+            return server
         return await self._note_sign_in(user_id, server_id, True)
 
     async def sign_out(self, user_id: str, server_id: uuid.UUID) -> McpServer:
@@ -315,10 +339,14 @@ class Hub:
             return None
         if server.command:
             env = await _opened(server.env_cipher)
-            return Spec(server.command, server.args, env, server.cwd, protocol=server.protocol)
+            return Spec(
+                server.command, server.args, env, server.cwd, protocol=server.protocol, target=tools.target_of(server)
+            )
         headers = await _opened(server.headers_cipher)
         auth = None if _has_key(headers) else (await self._load()).auth(server)
-        return Spec(url=server.url, headers=headers, auth=auth, protocol=server.protocol)
+        return Spec(
+            url=server.url, headers=headers, auth=auth, protocol=server.protocol, target=tools.target_of(server)
+        )
 
     def _changed(self, server_id: uuid.UUID, connection: "Connection") -> None:
         if connection.state == "ready":
@@ -326,7 +354,7 @@ class Hub:
 
     async def _remember(self, server_id: uuid.UUID, connection: "Connection") -> None:
         """What the settings show while the server is off, and how to greet it next time."""
-        entries = [tools.entry(tool) for tool in connection.tools]
+        entries = [tools.entry(tool, connection.target) for tool in connection.tools]
         about = {"title": connection.title, "version": connection.version}
         async with self._runtime.db.write() as session:
             server = await session.get(McpServer, server_id, with_for_update=True)
@@ -338,8 +366,9 @@ class Hub:
         for user_id, seen in list(self._active.items()):
             if time.monotonic() - seen > QUIET:
                 del self._active[user_id]
-                for key in [key for key in self._connections if key[0] == user_id]:
-                    await self._connections.pop(key).stop()
+                # All at once, so that somebody who comes back in the meantime gets new ones for all of them.
+                quiet = [self._connections.pop(key) for key in list(self._connections) if key[0] == user_id]
+                await asyncio.gather(*(connection.stop() for connection in quiet))
 
 
 # ---- one server ----
@@ -364,12 +393,13 @@ def _held_back(server: McpServer) -> tuple[str, str | None] | None:
         return "failed", NO_PROGRAMS
     if settings.hosted and urlsplit(server.url).scheme != "https":
         return "failed", ONLY_HTTPS
-    if server.command and server.approved != _fingerprint(server):
+    if server.command and server.approved != fingerprint(server):
         return "needs_ok", CONFIRM_AGAIN if server.approved else CONFIRM
     return None
 
 
-def _fingerprint(server: McpServer) -> str:
+def fingerprint(server: McpServer) -> str:
+    """Stands for exactly what the person has to agree to before a program starts."""
     return programs.fingerprint(server.command, server.args, server.options.get("env_names", []), server.cwd)
 
 
@@ -413,7 +443,7 @@ def _put(server: McpServer, columns: dict, names: dict, confirmed: bool) -> None
         server.tools, server.protocol = [], None
         server.options = server.options | {"title": None, "version": None, "signed_in": False}
     if confirmed and server.command:
-        server.approved = _fingerprint(server)
+        server.approved = fingerprint(server)
 
 
 def _check(server: McpServer) -> None:

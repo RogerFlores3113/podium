@@ -7,6 +7,7 @@ import mimetypes
 import re
 from typing import Literal
 
+from app.models import McpServer
 from app.providers.base import Image, Source
 from app.services import files
 from app.tools.base import ToolContext, ToolResult
@@ -20,10 +21,10 @@ def model_name(server: str, tool: str) -> str:
     """What the model calls the tool by. No two tools share a name, whichever servers a person has.
 
     A name that had to be changed carries a mark made from both parts. So does one where the two parts
-    could be cut apart in another place.
+    could be cut apart in another place, or where the tool's own name ends like a mark.
     """
     name = f"{server}__{tool}"
-    clear = "__" not in server and not server.endswith("_") and not tool.startswith("_")
+    clear = "__" not in server and not server.endswith("_") and not re.search(r"^_|_[0-9a-f]{8}$", tool)
     if clear and re.fullmatch(rf"[A-Za-z_][A-Za-z0-9_-]{{0,{LONGEST_NAME - 1}}}", name):
         return name
     mark = hashlib.sha256(f"{server}\0{tool}".encode()).hexdigest()[:8]
@@ -32,21 +33,30 @@ def model_name(server: str, tool: str) -> str:
     return f"{plain[: LONGEST_NAME - 9]}_{mark}"
 
 
-def entry(definition: dict) -> dict:
-    """What Podium keeps about a tool, so that the settings can show it while its server is off."""
+def target_of(server: McpServer) -> str:
+    """Stands for which server it is. It changes when the server gets another command or address, or is added anew."""
+    seen = [str(server.id), server.command, server.args, server.cwd, server.url]
+    return hashlib.sha256(json.dumps(seen).encode()).hexdigest()
+
+
+def entry(definition: dict, target: str) -> dict:
+    """What Podium keeps about a tool, so that the settings can show it while its server is off.
+
+    `target` stands for what the server is, see target_of. A yes to a tool is one to this server's tool.
+    """
     hints = definition.get("annotations") or {}
     return {
         "name": definition["name"],
         "title": definition.get("title") or hints.get("title") or definition["name"],
         "description": definition.get("description") or "",
         "read_only": bool(hints.get("readOnlyHint")),
-        "version": _fingerprint(definition),
+        "version": _fingerprint(definition, target),
     }
 
 
-def _fingerprint(definition: dict) -> str:
+def _fingerprint(definition: dict, target: str) -> str:
     """Stands for everything the person and the model go by. A tool could turn into another one overnight."""
-    seen = [definition.get(key) for key in ("name", "title", "description", "inputSchema", "annotations")]
+    seen = [target, *(definition.get(key) for key in ("name", "title", "description", "inputSchema", "annotations"))]
     return hashlib.sha256(json.dumps(seen, sort_keys=True).encode()).hexdigest()
 
 

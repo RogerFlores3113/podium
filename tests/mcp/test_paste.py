@@ -206,6 +206,12 @@ def test_a_command_that_can_do_harm_carries_a_warning():
         "npx 'no end",
         "A=1",
         "Some words\nabout a server",
+        "claude mcp add x -e",
+        "code --add-mcp",
+        "code --add-mcp '{}'",
+        '{"mcpServers":' + "[" * 50_000 + "}",
+        "[mcp_servers.a]\nx=" + "[" * 50_000,
+        '{"command": "npx", "args": ["\\ud800"]}',
     ],
 )
 def test_what_holds_no_server_is_refused_in_plain_words(text):
@@ -221,6 +227,41 @@ def test_a_text_made_to_be_slow_is_not(piece):
     with suppress(Problem):
         paste.read(piece * (20_000 // len(piece)))
     assert time.perf_counter() - started < 1
+
+
+@pytest.mark.parametrize("text", ['{"' + '\\"' * 12_000 + "}", "{" + "/*a" * 30_000 + "}", "npx " + "${a:-" * 19_000])
+def test_quotes_comments_and_blanks_that_never_end_are_not_slow_either(text):
+    started = time.perf_counter()
+    with suppress(Problem):
+        paste.read(text)
+    assert time.perf_counter() - started < 1
+
+
+def test_values_that_are_no_text_are_written_as_the_config_has_them():
+    config = {"command": "npx", "args": ["--port", 80], "env": {"DEBUG": True, "KEY": None}}
+    [server] = paste.read(json.dumps({"mcpServers": {"a" * 80: config}}))
+    assert (server.args, server.env) == (["--port", "80"], {"DEBUG": "true", "KEY": ""})
+    assert [blank.name for blank in server.missing] == ["KEY"]
+    assert server.name == "a" * 64
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "npx -y good\u200b-server",
+        "npx -y safe \u202egnp.exe",
+        "npx -y g\u0456thub-server",
+        '{"command": "npx", "args": ["-y", "good\\n--evil"]}',
+        "https://g\u0456thub.example/mcp",
+    ],
+)
+def test_what_cannot_be_seen_or_looks_like_something_else_carries_a_warning(text):
+    assert "not what it looks like" in paste.read(text)[0].warning
+
+
+def test_letters_of_other_languages_are_nothing_to_warn_about():
+    for folder in ("/home/M\u00fcller/\u0417\u0430\u043c\u0435\u0442\u043a\u0438", "/srv/\u6587\u4ef6"):
+        assert paste.read(f"npx -y files {folder}")[0].warning is None
 
 
 def test_a_password_inside_an_address_is_refused():

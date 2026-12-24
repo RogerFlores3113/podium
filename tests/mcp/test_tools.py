@@ -68,19 +68,24 @@ def test_different_tools_never_share_a_name():
     assert len({tools.model_name(*pair) for pair in pairs}) == len(pairs)
 
 
+def test_a_server_cannot_give_two_tools_the_same_name():
+    marked = tools.model_name("a", "b c")
+    assert tools.model_name("a", marked.removeprefix("a__")) != marked
+
+
 # ---- rules ----
 
 
 def test_a_tool_asks_until_there_is_a_rule():
-    assert tools.rule_of({}, tools.entry(ADD)) == ("ask", False)
+    assert tools.rule_of({}, tools.entry(ADD, "server")) == ("ask", False)
 
 
 def test_a_rule_holds_for_the_tool_as_it_was():
-    entry = tools.entry(ADD)
+    entry = tools.entry(ADD, "server")
     rules = tools.with_rule({}, entry, "allow")
     assert tools.rule_of(rules, entry) == ("allow", False)
     reordered = dict(reversed(ADD.items()))
-    assert tools.rule_of(rules, tools.entry(reordered)) == ("allow", False)
+    assert tools.rule_of(rules, tools.entry(reordered, "server")) == ("allow", False)
 
 
 @pytest.mark.parametrize(
@@ -93,26 +98,26 @@ def test_a_rule_holds_for_the_tool_as_it_was():
     ],
 )
 def test_a_tool_that_changed_asks_again_and_says_so(change):
-    rules = tools.with_rule({}, tools.entry(ADD), "allow")
-    assert tools.rule_of(rules, tools.entry(ADD | change)) == ("ask", True)
+    rules = tools.with_rule({}, tools.entry(ADD, "server"), "allow")
+    assert tools.rule_of(rules, tools.entry(ADD | change, "server")) == ("ask", True)
 
 
 def test_a_tool_that_is_off_stays_off_when_it_changes():
-    rules = tools.with_rule({}, tools.entry(ADD), "off")
-    assert tools.rule_of(rules, tools.entry(ADD | {"description": "New"})) == ("off", False)
+    rules = tools.with_rule({}, tools.entry(ADD, "server"), "off")
+    assert tools.rule_of(rules, tools.entry(ADD | {"description": "New"}, "server")) == ("off", False)
 
 
 def test_ask_forgets_the_rule():
-    entry = tools.entry(ADD)
+    entry = tools.entry(ADD, "server")
     assert tools.with_rule(tools.with_rule({}, entry, "allow"), entry, "ask") == {}
 
 
 def test_what_is_kept_about_a_tool_is_what_the_settings_show():
-    entry = tools.entry(ADD)
+    entry = tools.entry(ADD, "server")
     assert (entry["name"], entry["title"], entry["read_only"]) == ("add", "add", True)
-    assert tools.entry(ADD | {"title": "Add"})["title"] == "Add"
-    assert tools.entry({"name": "x", "annotations": {"title": "Old way"}})["title"] == "Old way"
-    assert tools.entry({"name": "x"})["description"] == ""
+    assert tools.entry(ADD | {"title": "Add"}, "server")["title"] == "Add"
+    assert tools.entry({"name": "x", "annotations": {"title": "Old way"}}, "server")["title"] == "Old way"
+    assert tools.entry({"name": "x"}, "server")["description"] == ""
 
 
 # ---- results ----

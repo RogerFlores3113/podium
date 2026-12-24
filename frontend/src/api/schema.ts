@@ -568,7 +568,10 @@ export interface SecretOut {
   from: "saved" | "environment"
 }
 
-/** Only the fields that are sent are changed. A command that changed has to be confirmed again. */
+/** Only the fields that are sent are changed. A command that changed has to be confirmed again.
+ * 
+ * `confirmed` is the `to_confirm` of the server the person was looking at when they agreed to the command,
+ * with the changes sent here. If it changed since then in another window, nothing is saved. */
 export interface ServerChanges {
   name?: string | null
   enabled?: boolean | null
@@ -579,7 +582,7 @@ export interface ServerChanges {
   url?: string | null
   headers?: Record<string, unknown> | null
   rules?: Record<string, "ask" | "allow" | "off"> | null
-  confirmed?: boolean
+  confirmed?: string | null
 }
 
 /** What a server offered last time stands in while it is not ready. */
@@ -591,6 +594,7 @@ export interface ServerOut {
   args: string[]
   cwd: string | null
   env_names: string[]
+  to_confirm: string
   url: string | null
   header_names: string[]
   enabled: boolean

@@ -13,7 +13,7 @@ import httpx2
 import pytest
 from sqlalchemy import update
 from starlette.applications import Starlette
-from starlette.responses import HTMLResponse, Response
+from starlette.responses import HTMLResponse, Response, StreamingResponse
 from starlette.routing import Route
 
 from app.auth import Identity
@@ -154,6 +154,25 @@ async def test_one_broken_tool_does_not_hide_the_others(connect, tmp_path):
     assert one.message == "Left out, because their descriptions are broken: broken."
 
 
+async def test_endless_descriptions_are_cut_off(connect, tmp_path, monkeypatch):
+    monkeypatch.setattr(connection, "MAX_LIST", 1_000)
+    many = [ECHO | {"name": f"echo_{number}", "description": "x" * 400} for number in range(10)]
+    (tmp_path / "tools").write_text(json.dumps(many))
+    one = connect(**plain(tools=tmp_path / "tools"))
+    await until(lambda: one.state == "ready")
+    assert names(one) == ["echo_0", "echo_1"]
+    assert one.message == connection.TOO_MUCH
+
+
+async def test_a_line_of_progress_stays_a_line(connect):
+    one = connect(**plain())
+    await until(lambda: one.state == "ready")
+    progress = []
+    with pytest.raises(ToolFailed):
+        await one.call("refuse", {"message": "x" * 100_000}, progress.append)
+    assert len(progress[0]) == 200
+
+
 async def test_an_old_server_that_ignores_the_version_check_is_quick_the_second_time(connect, journal, monkeypatch):
     monkeypatch.setattr("mcp.client.session.DISCOVER_TIMEOUT_SECONDS", 0.2)
     one = connect(**plain(silent=True, journal=journal))
@@ -223,6 +242,14 @@ async def test_a_call_that_stays_silent_is_given_up(connect, journal, monkeypatc
         await one.call("wait", {}, progress.append)
     assert progress == ["1 of 2"]
     await until(lambda: "notifications/cancelled" in lines(journal))
+
+
+async def test_a_call_with_an_unreadable_answer_may_have_run(connect):
+    one = connect(**plain())
+    await until(lambda: one.state == "ready")
+    with pytest.raises(ToolFailed, match="Test gave an answer that Podium cannot read. The call may have run"):
+        await one.call("nonsense", {}, lambda line: None)
+    assert await text_of(one, "echo") == "{}"
 
 
 async def test_a_call_that_is_stopped_ends_at_the_server_too(connect, journal):
@@ -321,6 +348,25 @@ async def test_a_server_that_was_restarted_works_again_with_the_next_call(connec
         await one.stop()
 
 
+async def test_an_answer_without_an_end_is_not_kept_in_memory(connect, monkeypatch):
+    monkeypatch.setattr(connection, "MAX_ANSWER", 200_000)
+
+    async def endless():
+        while True:
+            await asyncio.sleep(0.001)
+            yield b"x" * 10_000
+
+    async def answer(_):
+        return StreamingResponse(endless(), media_type="application/json")
+
+    async with serving(Starlette(routes=[Route("/mcp", answer, methods=["GET", "POST", "DELETE"])])) as address:
+        one = connect(url=f"{address}/mcp")
+        await until(lambda: one.state == "failed")
+        assert one.message == "This address does not answer like a tool server. Check the address."
+        assert any("too long" in line for line in one.log.lines)
+        await one.stop()
+
+
 def answers(status: int):
     async def answer(_):
         return HTMLResponse("<h1>Hello</h1>") if status == 200 else Response("{}", status)
@@ -363,7 +409,8 @@ async def add(runtime, name="Test", user="local", confirmed=True, **target) -> M
 
 
 async def change(runtime, server: McpServer, confirmed=False, **wanted) -> McpServer:
-    return await runtime.mcp.change(server.user_id, server.id, wanted, confirmed)
+    """`server` as the person sees it. With `confirmed` they agree to its command, with these changes."""
+    return await runtime.mcp.change(server.user_id, server.id, wanted, hub.fingerprint(server) if confirmed else None)
 
 
 async def until_state(runtime, server: McpServer, state: str) -> hub.Look:
@@ -428,6 +475,18 @@ async def test_a_changed_command_asks_before_it_starts(runtime, journal, tmp_pat
     assert pids(tmp_path / "other")
 
 
+async def test_a_yes_only_counts_for_the_command_that_was_shown(runtime, tmp_path):
+    seen = await add(runtime, confirmed=False, **plain())
+    for in_another_window in ({"args": plain(journal=tmp_path / "other")["args"]}, {"env": {"LD_PRELOAD": "x"}}):
+        await change(runtime, seen, **in_another_window)
+        with pytest.raises(Problem, match="changed in another window") as caught:
+            await change(runtime, seen, confirmed=True)
+        assert caught.value.status == 409
+    server = await saved(runtime, seen)
+    assert runtime.mcp.look(server).state == "needs_ok"
+    assert not (tmp_path / "other").exists()
+
+
 async def test_a_program_that_is_tried_again_and_again_does_not_pick_up_a_changed_command(
     runtime, journal, tmp_path, quick
 ):
@@ -469,6 +528,14 @@ async def test_values_are_changed_one_at_a_time(runtime, tmp_path):
     assert json.loads(await use(runtime, server, "secret")) == {"key": "stays"}
     server = await change(runtime, server, env=None)
     assert (server.options["env_names"], server.env_cipher) == ([], None)
+
+
+async def test_two_windows_that_change_values_at_once_do_not_undo_each_other(runtime):
+    server = await add(runtime, confirmed=False, command="npx")
+    changes = [change(runtime, server, env={name: "value"}) for name in ("A", "B", "C")]
+    results = await asyncio.gather(*changes, return_exceptions=True)
+    refused = [result for result in results if isinstance(result, Problem) and result.kind == "changed_meanwhile"]
+    assert len((await saved(runtime, server)).options["env_names"]) == 3 - len(refused)
 
 
 async def test_values_that_can_no_longer_be_read_are_asked_for(runtime):
@@ -522,7 +589,7 @@ async def test_removing_a_server_ends_its_program(runtime, journal):
     assert await runtime.mcp.servers("local") == []
     await until(lambda: not any(is_running(pid) for pid in [*pids(journal), *pids(journal, "child")]))
     with pytest.raises(ToolFailed, match="has removed Test or turned it off"):
-        await runtime.mcp.call("local", server.id, tools.entry(ECHO), {}, lambda line: None)
+        await runtime.mcp.call("local", server.id, tools.entry(ECHO, ""), {}, lambda line: None)
 
 
 async def test_closing_podium_leaves_no_program_behind(runtime, journal, tmp_path):
@@ -625,10 +692,10 @@ async def test_the_server_of_somebody_else_looks_like_one_that_does_not_exist(ru
     server = await add(runtime, user="ada", **plain())
     everything = [
         runtime.mcp.server("local", server.id),
-        runtime.mcp.change("local", server.id, {"enabled": False}, False),
+        runtime.mcp.change("local", server.id, {"enabled": False}, None),
         runtime.mcp.remove("local", server.id),
         runtime.mcp.restart("local", server.id),
-        runtime.mcp.allow("local", server.id, tools.entry(ECHO)),
+        runtime.mcp.allow("local", server.id, tools.entry(ECHO, "")),
         runtime.mcp.begin_sign_in("local", server.id, "http://127.0.0.1:7635", None),
         runtime.mcp.sign_out("local", server.id),
     ]
@@ -636,7 +703,7 @@ async def test_the_server_of_somebody_else_looks_like_one_that_does_not_exist(ru
         with pytest.raises(Problem, match="This tool server does not exist, or it was deleted"):
             await attempt
     with pytest.raises(ToolFailed, match="has removed this server or turned it off"):
-        await runtime.mcp.call("local", server.id, tools.entry(ECHO), {}, lambda line: None)
+        await runtime.mcp.call("local", server.id, tools.entry(ECHO, ""), {}, lambda line: None)
     assert await runtime.mcp.servers("local") == []
 
 
@@ -699,10 +766,32 @@ async def test_hosted_podium_connects_for_people_who_are_there(hosted, monkeypat
     monkeypatch.setattr(hub, "QUIET", 0.05)
     await until(lambda: again._connections == {})
     monkeypatch.setattr(hub, "QUIET", 600)
-    offered = tools.entry(hosted.mcp._connections["ada", server.id].tools[0])
+    offered = again.look(await again.server("ada", server.id)).tools[0]
     result = await again.call("ada", server.id, offered, {"a": 1, "b": 2}, lambda line: None)
     assert result["content"][0]["text"] == "3"
     await again.close()
+
+
+async def test_who_comes_back_while_their_connections_close_gets_them_all_back(hosted, monkeypatch):
+    servers = [await add(hosted, name, user="ada", url="https://tools.example/mcp") for name in ("One", "Two")]
+    for server in servers:
+        await until_state(hosted, server, "ready")
+    hosted.mcp.touch("ada")
+    monkeypatch.setattr(hub, "QUIET", -1)
+    stop = connection.Connection.stop
+
+    async def slowly(one):
+        await asyncio.sleep(0.05)
+        await stop(one)
+
+    monkeypatch.setattr(connection.Connection, "stop", slowly)
+    closing = asyncio.create_task(hosted.mcp._close_quiet())
+    await asyncio.sleep(0.01)
+    hosted.mcp.touch("ada")
+    await closing
+    for server in servers:
+        await until_state(hosted, server, "ready")
+        assert ("ada", server.id) in hosted.mcp._connections
 
 
 async def test_hosted_podium_starts_no_programs(hosted, journal, monkeypatch):

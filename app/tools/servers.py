@@ -2,7 +2,7 @@
 
 import json
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from functools import partial
 from typing import TYPE_CHECKING
 
@@ -33,7 +33,7 @@ async def offer(scope: ToolScope) -> list[Tool]:
         for server, definitions in await hub.ready(scope.me.user_id)
         if f"mcp:{server.id}" not in scope.off
         for definition in definitions
-        if tools.rule_of(server.rules, tools.entry(definition))[0] != "off"
+        if tools.rule_of(server.rules, tools.entry(definition, tools.target_of(server)))[0] != "off"
     ]
     offered = [tool for tool in offered if tool.name not in scope.off]
     if tokens.of_tools([ToolSpec(tool.name, tool.description, tool.schema) for tool in offered]) <= ROOM:
@@ -43,13 +43,18 @@ async def offer(scope: ToolScope) -> list[Tool]:
 
 
 def _tool(hub: "Hub", user_id: str, server: "McpServer", definition: dict) -> Tool:
-    entry = tools.entry(definition)
+    entry = tools.entry(definition, tools.target_of(server))
 
     async def run(context: ToolContext, arguments: dict) -> ToolResult:
+        rule = await hub.rule(user_id, server.id, entry)  # the person may have changed it since the reply began
+        if rule == "off":
+            raise ToolFailed("The person has turned this tool off.")
+        if rule == "ask" and tool.rule == "allow":
+            await context.ask_for(replace(tool, rule="ask"))
         raw = await hub.call(user_id, server.id, entry, arguments, context.progress)
         return await tools.result_of(raw, context)
 
-    return Tool(
+    tool = Tool(
         name=tools.model_name(server.name, entry["name"]),
         title=entry["title"],
         description=entry["description"],
@@ -60,6 +65,7 @@ def _tool(hub: "Hub", user_id: str, server: "McpServer", definition: dict) -> To
         server={"id": str(server.id), "name": server.name},
         allow_always=partial(hub.allow, user_id, server.id, entry),
     )
+    return tool
 
 
 @dataclass(frozen=True, slots=True)

@@ -72,8 +72,9 @@ class SignIns:
             raise _why_not(error) from error
         return request.url
 
-    async def finish(self, user_id: str, address: str) -> tuple[uuid.UUID, bool]:
-        """Takes the address the browser came back to. Gives the server, and whether this happened before.
+    async def finish(self, user_id: str, address: str) -> tuple[uuid.UUID, str, bool]:
+        """Takes the address the browser came back to. Gives the server, the address the sign-in is for, and
+        whether this happened before.
 
         Only the person who began a sign-in can finish it.
         """
@@ -83,7 +84,7 @@ class SignIns:
             raise _no_answer() from error
         except OAuthError as error:
             raise Problem(409, "sign_in_failed", _FAILED.get(error.reason, _TOO_LATE), str(error)) from error
-        return uuid.UUID(result.data["server"]), result.repeated
+        return uuid.UUID(result.data["server"]), result.server_url, result.repeated
 
     async def forget(self, server: McpServer) -> None:
         """Tells the service as well, unless it takes too long. Here the tokens are gone in any case."""

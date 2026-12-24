@@ -9,6 +9,7 @@ import json
 import re
 import shlex
 import tomllib
+import unicodedata
 from dataclasses import dataclass, field
 from typing import Any
 from urllib.parse import parse_qs, unquote, urlsplit
@@ -17,6 +18,12 @@ from app.errors import Problem, invalid
 
 NOTHING_FOUND = "Podium found no tool server in this text."
 WHAT_WORKS = "Paste the config, the command or the address from the server's own page."
+HARMFUL = "This command can change or delete files, or download and run other programs."
+DISGUISED = (
+    "This is not what it looks like: it contains characters that cannot be seen, or that look like others. "
+    "Do not add it unless you know why they are there."
+)
+LONGEST_NAME = 64  # characters
 
 
 @dataclass(frozen=True, slots=True)
@@ -57,7 +64,8 @@ def _read_block(text: str) -> list[Found]:
     text = text.strip()
     try:
         servers = _from_link(text) or _from_toml(text) or _from_json(text) or _from_lines(text)
-    except (ValueError, KeyError, TypeError, AttributeError) as error:  # what other people's files can cause
+    # What other people's files can cause:
+    except (ValueError, LookupError, TypeError, AttributeError, RecursionError) as error:
         raise invalid(NOTHING_FOUND, WHAT_WORKS) from error
     if not servers:
         raise invalid(NOTHING_FOUND, WHAT_WORKS)
@@ -117,12 +125,13 @@ def _loads(text: str) -> dict[str, Any]:
     try:
         return json.loads(text)
     except json.JSONDecodeError:
-        text = _outside_strings(r"//[^\n]*|/\*.*?\*/", text)
+        text = _outside_strings(r"//[^\n]*|/\*.*?(?:\*/|\Z)", text)
         return json.loads(_outside_strings(r",(?=\s*[}\]])", text))
 
 
 def _outside_strings(pattern: str, text: str) -> str:
-    string = r'"(?:\\.|[^"\\])*"'
+    # One that never ends goes to the end of the text. Otherwise each quote in it would be tried as a beginning.
+    string = r'"(?:\\.|[^"\\])*(?:"|\Z)'
     return re.sub(f"{string}|{pattern}", lambda found: found[0] if found[0][0] == '"' else "", text, flags=re.S)
 
 
@@ -232,8 +241,9 @@ def _server(name: str | None, raw: dict[str, Any], questions: dict[str, str] | N
         command, args, env = None, [], {}
     elif not args and " " in command and not re.match(r"[~.]{0,2}/|[A-Za-z]:\\", command):
         command, *args = shlex.split(command)
+    args = [_as_text(arg) for arg in args]
     server = Found(
-        name=name or _telling_name([url] if url else [command, *map(str, args)]),
+        name=(name or _telling_name([url] if url else [command, *args]))[:LONGEST_NAME],
         command=command,
         args=[_with_defaults(arg) for arg in args],
         env={key: _with_defaults(value) for key, value in env.items()},
@@ -241,9 +251,16 @@ def _server(name: str | None, raw: dict[str, Any], questions: dict[str, str] | N
         url=url,
         headers={key: _with_defaults(value) for key, value in _headers(raw).items()} if url else {},
     )
+    values = [*server.env, *server.env.values(), *server.headers, *server.headers.values()]
+    "".join([server.name, server.command or "", *server.args, *values]).encode()  # JSON can hold half a character
     server.missing = _blanks(server, questions or {})
     server.warning = _warning(server)
     return server
+
+
+def _as_text(value: Any) -> str:
+    """As it stands in the config: true and not True. Nothing at all is a value that is missing."""
+    return value if isinstance(value, str) else "" if value is None else json.dumps(value)
 
 
 def check_address(url: str) -> None:
@@ -266,7 +283,7 @@ def _headers(raw: dict[str, Any]) -> dict[str, str]:
 
 def _with_defaults(value: Any) -> str:
     """${PORT:-8080} brings its own answer."""
-    return re.sub(r"\$\{\w+:-([^}]*)\}", r"\1", str(value))
+    return re.sub(r"\$\{\w+:-([^}]{0,1000})\}", r"\1", _as_text(value))
 
 
 _BLANK = re.compile(
@@ -307,9 +324,25 @@ _HARMFUL = re.compile(
 
 
 def _warning(server: Found) -> str | None:
+    shown = [server.command or "", *server.args, server.cwd or "", server.url or ""]
+    if any(map(_is_disguised, shown)):
+        return DISGUISED
     if server.command and _HARMFUL.search(" ".join([server.command, *server.args])):
-        return "This command can change or delete files, or download and run other programs."
+        return HARMFUL
     return None
+
+
+def _is_disguised(text: str) -> bool:
+    """Whether it holds invisible or turned characters, or words that mix our letters with ones that look the same."""
+    if text.isascii():
+        return not text.isprintable()
+    hidden = any(not character.isprintable() for character in text)
+    return hidden or any(_mixes_alphabets(word) for word in re.findall(r"[^\W\d_]+", text))
+
+
+def _mixes_alphabets(word: str) -> bool:
+    alphabets = {unicodedata.name(letter, "").partition(" ")[0] for letter in word}
+    return "LATIN" in alphabets and bool(alphabets & {"CYRILLIC", "GREEK"})
 
 
 # ---- a name, when the text has none ----
@@ -327,8 +360,8 @@ def _telling_name(words: list[str]) -> str:
         if word in _TAKES_A_VALUE:
             rest = rest[1:]
         elif not word.startswith("-") and (name := _core(word)):
-            return name[:64]
-    return _core(words[0]) or words[0].rpartition("/")[2][:64]
+            return name
+    return _core(words[0]) or words[0].rpartition("/")[2]
 
 
 def _core(word: str) -> str:
