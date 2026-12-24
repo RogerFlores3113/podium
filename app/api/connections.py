@@ -9,6 +9,7 @@ from fastapi import APIRouter
 from pydantic import BaseModel, ConfigDict, Field
 
 from app.api.deps import App, Me
+from app.auth import GUEST
 from app.config import settings
 from app.models import Connection
 from app.providers import discovery
@@ -166,6 +167,7 @@ def _sent(body: NewConnection | ConnectionChanges) -> dict:
 
 
 async def _out(connection: Connection) -> ConnectionOut:
+    is_lent = connection.user_id.startswith(GUEST)  # guests chat on a key of the server
     return ConnectionOut(
         id=connection.id,
         name=connection.name,
@@ -173,9 +175,9 @@ async def _out(connection: Connection) -> ConnectionOut:
         protocol=connection.protocol,
         base_url=connection.base_url,
         local=is_local(connection.base_url),
-        has_key=bool(connection.key_cipher or connection.key_env),
+        has_key=not is_lent and bool(connection.key_cipher or connection.key_env),
         key_hint=connection.key_hint,
-        key_env=connection.key_env,
+        key_env=None if is_lent else connection.key_env,
         header_names=await connections.header_names(connection),
         options=connection.options,
         models=connections.models_of(connection),

@@ -52,6 +52,7 @@ async def test_a_guest_chats_with_the_one_model_of_the_server(guest, model):
     assert connection["name"] == "Podium"
     assert [offered["id"] for offered in connection["models"]] == [config.settings.chat_model]
     assert "key-of-the-server" not in str(connection)
+    assert not connection["has_key"] and "OPENAI_API_KEY" not in str(connection)
     model.will(TextDelta("Hello"), Done("stop"))
     assert "Hello" in (await ask(guest)).text
     assert not (await guest.get("/api/me")).json()["abilities"]["connections"]
