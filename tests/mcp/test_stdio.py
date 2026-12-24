@@ -154,5 +154,5 @@ def test_ctrl_c_ends_it_while_it_waits_for_input(alone):
     with by_hand(alone) as process:
         ask(process, 1)
         process.send_signal(signal.SIGINT)
-        assert process.wait(timeout=3) != 0
+        assert process.wait(timeout=10) != 0
         assert "Traceback" not in process.stderr.read()

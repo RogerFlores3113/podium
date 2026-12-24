@@ -529,6 +529,7 @@ async def test_a_site_that_is_slow_or_gone_does_not_hold_anything_up(monkeypatch
     def gone(request):
         raise httpx2.ConnectError("refused", request=request)
 
+    monkeypatch.setattr(web, "SECONDS", 5)
     with pytest.raises(web.Unavailable, match="example.org could not be reached"):
         await read(gone)
 

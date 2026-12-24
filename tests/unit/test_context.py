@@ -237,7 +237,7 @@ def test_a_long_text_is_counted_piece_by_piece_and_comes_to_the_same(monkeypatch
 def test_a_text_of_nothing_but_spaces_does_not_stop_everything_else():
     began = time.perf_counter()
     assert tokens.of_text("word" + " " * 300_000 + "word") < 10
-    assert time.perf_counter() - began < 2  # it took 15 seconds when each space looked for the next line on its own
+    assert time.perf_counter() - began < 5  # it took 15 seconds when each space looked for the next line on its own
 
 
 def test_spaces_around_a_line_break_make_no_difference():

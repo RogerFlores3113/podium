@@ -7,8 +7,8 @@ from app.providers.base import Done, ModelInfo, TextDelta
 
 
 class ScriptedAdapter:
-    """Each script answers one request. Besides events it can hold exceptions to raise,
-    seconds to wait, and asyncio.Events to wait for."""
+    """Each script answers one request. Besides events it can hold exceptions to raise, seconds to wait,
+    asyncio.Events to wait for, and functions to call."""
 
     def __init__(self):
         self.scripts: list[tuple] = []
@@ -30,6 +30,8 @@ class ScriptedAdapter:
                     await asyncio.sleep(item)
                 elif isinstance(item, asyncio.Event):
                     await item.wait()
+                elif callable(item):
+                    item()
                 else:
                     yield item
             finished = True

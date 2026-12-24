@@ -787,7 +787,7 @@ async def test_stopping_hangs_up_at_the_provider(server, http):
     stream = Adapter().stream(http, server.target(), asking())
     assert await anext(stream) == TextDelta("Hello")
     await stream.aclose()
-    await asyncio.wait_for(server.left.wait(), 1)
+    await asyncio.wait_for(server.left.wait(), 5)
 
 
 async def test_a_connection_dropped_before_the_first_byte_is_tried_again(server, http, no_waiting):

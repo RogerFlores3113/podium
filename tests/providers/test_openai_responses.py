@@ -321,7 +321,7 @@ async def test_stopping_hangs_up_at_the_provider(server, http):
     stream = Adapter().stream(http, server.target(preset="openai"), asking())
     assert await anext(stream) == TextDelta("Hi")
     await stream.aclose()
-    await asyncio.wait_for(server.left.wait(), 1)
+    await asyncio.wait_for(server.left.wait(), 5)
 
 
 async def test_the_next_reply_uses_the_same_connection(server, http, no_waiting):

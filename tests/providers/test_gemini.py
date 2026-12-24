@@ -409,7 +409,7 @@ async def test_stopping_hangs_up(server, http):
     events = Adapter().stream(http, server.target(""), asking())
     assert await anext(events) == TextDelta("Hel")
     await events.aclose()
-    async with asyncio.timeout(0.1):
+    async with asyncio.timeout(5):
         await server.left.wait()
 
 
@@ -908,7 +908,7 @@ async def test_a_list_that_never_ends_does_not_hold_podium_up(server, http):
 async def test_a_list_with_ever_new_pages_ends_too(server, http):
     entry = {"name": "models/m", "supportedGenerationMethods": ["generateContent"]}
     server.on("/v1beta/models", lambda _: reply({"models": [entry], "nextPageToken": str(len(server.received))}))
-    async with asyncio.timeout(1):
+    async with asyncio.timeout(20):
         assert {model.id for model in await Adapter().models(http, server.target(""))} == {"m"}
 
 

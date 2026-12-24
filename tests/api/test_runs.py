@@ -7,6 +7,7 @@ import uuid
 import pytest
 from sqlalchemy import update
 
+from app.auth import Identity
 from app.models import Connection, User
 from app.providers.base import Done, TextDelta
 from app.services import chats, files
@@ -45,6 +46,14 @@ def frames(answer) -> list[dict]:
     return [json.loads(line.removeprefix("data: ")) for line in answer.text.split("\n\n") if line]
 
 
+async def until_two_follow(runtime, run_id: str) -> None:
+    """Only then does the second one, who came later, miss nothing of what happens next."""
+    run = runtime.runs.get(Identity("local"), uuid.UUID(run_id))
+    async with asyncio.timeout(5):
+        while len(run.feed._watchers) < 2:
+            await asyncio.sleep(0.001)
+
+
 async def test_a_send_answers_with_the_reply_as_a_stream(client, send, model):
     model.will(TextDelta("Hello"), Done("stop"))
     body = send()
@@ -68,7 +77,7 @@ async def test_a_running_reply_is_listed_followed_and_stopped(client, send, mode
     assert runs == [{"id": runs[0]["id"], "chat_id": body["chat_id"], "waiting": False}]
     assert (await client.get(f"/api/chats/{body['chat_id']}")).json()["run_id"] == runs[0]["id"]
     following = asyncio.create_task(client.get(f"/api/runs/{runs[0]['id']}/events"))
-    await asyncio.sleep(0.05)
+    await until_two_follow(runtime, runs[0]["id"])
     assert (await client.post(f"/api/runs/{runs[0]['id']}/stop")).status_code == 204
     sent, followed = await sending, await following
     assert frames(sent)[-2]["message"]["status"] == "stopped"
@@ -106,7 +115,7 @@ async def test_a_new_name_is_seen_by_all_who_watch_and_who_come_later(client, se
             await asyncio.sleep(0.01)
     await client.patch(f"/api/chats/{body['chat_id']}", json={"title": "Mine"})
     following = asyncio.create_task(client.get(f"/api/runs/{runs[0]['id']}/events"))
-    await asyncio.sleep(0.05)
+    await until_two_follow(runtime, runs[0]["id"])
     await client.post(f"/api/runs/{runs[0]['id']}/stop")
     assert {"type": "title", "chat_id": body["chat_id"], "title": "Mine"} in frames(await sending)
     assert frames(await following)[0]["title"] == "Mine"

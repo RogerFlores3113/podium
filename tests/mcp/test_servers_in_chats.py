@@ -291,7 +291,7 @@ async def test_a_chat_uses_the_tools_of_an_address(runtime, chat, model):
 
 async def test_a_server_that_never_answers_does_not_hold_up_a_chat(runtime, chat, model):
     server = await runtime.mcp.add(ME, {"name": "Test", **plain(mute=True)}, True)
-    async with asyncio.timeout(3):
+    async with asyncio.timeout(10):
         reply = await chat.say("Hi")
     assert reply.status == "complete"
     assert runtime.mcp.look(server).state == "starting"

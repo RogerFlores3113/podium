@@ -234,7 +234,7 @@ async def test_new_tools_are_noticed(connect, tmp_path):
 
 
 async def test_a_call_that_stays_silent_is_given_up(connect, journal, monkeypatch):
-    monkeypatch.setattr(connection, "CALL", 0.2)
+    monkeypatch.setattr(connection, "CALL", 1)
     one = connect(**plain(journal=journal))
     await until(lambda: one.state == "ready")
     progress = []
@@ -287,9 +287,9 @@ async def test_a_call_ends_when_its_server_is_stopped(connect, journal):
     await until(lambda: "tools/call wait" in lines(journal))
     await one.stop()
     with pytest.raises(ToolFailed, match="may have run"):
-        await asyncio.wait_for(call, 1)
+        await asyncio.wait_for(call, 5)
     with pytest.raises(ToolFailed, match="has removed Test or turned it off"):
-        await asyncio.wait_for(one.call("echo", {}, lambda line: None), 1)
+        await asyncio.wait_for(one.call("echo", {}, lambda line: None), 5)
 
 
 async def test_a_server_that_never_answers_is_given_up(connect, monkeypatch):
@@ -327,7 +327,7 @@ async def test_progress_keeps_a_call_alive_and_new_tools_are_noticed_over_http(c
     async with serving(build().streamable_http_app()) as address:
         one = connect(url=f"{address}/mcp", protocol=protocol)
         await until(lambda: one.state == "ready")
-        monkeypatch.setattr(connection, "CALL", 0.15)
+        monkeypatch.setattr(connection, "CALL", 1)  # the cook needs longer
         progress = []
         assert await text_of(one, "cook", progress.append, minutes=6) == "Done"
         assert progress == [f"{minute} minutes" for minute in range(1, 7)]
@@ -432,7 +432,7 @@ async def test_a_server_that_never_answers_does_not_delay_the_start(runtime, jou
     server = await add(runtime, **plain(mute=True, journal=journal))
     await until(lambda: pids(journal))
     again = Hub(runtime)
-    await asyncio.wait_for(again.start(), 0.1)
+    await asyncio.wait_for(again.start(), 5)
     assert again.look(server).state == "starting"
     assert again.look(server).tools == []
     await until(lambda: len(pids(journal)) == 2)
@@ -682,7 +682,7 @@ async def test_only_servers_that_answer_right_now_are_ready(runtime):
     works, waits = await add(runtime, **plain()), await add(runtime, "Waits", **plain(mute=True))
     await add(runtime, "Unconfirmed", confirmed=False, **plain())
     await until_state(runtime, works, "ready")
-    ready = await asyncio.wait_for(runtime.mcp.ready("local"), 1)
+    ready = await asyncio.wait_for(runtime.mcp.ready("local"), 5)
     assert [(server.name, [tool["name"] for tool in offered]) for server, offered in ready] == [("Test", ["echo"])]
     assert runtime.mcp.look(waits).state == "starting"
     assert await runtime.mcp.ready("ada") == []

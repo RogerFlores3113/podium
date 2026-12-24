@@ -540,7 +540,7 @@ async def test_a_reader_that_crashes_costs_only_the_one_file(tmp_path, monkeypat
 
 async def test_a_file_that_takes_too_long_is_given_up_and_its_reader_ended(tmp_path, monkeypatch):
     monkeypatch.setattr(sys, "executable", program(tmp_path, f"echo $$ > {tmp_path}/pid; exec sleep 30"))
-    monkeypatch.setattr(module, "SECONDS", 0.5)
+    monkeypatch.setattr(module, "SECONDS", 2)  # it has to come as far as to say its number
     assert "too long" in await refused(pdf("Hello"), "slow.pdf")
     with pytest.raises(ProcessLookupError):
         os.kill(int((tmp_path / "pid").read_text()), 0)

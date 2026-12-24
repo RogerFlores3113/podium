@@ -5,6 +5,7 @@ import json
 import uuid
 from dataclasses import replace
 from datetime import datetime
+from types import SimpleNamespace
 from zoneinfo import ZoneInfo
 
 import pytest
@@ -255,7 +256,8 @@ async def test_a_finished_reply_is_saved_when_the_save_on_the_way_is_cut_off(cha
 
 async def test_a_save_that_fails_is_tried_again(chat, model, runtime, monkeypatch, caplog):
     monkeypatch.setattr("app.runs.manager.SAVE_SECONDS", 0.02)
-    model.will(TextDelta("Hello"), 0.3, Done("stop"))
+    go = asyncio.Event()
+    model.will(TextDelta("Hello"), go, Done("stop"))
     run = await chat.start("Hi")
     write, failures = runtime.db.write, iter([OSError("disk full")])
 
@@ -269,6 +271,7 @@ async def test_a_save_that_fails_is_tried_again(chat, model, runtime, monkeypatc
         await asyncio.sleep(0.01)
     assert run.replies[0].message.status == "running"
     assert "disk full" in caplog.text
+    go.set()
     await runtime.runs.wait(run)
 
 
@@ -504,7 +507,7 @@ async def test_tools_run_side_by_side(chat, model, offer):
     both = asyncio.Barrier(2)
 
     async def meet(_context, _input):
-        await asyncio.wait_for(both.wait(), 2)
+        await asyncio.wait_for(both.wait(), 5)
         return ToolResult("met")
 
     schema = {"type": "object"}
@@ -852,15 +855,22 @@ async def test_a_reply_that_was_stopped_shows_what_it_cost(chat, model):
     assert (usage["input"], usage["context"], usage["cost"]) == (1_000, 1_001, pytest.approx(1_010 / 1e6))
 
 
-async def test_the_speed_counts_only_what_was_written_in_that_time(chat, model, offer):
+async def test_the_speed_counts_only_what_was_written_in_that_time(chat, model, offer, monkeypatch):
     offer(tool("look", "ok"))
+    clock = SimpleNamespace(now=5.0)
+    monkeypatch.setattr("app.runs.reply.time", SimpleNamespace(perf_counter=lambda: clock.now))
+
+    def a_tenth_of_a_second():
+        clock.now += 0.1
+
     call = ToolCallReady("1", "look", {})
-    model.will(ToolCallStarted("1", "look"), 0.1, call, Usage(input=1, output=100), Done("tools"))
+    model.will(ToolCallStarted("1", "look"), a_tenth_of_a_second, call, Usage(input=1, output=100), Done("tools"))
     # A thousand tokens of thinking that nobody was shown, before the first word.
-    model.will(TextDelta("a"), 0.1, TextDelta("b"), Usage(input=1, output=1_100, reasoning=1_000), Done("stop"))
+    thought = Usage(input=1, output=1_100, reasoning=1_000)
+    model.will(a_tenth_of_a_second, TextDelta("a"), a_tenth_of_a_second, TextDelta("b"), thought, Done("stop"))
     usage = (await chat.say("Go"))["usage"]
-    assert usage["output"] == 1_200
-    assert 500 < usage["tps"] <= 1_000
+    assert (usage["output"], usage["tps"]) == (1_200, 1_000)
+    assert (usage["ttft_ms"], usage["ms"]) == (200, 300)
 
 
 # ---- the tree ----
@@ -1214,10 +1224,12 @@ async def test_the_provider_searches_only_where_that_leaves_the_other_tools(
 
 async def test_a_chat_is_named_by_its_first_words_and_then_by_the_model(chat, model, runtime):
     await with_model_names(runtime)
+    go = asyncio.Event()
     model.will(TextDelta("Sure."), Done("stop"))
-    model.will(TextDelta('"Sourdough for beginners."\nHope that helps'), Done("stop"))
+    model.will(go, TextDelta('"Sourdough for beginners."\nHope that helps'), Done("stop"))
     run = await chat.start("How do I make sourdough bread at home?")
     assert await title_of(runtime, chat) == "How do I make sourdough bread at home?"
+    go.set()
     frames = await frames_of(run)
     assert {"type": "title", "chat_id": str(chat.id), "title": "Sourdough for beginners"} in frames
     assert await title_of(runtime, chat) == "Sourdough for beginners"

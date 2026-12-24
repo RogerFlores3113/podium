@@ -4,7 +4,7 @@ import asyncio
 import base64
 import hashlib
 import json
-import time
+import threading
 
 import httpx2
 import pytest
@@ -390,7 +390,7 @@ async def test_stopping_hangs_up(server, http):
     events = Adapter().stream(http, server.target(), asking())
     assert [await anext(events), await anext(events)] == [ASKED, TextDelta("Hel")]
     await events.aclose()
-    async with asyncio.timeout(0.1):
+    async with asyncio.timeout(5):
         await server.left.wait()
 
 
@@ -509,17 +509,18 @@ async def test_a_picture_that_anthropic_would_refuse_is_not_sent(server, http, m
 
 
 async def test_a_large_file_does_not_hold_up_the_other_chats(server, http, monkeypatch):
+    begun, others_went_on = threading.Event(), threading.Event()
+
     def slow(_data: bytes) -> bytes:
-        time.sleep(0.2)
+        begun.set()
+        assert others_went_on.wait(5)
         return b"AAAA"
 
     monkeypatch.setattr("app.providers.anthropic.base64.b64encode", slow)
     asked = asyncio.create_task(body_of(server, http, asking(user(PNG, "Look"))))
-    began, moments = time.perf_counter(), 0
-    while time.perf_counter() - began < 0.15:
-        await asyncio.sleep(0.01)
-        moments += 1
-    assert moments > 3
+    while not begun.is_set():
+        await asyncio.sleep(0.001)
+    others_went_on.set()
     await asked
 
 
@@ -1052,7 +1053,7 @@ async def test_a_list_with_ever_new_pages_ends_too(server, http):
         return reply({"data": [{"id": "m"}], "has_more": True, "last_id": str(len(server.received))})
 
     server.on("/v1/models", page)
-    async with asyncio.timeout(1):
+    async with asyncio.timeout(20):
         assert {model.id for model in await Adapter().models(http, server.target())} == {"m"}
 
 

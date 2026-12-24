@@ -5,7 +5,6 @@ import gzip
 import json
 import logging
 import ssl
-import time
 from contextlib import aclosing
 from datetime import UTC, datetime, timedelta
 from email.utils import format_datetime
@@ -32,6 +31,7 @@ from app.providers.http import (
     without_refused,
 )
 from tests.providers.wire import KEY, NOTHING, Answer, collect, event, ndjson, reply, sse
+from tests.stopwatch import is_quick
 
 OPENAI = Target("c1", "OpenAI", "openai", "openai-responses", "https://api.openai.com/v1", "sk-abcdefghijklmnopqrxyz")
 HTML = {"Content-Type": "text/html; charset=utf-8"}
@@ -237,7 +237,7 @@ async def test_leaving_early_closes_the_connection_at_once(server, http):
         aclosing(read_events(response)) as events,
     ):
         await anext(events)
-    async with asyncio.timeout(0.1):
+    async with asyncio.timeout(5):
         await server.left.wait()
 
 
@@ -279,28 +279,28 @@ async def test_a_connection_lost_in_the_middle_is_interrupted_and_not_tried_agai
 
 async def test_silence_in_the_middle_is_interrupted(server):
     server.will(sse("one", asyncio.Event()))
-    async with httpx2.AsyncClient(timeout=0.05, trust_env=False) as impatient:
+    async with httpx2.AsyncClient(timeout=0.5, trust_env=False) as impatient:
         error = await refused(read(impatient, server.target()))
     assert (error.kind, error.message) == ("interrupted", "Testhost went silent in the middle of the reply. Try again.")
 
 
 async def test_comments_keep_a_slow_stream_alive(server):
-    waiting = [piece for _ in range(8) for piece in (0.02, b": OPENROUTER PROCESSING\n\n")]
+    waiting = [piece for _ in range(12) for piece in (0.1, b": OPENROUTER PROCESSING\n\n")]
     server.will(sse(*waiting, "late"))
-    async with httpx2.AsyncClient(timeout=0.1, trust_env=False) as impatient:
+    async with httpx2.AsyncClient(timeout=1, trust_env=False) as impatient:
         assert [event.data for event in await read(impatient, server.target())] == ["late"]
 
 
 async def test_a_local_runtime_may_take_long_to_begin(server):
-    server.will(sse("loaded", wait=0.1))
-    async with httpx2.AsyncClient(timeout=0.03, trust_env=False) as impatient:
+    server.will(sse("loaded", wait=0.7))
+    async with httpx2.AsyncClient(timeout=0.5, trust_env=False) as impatient:
         assert [event.data for event in await read(impatient, server.target())] == ["loaded"]
 
 
 async def test_a_provider_on_the_internet_has_to_begin_in_time(server, monkeypatch):
     monkeypatch.setattr("app.providers.http.is_local", lambda _url: False)
-    server.will(sse("late", wait=0.1))
-    async with httpx2.AsyncClient(timeout=0.03, trust_env=False) as impatient:
+    server.will(sse("late", wait=60.0))
+    async with httpx2.AsyncClient(timeout=0.2, trust_env=False) as impatient:
         error = await refused(read(impatient, server.target()))
     assert (error.kind, error.message) == ("network", "Testhost did not answer in time. Try again.")
 
@@ -915,9 +915,8 @@ def test_a_key_in_a_header_is_not_asked_for_again():
 @pytest.mark.parametrize("words", ["Bad input: ", "x is not supported: "])
 def test_a_provider_that_sends_a_picture_back_does_not_stop_podium(words):
     """The search for keys and names took minutes for one photo, and nothing else ran meanwhile."""
-    began = time.perf_counter()
-    refusal(OPENAI, 400, {}, json.dumps({"error": words + "iVBORw0KGgo" * 100_000}).encode())
-    assert time.perf_counter() - began < 1
+    body = json.dumps({"error": words + "iVBORw0KGgo" * 100_000}).encode()
+    assert is_quick(lambda: refusal(OPENAI, 400, {}, body), 1)
 
 
 def test_a_long_text_from_a_provider_is_cut():

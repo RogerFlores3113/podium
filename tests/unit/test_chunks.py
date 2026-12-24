@@ -1,10 +1,9 @@
 """Cutting text into passages that are easy to find and honest to quote."""
 
-import time
-
 import pytest
 
 from app.services.chunks import OVERLAP, SIZE, Piece, cut, pieces, split
+from tests.stopwatch import is_quick
 
 SENTENCE = "This sentence has exactly sixty characters, spaces included. "
 
@@ -113,6 +112,4 @@ def test_an_empty_text_has_no_parts():
 
 @pytest.mark.parametrize("text", ["\n" * 300_000, " " * 300_000, "a\n" * 150_000, ". " * 150_000, "\n \t" * 100_000])
 def test_strange_text_does_not_take_long(text):
-    started = time.perf_counter()
-    split(text)
-    assert time.perf_counter() - started < 3
+    assert is_quick(lambda: split(text), 3)

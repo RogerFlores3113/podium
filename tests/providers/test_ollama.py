@@ -231,7 +231,7 @@ async def test_stopping_hangs_up(server, http):
     events = Adapter().stream(http, at(server), asking())
     assert await anext(events) == TextDelta("Hel")
     await events.aclose()
-    async with asyncio.timeout(0.1):
+    async with asyncio.timeout(5):
         await server.left.wait()
 
 

@@ -3,7 +3,7 @@
 The answers of the runtimes are shortened copies of what their servers send.
 """
 
-import time
+import asyncio
 
 import httpx2
 import pytest
@@ -197,15 +197,14 @@ async def test_a_port_where_nothing_listens_is_no_problem(http, monkeypatch):
 
 
 async def test_all_places_are_asked_at_once_and_a_slow_one_is_not_waited_for(server, http, monkeypatch):
-    monkeypatch.setattr(discovery, "SECONDS", 0.05)
+    monkeypatch.setattr(discovery, "SECONDS", 0.5)
     async with ModelServer() as slow:
         monkeypatch.setattr(discovery, "PORTS", (slow.port, server.port))
         for path in discovery.PATHS:
             slow.on(path, reply(OLLAMA["/api/tags"], wait=30))
         play(server, VLLM)
-        started = time.perf_counter()
-        found = await detect(http, [])
-        assert time.perf_counter() - started < 1
+        async with asyncio.timeout(10):
+            found = await detect(http, [])
     assert [one.preset for one in found] == ["vllm"]
 
 

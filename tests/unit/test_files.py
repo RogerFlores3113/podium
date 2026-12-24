@@ -45,6 +45,19 @@ def reader(monkeypatch):
     return reader
 
 
+@pytest.fixture
+def awaited(monkeypatch) -> asyncio.Event:
+    """Is set as soon as somebody waits for a file."""
+    begun, wait_until_read = asyncio.Event(), files.wait_until_read
+
+    async def tell_and_wait(*given):
+        begun.set()
+        await wait_until_read(*given)
+
+    monkeypatch.setattr(files, "wait_until_read", tell_and_wait)
+    return begun
+
+
 async def add(runtime, name="a.txt", data=b"Hello.", **place) -> File:
     """Adds a file and waits until it was read."""
     file = await files.add(runtime, "local", name, data, **place)
@@ -283,7 +296,7 @@ async def test_a_file_is_read_once_however_many_wait_for_it(runtime, reader):
 async def test_waiting_ends_when_the_time_is_over(runtime, reader):
     reader.hold = asyncio.Event()
     file = await files.add(runtime, "local", "a.txt", b"Hello.")
-    async with asyncio.timeout(2):
+    async with asyncio.timeout(5):
         await files.wait_until_read(runtime, file, 0.01)
     assert (await row(runtime, file.id)).status == "processing"
     reader.hold.set()  # the reading went on
@@ -324,7 +337,10 @@ async def test_large_files_wait_outside_of_memory(runtime, reader, monkeypatch):
 
     monkeypatch.setattr(runtime.storage, "get", counted)
     added = [await files.add(runtime, "local", f"{n}.txt", b"Hello %d" % n) for n in range(6)]
-    await asyncio.sleep(0.1)
+    async with asyncio.timeout(5):
+        while len(loaded) < extract.READERS:
+            await asyncio.sleep(0.001)
+    await asyncio.sleep(0.05)
     assert len(loaded) == extract.READERS
     reader.hold.set()
     await asyncio.gather(*(files.wait_until_read(runtime, file, 5) for file in added))
@@ -666,11 +682,11 @@ async def test_a_search_can_stay_in_some_files(runtime, trip, names):
     assert [passage["file_name"] for passage in result.data["passages"]] == ["work.txt"]
 
 
-async def test_a_search_waits_for_the_files_of_its_chat(runtime, trip, reader):
+async def test_a_search_waits_for_the_files_of_its_chat(runtime, trip, reader, awaited):
     reader.hold, reader.answer = asyncio.Event(), Extracted("text", "text/plain", "A zebra.", None)
     await files.add(runtime, "local", "new.txt", b"A zebra.", chat_id=trip.id)
     searching = asyncio.create_task(call(runtime, trip, "search_files", {"query": "zebra"}))
-    await asyncio.sleep(0.05)
+    await awaited.wait()
     reader.hold.set()
     assert "A zebra." in (await searching).text
 
@@ -704,11 +720,11 @@ async def test_of_two_files_with_one_name_the_one_in_the_chat_is_read(runtime, t
     assert "Lisbon" in (await call(runtime, trip, "read_file", {"name": "trip.txt"})).text
 
 
-async def test_a_file_that_turns_out_to_be_unreadable_says_why(runtime, trip, reader):
+async def test_a_file_that_turns_out_to_be_unreadable_says_why(runtime, trip, reader, awaited):
     reader.hold, reader.answer = asyncio.Event(), Unreadable("It is protected.")
     await files.add(runtime, "local", "new.txt", b"x", chat_id=trip.id)
     reading = asyncio.create_task(call(runtime, trip, "read_file", {"name": "new.txt"}))
-    await asyncio.sleep(0.05)
+    await awaited.wait()
     reader.hold.set()
     with pytest.raises(ToolFailed, match="protected"):
         await reading

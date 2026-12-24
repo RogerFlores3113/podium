@@ -3,7 +3,6 @@
 import base64
 import json
 import shlex
-import time
 from contextlib import suppress
 from urllib.parse import quote
 
@@ -11,6 +10,7 @@ import pytest
 
 from app.errors import Problem
 from app.mcp import paste
+from tests.stopwatch import is_quick
 
 FILES = {"command": "npx", "args": ["-y", "@modelcontextprotocol/server-filesystem", "/srv/notes"]}
 FILES_LINE = "npx -y @modelcontextprotocol/server-filesystem /srv/notes"
@@ -223,18 +223,17 @@ def test_what_holds_no_server_is_refused_in_plain_words(text):
 
 @pytest.mark.parametrize("piece", ["\n", "/", "x-", "${", "{/*", "a@", "$ ", "```\n"])
 def test_a_text_made_to_be_slow_is_not(piece):
-    started = time.perf_counter()
-    with suppress(Problem):
-        paste.read(piece * (20_000 // len(piece)))
-    assert time.perf_counter() - started < 1
+    assert is_quick(lambda: read_if_possible(piece * (20_000 // len(piece))), 1)
 
 
 @pytest.mark.parametrize("text", ['{"' + '\\"' * 12_000 + "}", "{" + "/*a" * 30_000 + "}", "npx " + "${a:-" * 19_000])
 def test_quotes_comments_and_blanks_that_never_end_are_not_slow_either(text):
-    started = time.perf_counter()
+    assert is_quick(lambda: read_if_possible(text), 1)
+
+
+def read_if_possible(text: str) -> None:
     with suppress(Problem):
         paste.read(text)
-    assert time.perf_counter() - started < 1
 
 
 def test_values_that_are_no_text_are_written_as_the_config_has_them():

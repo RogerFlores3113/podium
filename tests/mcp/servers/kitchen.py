@@ -55,7 +55,7 @@ def build() -> MCPServer:
     async def cook(minutes: int, ctx: Context) -> str:
         """Takes a while, and tells how far it is."""
         for minute in range(minutes):
-            await anyio.sleep(0.05)
+            await anyio.sleep(0.2)
             await ctx.report_progress(minute + 1, minutes, f"{minute + 1} minutes")
         return "Done"
 

@@ -1000,7 +1000,9 @@ async def test_a_stop_while_e2b_makes_the_sandbox_removes_it_as_well(run, e2b, m
     with pytest.raises(asyncio.CancelledError):
         await call
     ready.set()
-    await asyncio.sleep(0.01)
+    async with asyncio.timeout(5):
+        while not e2b.killed:
+            await asyncio.sleep(0.001)
     assert (len(e2b.made), e2b.killed) == (1, 1)
 
 
