@@ -1,0 +1,189 @@
+import { act, fireEvent, screen, within } from '@testing-library/react'
+import { afterEach, expect, test } from 'vitest'
+import type { FileOut } from '../../api/schema'
+import type { Project } from '../../api/types'
+import { panel } from '../../core/layout'
+import { endToasts } from '../../core/toasts'
+import { chooseFiles, fileOut, transfer } from '../../testing/files'
+import { someone } from '../../testing/people'
+import { refusal, settled } from '../../testing/server'
+import { withWindow } from '../../testing/window'
+
+const window = withWindow()
+afterEach(() => act(() => panel.set(null)))
+
+const project: Project = {
+  id: 'p1',
+  name: 'Garden',
+  instructions: '',
+  pinned_at: null,
+  chats: 0,
+  files: 0,
+  created_at: '2026-12-24T10:00:00Z',
+  updated_at: '2026-12-24T10:00:00Z',
+} as Project
+const text = (name: string) => new File(['Tea'], name, { type: 'text/plain' })
+const rows = () => screen.getAllByRole('listitem').map(row => row.textContent)
+
+test('files are chosen, listed on their way, and there when Podium has them', async () => {
+  let answer = (_file: FileOut) => {}
+  window.server.on('POST /files', () => new Promise(resolve => (answer = resolve as typeof answer)))
+  const user = await window.visit('/files')
+  expect(screen.getByText('Every chat can look things up in the files you keep here.')).toBeTruthy()
+  await user.click(screen.getByRole('button', { name: 'Add files' }))
+  await chooseFiles(user, text('tea.txt'))
+  await act(settled)
+  expect(rows()).toEqual(['tea.txtReading…'])
+  window.server.on('GET /files', [fileOut({ name: 'tea.txt', kind: 'text', page_count: null })])
+  await act(async () => {
+    answer(fileOut())
+    await settled()
+  })
+  expect(rows()).toEqual([expect.stringMatching(/^tea\.txtTXT · 340 KB · /)])
+  expect(window.server.to('POST /files')[0]!.body).not.toHaveProperty('project_id')
+})
+
+test('files can be dropped on the page, and one that is refused can be put away', async () => {
+  window.server.on('POST /files', () => refusal(415, 'unreadable', 'Podium cannot read this.'))
+  const user = await window.visit('/files')
+  const place = screen.getByRole('heading', { name: 'Files' })
+  const dropped = { dataTransfer: transfer({ files: [text('odd.bin')] }) }
+  fireEvent.dragOver(place, dropped)
+  expect(screen.getByText('Drop them here')).toBeTruthy()
+  fireEvent.drop(place, dropped)
+  await act(settled)
+  expect(screen.queryByText('Drop them here')).toBeNull()
+  expect(rows()).toEqual(['odd.binPodium cannot read this.'])
+  await user.click(screen.getByRole('button', { name: 'Remove odd.bin' }))
+  expect(screen.queryByText('odd.bin')).toBeNull()
+})
+
+test('a file gets another name, moves to a project, and can be deleted with time to think again', async () => {
+  window.server
+    .on('GET /files', [fileOut()])
+    .on('GET /projects', [project])
+    .on('PATCH /files/{file_id}', ({ body }) => fileOut(body))
+    .on('DELETE /files/{file_id}', null)
+  const user = await window.visit('/files')
+  const menu = () => user.click(screen.getByRole('button', { name: 'Menu of report.pdf' }))
+  await menu()
+  await user.click(screen.getByRole('menuitem', { name: 'Rename' }))
+  await user.clear(screen.getByLabelText('Name'))
+  await user.type(screen.getByLabelText('Name'), 'plan.pdf{Enter}')
+  expect(window.server.to('PATCH /files/{file_id}')[0]!.body).toEqual({ name: 'plan.pdf' })
+  await menu()
+  await user.click(screen.getByRole('menuitem', { name: 'Move to a project' }))
+  await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Garden' }))
+  expect(window.server.to('PATCH /files/{file_id}')[1]!.body).toEqual({ project_id: 'p1' })
+  await menu()
+  await user.click(screen.getByRole('menuitem', { name: 'Delete' }))
+  expect(screen.queryByRole('button', { name: 'report.pdf' })).toBeNull()
+  expect(window.server.to('DELETE /files/{file_id}')).toEqual([])
+  await user.click(screen.getByRole('button', { name: 'Undo' }))
+  expect(screen.getByRole('button', { name: 'report.pdf' })).toBeTruthy()
+  await menu()
+  await user.click(screen.getByRole('menuitem', { name: 'Delete' }))
+  await act(async () => {
+    endToasts()
+    await settled()
+  })
+  expect(window.server.to('DELETE /files/{file_id}')).toHaveLength(1)
+})
+
+test('a project has files of its own', async () => {
+  window.server.on('GET /projects', [project]).on('GET /files', ({ path }) => (path.includes('project_id=p1') ? [fileOut({ project_id: 'p1' })] : []))
+  window.server.on('POST /files', fileOut()).on('PATCH /files/{file_id}', fileOut())
+  const user = await window.visit('/projects/p1')
+  expect(await screen.findByRole('button', { name: 'report.pdf' })).toBeTruthy()
+  await user.click(screen.getByRole('button', { name: 'Add files' }))
+  await chooseFiles(user, text('seeds.txt'))
+  await act(settled)
+  expect(window.server.to('POST /files')[0]!.body.project_id).toBe('p1')
+  await user.click(screen.getByRole('button', { name: 'Menu of report.pdf' }))
+  await user.click(screen.getByRole('menuitem', { name: 'Move to Files, for every chat' }))
+  expect(window.server.to('PATCH /files/{file_id}')[0]!.body).toEqual({ project_id: null })
+})
+
+test('the state of a file stands under its name', async () => {
+  window.server.on('GET /files', [
+    fileOut({ id: 'a', name: 'new.pdf', status: 'processing' }),
+    fileOut({ id: 'b', name: 'locked.pdf', status: 'error', error: 'This PDF is locked with a password.' }),
+  ])
+  await window.visit('/files')
+  expect(rows()[0]).toMatch(/Podium is reading it$/)
+  expect(rows()[1]).toMatch(/This PDF is locked with a password\.$/)
+})
+
+test('a PDF opens beside the page, as pages or as the text that models read', async () => {
+  window.server
+    .on('GET /files', [fileOut()])
+    .on('GET /files/{file_id}', fileOut())
+    .on('GET /files/{file_id}/text', { text: 'Seeds\fWater', pages: ['Seeds', 'Water'] })
+  const user = await window.visit('/files')
+  await user.click(screen.getByRole('button', { name: 'report.pdf' }))
+  const beside = await screen.findByRole('complementary', { name: 'report.pdf' })
+  expect((await within(beside).findByTitle<HTMLIFrameElement>('report.pdf')).src).toContain('/api/files/f1/content?key=')
+  await user.click(within(beside).getByRole('radio', { name: 'Text' }))
+  expect((await within(beside).findByText(/Seeds/)).textContent).toBe('Page 1\n\nSeeds\n\n\nPage 2\n\nWater')
+  await user.click(within(beside).getByRole('button', { name: 'Close' }))
+  expect(screen.queryByRole('complementary', { name: 'report.pdf' })).toBeNull()
+})
+
+test('Markdown is shown the way it is meant, and a very long text only in part', async () => {
+  const notes = fileOut({ id: 'f2', name: 'notes.md', mime: 'text/markdown', kind: 'text', page_count: null })
+  window.server.on('GET /files/{file_id}', notes).on('GET /files/{file_id}/text', { text: `# Tea\n\n${'Leaf '.repeat(50_000)}`, pages: null })
+  await window.visit('/')
+  act(() => panel.set({ id: 'file', value: 'f2' }))
+  expect(await screen.findByRole('heading', { name: 'Tea' })).toBeTruthy()
+  expect(screen.getByText('Only the beginning is shown. Download the file to see all of it.')).toBeTruthy()
+})
+
+test('files that cannot be shown, are gone, or are still being read say so', async () => {
+  window.server.on('GET /files/{file_id}', ({ path }) => {
+    if (path.endsWith('gone')) return refusal(404, 'not_found', 'This file does not exist any more.')
+    if (path.endsWith('new')) return fileOut({ id: 'new', status: 'processing', kind: 'other', name: 'a.docx' })
+    return fileOut({ id: 'zip', name: 'a.zip', kind: 'other', mime: 'application/zip', tokens: null, page_count: null })
+  })
+  await window.visit('/')
+  act(() => panel.set({ id: 'file', value: 'gone' }))
+  expect(await screen.findByText('This file does not exist any more.')).toBeTruthy()
+  act(() => panel.set({ id: 'file', value: 'new' }))
+  expect(await screen.findByText('Podium is reading this file…')).toBeTruthy()
+  act(() => panel.set({ id: 'file', value: 'zip' }))
+  expect(await screen.findByText('Podium cannot show this kind of file. Download it to open it.')).toBeTruthy()
+})
+
+test('files go into the message from the menu, by pasting and by dropping', async () => {
+  window.server.on('POST /files', ({ body }) => fileOut({ id: (body.file as File).name, name: (body.file as File).name })).on('DELETE /files/{file_id}', null)
+  const user = await window.visit('/')
+  await user.click(screen.getByRole('button', { name: 'Add' }))
+  await user.click(screen.getByRole('menuitem', { name: 'Add photos and files' }))
+  await chooseFiles(user, text('one.txt'))
+  const field = screen.getByRole('textbox', { name: 'Message' })
+  fireEvent.paste(field, { clipboardData: transfer({ files: [text('two.txt')] }) })
+  fireEvent.drop(field, { dataTransfer: transfer({ files: [text('three.txt')] }) })
+  await act(settled)
+  const pieces = within(screen.getByRole('list', { name: 'Goes along with the message' }))
+  expect(pieces.getAllByRole('listitem').map(piece => piece.textContent)).toEqual(['one.txt340 KB', 'two.txt340 KB', 'three.txt340 KB'])
+  await user.click(pieces.getByRole('button', { name: 'Remove two.txt' }))
+  expect(window.server.to('DELETE /files/{file_id}')[0]!.path).toBe('/api/files/two.txt?unsent=true')
+  window.server.on('GET /files/{file_id}', fileOut({ name: 'one.txt' }))
+  await user.click(pieces.getByRole('button', { name: 'one.txt' }))
+  expect(await screen.findByRole('complementary', { name: 'one.txt' })).toBeTruthy()
+})
+
+test('the search window finds files by name', async () => {
+  window.server.on('GET /files', [fileOut()]).on('GET /search', { chats: [], messages: [] }).on('GET /files/{file_id}', fileOut())
+  const user = await window.visit('/')
+  await user.keyboard('{Control>}k{/Control}')
+  await user.keyboard('repo')
+  await user.click(await screen.findByRole('option', { name: /report\.pdf/ }))
+  expect(panel.get()).toEqual({ id: 'file', value: 'f1' })
+})
+
+test('without the module nothing takes files, and a stray one does not replace the page', async () => {
+  await window.visit('/', someone({ ui: { off: ['files'] } }))
+  expect(screen.queryByRole('link', { name: 'Files' })).toBeNull()
+  expect(fireEvent.drop(screen.getByRole('textbox', { name: 'Message' }), { dataTransfer: transfer({ files: [text('a.txt')] }) })).toBe(false)
+  expect(screen.queryByRole('list', { name: 'Goes along with the message' })).toBeNull()
+})

@@ -1,6 +1,7 @@
 import { useLayoutEffect, useRef, type KeyboardEvent } from 'react'
 import { keysFor, command } from '../../core/commands'
 import { isComposing, matches } from '../../core/keys'
+import { openPanel } from '../../core/layout'
 import type { Composer } from '../../core/module'
 import { useSlot } from '../../core/registry'
 import { useUi } from '../../core/settings'
@@ -11,6 +12,7 @@ import { Guard } from '../../ui/guard'
 import { Icon } from '../../ui/icon'
 import { MenuButton } from '../../ui/menu'
 import type { LiveChat } from '../live-chat'
+import { takeIn } from './intake'
 import { Slash, useSlash } from './slash'
 
 const isTouch = () => matchMedia('(pointer: coarse)').matches
@@ -28,7 +30,6 @@ export function ComposerView({ chat }: { chat: LiveChat }) {
   const parts = useSlot('composerPart')
   const buttons = useSlot('composerButton')
   const adds = useSlot('addMenu')
-  const intakes = useSlot('intake')
   const slash = useSlash(composer)
 
   useLayoutEffect(() => {
@@ -71,7 +72,7 @@ export function ComposerView({ chat }: { chat: LiveChat }) {
         }}
         onKeyDown={pressed}
         onPaste={event => {
-          if (intakes.some(intake => intake.take(event.clipboardData, composer))) event.preventDefault()
+          if (takeIn(event.clipboardData, composer)) event.preventDefault()
         }}
         {...slash.input}
       />
@@ -105,18 +106,35 @@ export function ComposerView({ chat }: { chat: LiveChat }) {
   )
 }
 
+/** How far an upload is. When all of it is out, Podium still has to look into it. */
+export const wayOf = (progress: number): string => (progress < 1 ? `${Math.round(progress * 100)} %` : 'Reading…')
+
 /** What goes along with the message. */
 export function Pieces({ composer }: { composer: Composer }) {
   const pieces = useStore(composer.state, now => now.pieces)
   if (!pieces.length) return null
   return (
     <ul className="pieces" aria-label="Goes along with the message">
-      {pieces.map(({ id, name, note, problem, progress, picture }) => (
+      {pieces.map(({ id, name, note, problem, progress, picture, panel }) => (
         <li key={id} className={problem ? 'chip bad' : 'chip'} title={problem}>
           {picture && <img src={picture} alt="" />}
-          <span className="cut">{name}</span>
-          <span className="muted">{problem ?? (progress === undefined ? note : `${Math.round(progress * 100)} %`)}</span>
-          <IconButton small icon="close" label={`Remove ${name}`} onClick={() => composer.remove(id)} />
+          {panel ? (
+            <button type="button" className="cut" onClick={() => openPanel(panel.id, panel.value)}>
+              {name}
+            </button>
+          ) : (
+            <span className="cut">{name}</span>
+          )}
+          <span className="muted">{problem ?? (progress === undefined ? note : wayOf(progress))}</span>
+          <IconButton
+            small
+            icon="close"
+            label={`Remove ${name}`}
+            onClick={() => {
+              composer.remove(id)
+              composer.focus()
+            }}
+          />
         </li>
       ))}
     </ul>

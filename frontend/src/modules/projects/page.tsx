@@ -5,11 +5,14 @@ import { chatItems } from '../../chat/menu'
 import { useOnPage } from '../../chat/on-page'
 import { addressOf, freshChat } from '../../chat/open'
 import { ComposerView } from '../../chat/view/composer'
+import { useMessageDrop } from '../../chat/view/intake'
 import { ago } from '../../core/format'
 import { useStaying } from '../../core/leaving'
+import { useSlot } from '../../core/registry'
 import { Link } from '../../core/router'
 import { SidebarButton } from '../../shell/sidebar'
 import { KeptField } from '../../ui/fields'
+import { Guard } from '../../ui/guard'
 import { MenuButton } from '../../ui/menu'
 import { Nothing, Page, Problem, Row, Rows, Section } from '../../ui/page'
 import { changeProject, itemsFor } from './actions'
@@ -41,11 +44,14 @@ function Contents({ project }: { project: Project }) {
   const { data, error, again } = useData('GET /chats', { project_id: project.id })
   const pinned = useStaying(data?.pinned) ?? []
   const others = useStaying(data?.chats) ?? []
+  const parts = useSlot('projectPart')
+  const drop = useMessageDrop(chat.composer)
   useOnPage(chat)
   return (
     <Page title={project.name}>
-      <div className="project-box">
+      <div className="project-box" {...drop.events}>
         <ComposerView chat={chat} />
+        {drop.isOver && <div className="drop">Drop it here</div>}
       </div>
       <Section title="Instructions">
         <KeptField
@@ -57,6 +63,11 @@ function Contents({ project }: { project: Project }) {
           onSave={instructions => changeProject(project.id, { instructions })}
         />
       </Section>
+      {parts.map(part => (
+        <Guard key={part.id}>
+          <part.view project={project} />
+        </Guard>
+      ))}
       <Section title="Chats">
         {error && !data && <Problem error={error} again={again} />}
         {data && !pinned.length && !others.length && <Nothing>No chats yet. Write a message above, or move a chat here from its menu.</Nothing>}

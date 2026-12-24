@@ -1,6 +1,7 @@
 import { screen, within } from '@testing-library/react'
 import { expect, test } from 'vitest'
 import type { Skill } from '../../api/types'
+import { chooseFiles } from '../../testing/files'
 import { refusal } from '../../testing/server'
 import { withWindow } from '../../testing/window'
 
@@ -27,8 +28,8 @@ test('a skill is switched off at once, and back on when the server does not take
 test('a file is added, and what the server says about it stays to be read', async () => {
   window.server.on('POST /skills/import', { skills: [skill('tea')], notes: ['It has scripts, which Podium does not run.'] })
   const user = await window.visit('/settings/skills')
-  await screen.findByRole('button', { name: 'Add from a file' })
-  await user.upload(document.querySelector<HTMLInputElement>('input[type=file]')!, new File(['---'], 'SKILL.md'))
+  await user.click(await screen.findByRole('button', { name: 'Add from a file' }))
+  await chooseFiles(user, new File(['---'], 'SKILL.md'))
   expect(await screen.findByText('It has scripts, which Podium does not run.')).toBeTruthy()
   expect(screen.getByText('1 skill added.')).toBeTruthy()
 })

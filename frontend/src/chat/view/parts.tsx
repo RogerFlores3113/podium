@@ -1,11 +1,10 @@
 import type { Message, Part } from '../../api/types'
 import { bytes, many } from '../../core/format'
-import { openPanel } from '../../core/layout'
 import type { Slots } from '../../core/module'
 import { useSlot } from '../../core/registry'
 import { Markdown } from '../../markdown/render'
 import { Icon } from '../../ui/icon'
-import { fileAddress } from '../message-box'
+import { fileAddress, openFile } from '../files'
 import { Fold } from './fold'
 
 /** Any piece of a message that is not a step on the way. */
@@ -17,7 +16,7 @@ export function PartView({ part, message, isLive }: { part: Part; message: Messa
 
 /** A picture that was sent or made, and a card for every other file. */
 export function FileView({ id, name, kind, size }: { id: string; name: string; kind: string; size?: number }) {
-  const open = () => openPanel('file', id)
+  const open = () => openFile(id)
   if (kind === 'image') {
     return (
       <button type="button" className="picture" onClick={open}>

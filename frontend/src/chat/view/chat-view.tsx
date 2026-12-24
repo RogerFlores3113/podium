@@ -1,7 +1,7 @@
-import { useEffect, useState, type DragEvent } from 'react'
+import { useEffect } from 'react'
 import { chatItems } from '../menu'
 import type { OpenChat } from '../../core/module'
-import { slot, useSlot } from '../../core/registry'
+import { useSlot } from '../../core/registry'
 import { Link, useQueryValue } from '../../core/router'
 import { useStore } from '../../core/store'
 import { SidebarButton } from '../../shell/sidebar'
@@ -12,6 +12,7 @@ import type { LiveChat } from '../live-chat'
 import { useOnPage } from '../on-page'
 import { asking } from './asking'
 import { ComposerView } from './composer'
+import { useMessageDrop } from './intake'
 import { Transcript } from './transcript'
 
 /** A chat, from its first empty page on. The message box stays the same one all the time. */
@@ -21,7 +22,7 @@ export function ChatView({ chat }: { chat: LiveChat }) {
   const target = useQueryValue('m')
   const { offers, loading } = useOnPage(chat)
   const firstRun = useSlot('firstRun')
-  const drop = useDrop(chat)
+  const drop = useMessageDrop(chat.composer)
 
   // A message that a search found can be on another branch than the one shown last.
   useEffect(() => {
@@ -127,28 +128,3 @@ function Voice({ chat }: { chat: OpenChat }) {
 }
 
 const ENDS = { running: '', complete: 'Reply finished', stopped: 'The reply was stopped', error: 'The reply failed', interrupted: 'The reply was interrupted' }
-
-/** Files can be dropped anywhere on the chat. */
-function useDrop({ composer }: OpenChat) {
-  const [isOver, setOver] = useState(false)
-  const isOurs = (event: DragEvent) => slot('intake').length > 0 && event.dataTransfer.types.includes('Files')
-  return {
-    isOver,
-    events: {
-      onDragOver(event: DragEvent) {
-        if (!isOurs(event)) return
-        event.preventDefault()
-        setOver(true)
-      },
-      onDragLeave(event: DragEvent) {
-        if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setOver(false)
-      },
-      onDrop(event: DragEvent) {
-        setOver(false)
-        if (!isOurs(event)) return
-        event.preventDefault()
-        slot('intake').some(intake => intake.take(event.dataTransfer, composer))
-      },
-    },
-  }
-}

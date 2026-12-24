@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react'
+import { useState } from 'react'
 import { call, sentence } from '../../api/client'
 import { changed, setData, useData } from '../../api/data'
 import type { Skill } from '../../api/types'
@@ -10,16 +10,15 @@ import { Dialog } from '../../ui/dialog'
 import { Switch, TextField } from '../../ui/fields'
 import { MenuButton } from '../../ui/menu'
 import { Nothing, Page, Problem, Row, Rows } from '../../ui/page'
-
-const FILES = '.md,.zip,.skill'
+import { pickFiles } from '../../ui/pick'
 
 export function SkillsPage() {
   const { data: all, error, again } = useData('GET /skills')
   const data = useStaying(all)
   const [editing, setEditing] = useState<Skill | 'new' | null>(null)
   const [notes, setNotes] = useState<string[]>([])
-  const picker = useRef<HTMLInputElement>(null)
-  const bringIn = async (file: File | undefined) => {
+  const bringIn = async () => {
+    const [file] = await pickFiles({ accept: '.md,.zip,.skill' })
     if (!file) return
     const body = new FormData()
     body.set('file', file)
@@ -38,23 +37,13 @@ export function SkillsPage() {
       title="Skills"
       action={
         <div className="row-end">
-          <Button onClick={() => picker.current!.click()}>Add from a file</Button>
+          <Button onClick={() => void bringIn()}>Add from a file</Button>
           <Button kind="primary" onClick={() => setEditing('new')}>
             New skill
           </Button>
         </div>
       }
     >
-      <input
-        ref={picker}
-        type="file"
-        accept={FILES}
-        hidden
-        onChange={event => {
-          void bringIn(event.target.files?.[0])
-          event.target.value = '' // so the same file can be chosen again
-        }}
-      />
       {notes.length > 0 && (
         <ul className="section-note" aria-label="About the last file">
           {notes.map(note => (

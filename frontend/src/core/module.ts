@@ -1,8 +1,8 @@
 // What a feature can add to Podium. This file is the contract: the shell knows only these places,
 // and every feature, the chat's own included, is a module that puts something into them.
 import type { ComponentType } from 'react'
-import type { ChatChanges } from '../api/schema'
-import type { Chat, Decision, Me, Message, ModelRef, Part, RunOptions, ToolPart, UserPart } from '../api/types'
+import type { ChatChanges, FileOut } from '../api/schema'
+import type { Chat, Decision, Me, Message, ModelRef, Part, Project, RunOptions, ToolPart, UserPart } from '../api/types'
 import type { IconName } from '../ui/icon'
 import type { Store } from './store'
 
@@ -54,6 +54,10 @@ export interface Slots {
   command: Command
   /** A set of colours. */
   theme: Theme
+  /** A section on the page of a project, between its instructions and its chats. */
+  projectPart: Ordered & { view: ComponentType<{ project: Project }> }
+  /** In the menu of a file in the library or in a project. */
+  fileAction: Ordered & { name: string; run(file: FileOut): void }
   /** Things the search window finds, next to chats and commands. */
   finder: Ordered & { name: string; find(text: string): Found[] | Promise<Found[]> }
 
@@ -276,6 +280,7 @@ export interface Composer {
   focus(): void
   add(piece: Piece): void
   update(id: string, changes: Partial<Piece>): void
+  /** The person takes it out. A file that no message shows is deleted with it. */
   remove(id: string): void
   /** Puts a whole message back, to change it. False when something else is in the box. */
   restore(parts: UserPart[]): boolean

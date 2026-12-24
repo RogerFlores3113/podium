@@ -1,4 +1,5 @@
 import { useData } from '../../api/data'
+import type { FileOut } from '../../api/schema'
 import type { Chat } from '../../api/types'
 import { many } from '../../core/format'
 import { createOwn } from '../../core/me'
@@ -6,26 +7,48 @@ import { useStore } from '../../core/store'
 import { Button } from '../../ui/button'
 import { Dialog } from '../../ui/dialog'
 import { Rows } from '../../ui/page'
-import { create, moveChats } from './actions'
+import { create, moveChats, moveFile } from './actions'
 
-/** Chats that are looking for a project. */
-export const moving = createOwn<Chat[] | null>(null)
-
-export function MoveDialog() {
-  const chats = useStore(moving)
-  return chats && <Move chats={chats} onClose={() => moving.set(null)} />
+interface Moving {
+  title: string
+  /** The projects they are in now. */
+  from: (string | null)[]
+  /** What it is called to be in no project. Not offered without a name. */
+  outside?: string
+  to(project: string | null): void
 }
 
-function Move({ chats, onClose }: { chats: Chat[]; onClose(): void }) {
+/** What is looking for a project. */
+export const moving = createOwn<Moving | null>(null)
+
+export function offerProjects(chats: Chat[]): void {
+  moving.set({
+    title: chats.length === 1 ? 'Move to a project' : `Move ${many(chats.length, 'chat')} to a project`,
+    from: chats.map(chat => chat.project_id),
+    outside: 'No project',
+    to: project => void moveChats(chats.map(({ id }) => id), project),
+  })
+}
+
+export function offerProjectsTo(file: FileOut): void {
+  moving.set({ title: 'Move to a project', from: [file.project_id], to: project => void moveFile(file.id, project) })
+}
+
+export function MoveDialog() {
+  const what = useStore(moving)
+  return what && <Move what={what} onClose={() => moving.set(null)} />
+}
+
+function Move({ what: { title, from, outside, to }, onClose }: { what: Moving; onClose(): void }) {
   const { data = [] } = useData('GET /projects')
-  const now = new Set(chats.map(chat => chat.project_id))
-  const move = (project_id: string | null) => {
+  const isHere = (project: string) => from.every(one => one === project)
+  const move = (project: string | null) => {
     onClose()
-    void moveChats(chats.map(({ id }) => id), project_id)
+    to(project)
   }
   return (
     <Dialog
-      title={chats.length === 1 ? 'Move to a project' : `Move ${many(chats.length, 'chat')} to a project`}
+      title={title}
       onClose={onClose}
       actions={
         <>
@@ -34,7 +57,7 @@ function Move({ chats, onClose }: { chats: Chat[]; onClose(): void }) {
             kind={data.length ? 'plain' : 'primary'}
             onClick={() => {
               onClose()
-              void create(project => void moveChats(chats.map(({ id }) => id), project.id))
+              void create(project => to(project.id))
             }}
           >
             New project
@@ -44,18 +67,18 @@ function Move({ chats, onClose }: { chats: Chat[]; onClose(): void }) {
     >
       {data.length > 0 ? (
         <Rows label="Projects">
-          {data.map(project => (
-            <div key={project.id} role="listitem">
-              <button type="button" className="menu-item" disabled={now.size === 1 && now.has(project.id)} onClick={() => move(project.id)}>
-                <span className="grow cut">{project.name}</span>
-                {now.size === 1 && now.has(project.id) && <span className="note">It is here</span>}
+          {data.map(({ id, name }) => (
+            <div key={id} role="listitem">
+              <button type="button" className="menu-item" disabled={isHere(id)} onClick={() => move(id)}>
+                <span className="grow cut">{name}</span>
+                {isHere(id) && <span className="note">It is here</span>}
               </button>
             </div>
           ))}
-          {[...now].some(Boolean) && (
+          {outside && from.some(Boolean) && (
             <div role="listitem">
               <button type="button" className="menu-item" onClick={() => move(null)}>
-                <span className="grow muted">No project</span>
+                <span className="grow muted">{outside}</span>
               </button>
             </div>
           )}

@@ -9,6 +9,7 @@ if (typeof document !== 'undefined') {
     disconnect() {}
   }
   globalThis.PointerEvent ??= class extends MouseEvent {} as typeof PointerEvent
+  globalThis.DragEvent ??= class extends MouseEvent {} as typeof DragEvent
   globalThis.matchMedia ??= (media: string) => Object.assign(new EventTarget(), { media, matches: false }) as MediaQueryList
   HTMLElement.prototype.showPopover ??= function (this: HTMLElement) {
     this.style.display = 'block'

@@ -65,6 +65,15 @@ export async function moveChats(ids: string[], project_id: string | null): Promi
   }
 }
 
+export async function moveFile(file_id: string, project_id: string | null): Promise<void> {
+  try {
+    await call('PATCH /files/{file_id}', { file_id, body: { project_id } })
+    changed('/files', '/projects')
+  } catch (error) {
+    toast(sentence(error), { bad: true })
+  }
+}
+
 export const itemsFor = (project: Project) => [
   { name: 'Rename', run: () => void rename(project) },
   { name: project.pinned_at ? 'Unpin' : 'Pin', run: () => void changeProject(project.id, { pinned: !project.pinned_at }) },

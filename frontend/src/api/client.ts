@@ -61,9 +61,44 @@ export async function open(route: Route, args: object = {}): Promise<Response> {
     body: isForm ? body : body === undefined ? undefined : JSON.stringify(body),
   })
   if (response.ok) return response
+  throw await refusal(response, session)
+}
+
+async function refusal(response: Response, session: Record<string, string>): Promise<ApiError> {
   const problem = await problemIn(response)
   if (problem.status === 401 && session.Authorization) whenSignedOut()
-  throw problem
+  return problem
+}
+
+interface Sending {
+  signal?: AbortSignal
+  /** From 0 to 1. */
+  onProgress?(part: number): void
+}
+
+/** Send a form with files. Unlike `call`, it can tell how much of it is out. */
+export async function upload<R extends Route>(route: R, form: FormData, { signal, onProgress }: Sending = {}): Promise<Answer<R>> {
+  const session = await authorization()
+  signal?.throwIfAborted()
+  const request = new XMLHttpRequest() // fetch has no way to follow what goes out
+  request.open('POST', `${API}${route.slice('POST '.length)}`)
+  for (const [name, value] of Object.entries(session)) request.setRequestHeader(name, value)
+  request.upload.addEventListener('progress', ({ loaded, total }) => onProgress?.(total ? loaded / total : 0))
+  const stop = () => request.abort()
+  signal?.addEventListener('abort', stop)
+  try {
+    await new Promise<void>((done, failed) => {
+      request.addEventListener('load', () => done())
+      request.addEventListener('abort', () => failed(signal!.reason as Error))
+      request.addEventListener('error', () => failed(offline()))
+      request.send(form)
+    })
+  } finally {
+    signal?.removeEventListener('abort', stop)
+  }
+  const response = new Response(request.status === 204 ? null : request.responseText, { status: request.status })
+  if (!response.ok) throw await refusal(response, session)
+  return (await response.json()) as Answer<R>
 }
 
 function query(values: Record<string, unknown>): string {
@@ -83,9 +118,11 @@ async function reach(url: string, request: RequestInit): Promise<Response> {
     return await fetch(url, { ...request, keepalive: isClosing })
   } catch (error) {
     if (request.signal?.aborted) throw error
-    throw new ApiError(0, 'offline', 'Podium does not answer. Check that it is still running.')
+    throw offline()
   }
 }
+
+const offline = () => new ApiError(0, 'offline', 'Podium does not answer. Check that it is still running.')
 
 export async function problemIn(response: Response): Promise<ApiError> {
   try {

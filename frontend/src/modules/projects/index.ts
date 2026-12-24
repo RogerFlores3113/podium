@@ -4,7 +4,7 @@ import { lazily } from '../../core/lazily'
 import type { Module } from '../../core/module'
 import { navigate } from '../../core/router'
 import { create, projectPath } from './actions'
-import { MoveDialog, moving } from './move'
+import { MoveDialog, offerProjects, offerProjectsTo } from './move'
 import { ProjectLink } from './link'
 import { ProjectList } from './list'
 
@@ -19,7 +19,8 @@ export const projectsModule: Module = {
     ],
     sidebarPart: [{ id: 'projects', order: 40, view: ProjectList }],
     chatHeader: [{ id: 'project', order: 5, view: ProjectLink }],
-    chatAction: [{ id: 'move', name: 'Move to a project', many: true, order: 40, run: chats => moving.set(chats) }],
+    chatAction: [{ id: 'move', name: 'Move to a project', many: true, order: 40, run: offerProjects }],
+    fileAction: [{ id: 'move', name: 'Move to a project', run: offerProjectsTo }],
     overlay: [{ id: 'projects', view: MoveDialog }],
     command: [{ id: 'newProject', name: 'New project', run: () => void create() }],
     finder: [

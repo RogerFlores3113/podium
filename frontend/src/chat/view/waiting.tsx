@@ -1,6 +1,7 @@
 import type { Composer } from '../../core/module'
 import { useStore } from '../../core/store'
 import { Button, IconButton } from '../../ui/button'
+import { dropFiles } from '../files'
 import { textOf } from './question'
 
 /** Messages that go out when the reply is done. */
@@ -34,7 +35,15 @@ export function WaitingList({ composer }: { composer: Composer }) {
               if (composer.restore(parts)) chat.dropWaiting(id)
             }}
           />
-          <IconButton small icon="close" label="Remove" onClick={() => chat.dropWaiting(id)} />
+          <IconButton
+            small
+            icon="close"
+            label="Remove"
+            onClick={() => {
+              chat.dropWaiting(id)
+              dropFiles(parts)
+            }}
+          />
         </li>
       ))}
     </ul>

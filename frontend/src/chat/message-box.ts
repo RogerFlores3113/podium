@@ -1,11 +1,10 @@
 import type { FilePart, UserPart } from '../api/types'
-import { API } from '../api/client'
 import { newId } from '../core/ids'
 import type { Choice, Composer, ComposerState, OpenChat, Options, Piece } from '../core/module'
-import { me } from '../core/me'
 import { createStore, recall, remember, type Store } from '../core/store'
 import { toast } from '../core/toasts'
 import { bytes } from '../core/format'
+import { dropFiles, fileAddress } from './files'
 import { firstChoice, keyOf, lastChoice, type Offer } from './models'
 
 export const NO_OPTIONS: Options = { web: false, memory: true, off: [], params: {}, context_limit: null }
@@ -119,6 +118,7 @@ export class MessageBox implements Composer {
   }
 
   remove(id: string): void {
+    dropFiles(this.state.get().pieces.filter(piece => piece.id === id).map(({ part }) => part))
     this.state.set(now => ({ ...now, pieces: now.pieces.filter(piece => piece.id !== id) }))
     this.#changed()
   }
@@ -190,16 +190,13 @@ export class MessageBox implements Composer {
   }
 }
 
-/** Where the browser can load a file from. */
-export const fileAddress = (id: string): string => `${API}/files/${id}/content?key=${me.get()?.files_key ?? ''}`
-
 export function pieceOf(part: Exclude<UserPart, { type: 'text' }>): Piece {
   if (part.type === 'file') return filePiece(part)
   if (part.type === 'skill') return { id: `skill:${part.name}`, name: `/${part.name}`, note: 'Skill', part }
   return { id: newId(), name: part.text, note: 'Quote', part }
 }
 
-function filePiece(part: FilePart): Piece {
+export function filePiece(part: FilePart): Piece {
   return {
     id: part.file_id,
     name: part.name,

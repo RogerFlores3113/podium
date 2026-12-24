@@ -1,6 +1,7 @@
 import type { Module } from '../core/module'
 import { appearanceModule } from './appearance'
 import { chatsModule } from './chats'
+import { filesModule } from './files'
 import { memoryModule } from './memory'
 import { modelsModule } from './models'
 import { modulesModule } from './modules'
@@ -24,6 +25,7 @@ export const builtIn: Module[] = [
   modulesModule,
   searchModule,
   projectsModule,
+  filesModule,
   memoryModule,
   promptsModule,
   skillsModule,

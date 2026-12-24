@@ -7,6 +7,7 @@ import { useStore } from '../core/store'
 import { startTheme } from '../core/theme'
 import { endToasts } from '../core/toasts'
 import { Questions } from '../ui/dialog'
+import { refuseStrayFiles } from '../ui/drop'
 import { Guard } from '../ui/guard'
 import { Nothing, Page, Problem } from '../ui/page'
 import { Tips } from '../ui/tips'
@@ -31,7 +32,7 @@ export function App() {
 function Window() {
   const overlays = useSlot('overlay')
   useEffect(() => {
-    const stop = [startShortcuts(), startTheme()]
+    const stop = [startShortcuts(), startTheme(), refuseStrayFiles()]
     window.addEventListener('pagehide', endToasts)
     return () => {
       window.removeEventListener('pagehide', endToasts)

@@ -42,7 +42,7 @@ export function connection(more: Partial<Connection> = {}): Connection {
   }
 }
 
-const EMPTY = ['GET /projects', 'GET /presets', 'GET /runs', 'GET /prompts', 'GET /skills', 'GET /memories'] as const
+const EMPTY = ['GET /projects', 'GET /files', 'GET /presets', 'GET /runs', 'GET /prompts', 'GET /skills', 'GET /memories'] as const
 
 /** The whole window with everything that ships. The server has one model and nothing else until a test says more. */
 export function withWindow(): { readonly server: FakeServer; visit(path: string, person?: Me): Promise<UserEvent> } {
