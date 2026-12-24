@@ -890,7 +890,7 @@ async def test_a_refused_request_says_why(server, http, no_waiting, answer, kind
         ("effort", "reasoning", {"thinking", "output_config"}),
         ("cache_control", "cache_control", {"cache_control"}),
         ("temperature", "temperature", {"temperature"}),
-        ("tools.0.custom.input_schema", "tools", {"tools"}),
+        ("tools", "tools", {"tools"}),
     ],
 )
 async def test_a_refused_field_is_left_out_and_remembered(server, http, field, quirk, gone):
@@ -903,6 +903,15 @@ async def test_a_refused_field_is_left_out_and_remembered(server, http, field, q
 
     known = await body_of(server, http, request, quirks={OPUS.id: [quirk], "another": ["stream"]})
     assert known == second
+
+
+@pytest.mark.parametrize("why", ["JSON schema is invalid.", "Extra inputs are not permitted"])
+async def test_one_tool_that_is_refused_is_named_and_does_not_cost_the_others(server, http, why):
+    """Tools come from other people's servers, and one odd schema would stop every message."""
+    server.will(refused(f"tools.1.custom.input_schema: {why}"))
+    (error,) = await ask(server, http, asking(tools=[WEATHER, CLOCK]))
+    assert error.message == "Testhost did not accept the tool get_weather. Switch it off for this chat, and try again."
+    assert len(server.received) == 1
 
 
 async def test_pictures_become_words_when_the_model_refuses_them(server, http):

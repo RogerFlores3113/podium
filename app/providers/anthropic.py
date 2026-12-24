@@ -84,6 +84,7 @@ SEARCHING = {"server_tool_use", "web_search_tool_result"}
 
 REASONS = {"tool_use": "tools", "max_tokens": "length", "pause_turn": "pause", "refusal": "refusal"}  # else "stop"
 REFUSED_FILE = re.compile(r"\.(image|pdf|document)\.source")  # a refusal gives the path of the block
+REFUSED_TOOL = re.compile(r"\s*tools\.(\d+)\.")
 SPOILED = {
     "model_context_window_exceeded": (
         "context_too_long",
@@ -132,7 +133,7 @@ async def _answer(
     prepare = partial(asyncio.to_thread, _prepare, target, request, left_out)  # a large PDF takes a while
     body, prefix = await prepare(_first_trusted(steps))
     async with AsyncExitStack() as stack:
-        stack.enter_context(_in_plain_words(target))
+        stack.enter_context(_in_plain_words(target, request))
         try:
             response = await stack.enter_async_context(send(body))
         except ProviderError as error:
@@ -162,17 +163,21 @@ def _refuses_thinking(error: ProviderError) -> bool:
 
 
 @contextmanager
-def _in_plain_words(target: Target) -> Iterator[None]:
-    """A refused file stays in the chat and would be refused with every later message, so the person has to know."""
+def _in_plain_words(target: Target, request: Request) -> Iterator[None]:
+    """A refused file or tool would be refused with every later message too, so the person has to know which it is."""
     try:
         yield
     except ProviderError as error:
-        found = REFUSED_FILE.search(error.detail) if error.kind == "invalid_request" else None
-        if not found:
+        if error.kind == "invalid_request" and (found := REFUSED_FILE.search(error.detail)):
+            a_file, better = ("a picture", "a smaller one") if found[1] == "image" else ("a PDF", "another one")
+            text = f"{target.name} did not accept {a_file} in this chat. "
+            text += f"Go back to the message it belongs to, and send that again without it or with {better}."
+        elif found := REFUSED_TOOL.match(error.detail):
+            names = dict(enumerate(tool["name"] for tool in _tools(request)))
+            tool = names.get(int(found[1]), "")
+            text = f"{target.name} did not accept the tool {tool}. Switch it off for this chat, and try again."
+        else:
             raise
-        a_file, better = ("a picture", "a smaller one") if found[1] == "image" else ("a PDF", "another one")
-        text = f"{target.name} did not accept {a_file} in this chat. "
-        text += f"Go back to the message it belongs to, and send that again without it or with {better}."
         raise ProviderError(error.kind, text, error.detail, status=error.status) from error
 
 
@@ -196,7 +201,9 @@ def _headers(target: Target) -> httpx2.Headers:
 
 def _quirk_of(error: ProviderError, request: Request) -> str | None:
     """The refused field comes as a path, such as messages.0.content.1.image or output_config.effort."""
-    words = re.split(r"\W+", error.param or "")
+    first, *inner = words = re.split(r"\W+", error.param or "")
+    if first == "tools" and inner:  # one odd tool must not cost the others
+        return None
     return next((QUIRKS.get(word, word) for word in words if word in QUIRKS or word in request.params), None)
 
 
