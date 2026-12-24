@@ -4,7 +4,6 @@ import { current } from '../../chat/open'
 import { lazily } from '../../core/lazily'
 import type { Module } from '../../core/module'
 import { AgainWith, askingAgain } from './again'
-import { FirstRun } from './first-run'
 import { isPicking, lookForModels, ModelButton } from './picker'
 
 export const modelsModule: Module = {
@@ -16,7 +15,7 @@ export const modelsModule: Module = {
   fills: {
     page: [{ path: '/settings/models/:id', view: lazily(() => import('./connection').then(module => module.ConnectionPage)) }],
     settingsPage: [{ id: 'models', name: 'Models', order: 30, view: lazily(() => import('./page').then(module => module.ModelsPage)) }],
-    firstRun: [{ id: 'connect', view: FirstRun }],
+    firstRun: [{ id: 'connect', view: lazily(() => import('./first-run').then(module => module.FirstRun)) }],
     messageAction: [
       {
         id: 'againWith',

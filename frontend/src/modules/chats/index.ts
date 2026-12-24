@@ -5,8 +5,8 @@ import { Pieces } from '../../chat/view/composer'
 import { parts } from '../../chat/view/parts'
 import { WaitingList } from '../../chat/view/waiting'
 import type { Message } from '../../api/types'
+import { lazily } from '../../core/lazily'
 import type { Module, OpenChat } from '../../core/module'
-import { AllChats } from './all'
 import { archive, branch, changeChat, copyLast, copyMessage, remove, rename, startNew } from './actions'
 import { Temporary } from './header'
 import { ChatList } from './list'
@@ -34,7 +34,7 @@ export const chatsModule: Module = {
     page: [
       { path: '/', view: ChatPage },
       { path: '/c/:id', view: ChatPage },
-      { path: '/chats', view: AllChats },
+      { path: '/chats', view: lazily(() => import('./all').then(module => module.AllChats)) },
     ],
     sidebarRow: [{ id: 'new', name: 'New chat', command: 'newChat', order: 10 }],
     sidebarPart: [{ id: 'chats', view: ChatList, order: 50 }],
