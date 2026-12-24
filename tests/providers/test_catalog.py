@@ -209,6 +209,21 @@ def test_whoever_reads_or_writes_no_text_does_not_chat(clone, line):
     assert clone.facts("nvidia", "odd") == {"name": "Big One", "kind": "other"}
 
 
+@pytest.mark.parametrize(("way", "kind"), [("transcriptions", "transcription"), ("realtime", "other")])
+def test_only_what_takes_a_whole_recording_writes_it_down(clone, way, kind):
+    clone.write("providers/openai/models/ears.toml", f'type = "transcription"\n{LAB}[api.{way}]\n')
+    assert clone.facts("openai", "ears")["kind"] == kind
+
+
+@pytest.mark.parametrize(
+    ("paid", "price"), [("price = 30", {"input": 5, "output": 30}), ('price = 0.04\nunit = "image"', None)]
+)
+def test_a_picture_has_a_price_where_it_is_paid_by_the_token(clone, paid, price):
+    costs = f"[cost.text.input]\nprice = 5\n[cost.image.output]\n{paid}\n"
+    clone.write("providers/openai/models/paint.toml", f'type = "image"\n{LAB}{costs}')
+    assert clone.facts("openai", "paint").get("price") == price
+
+
 def test_a_model_on_its_way_out_says_so(clone):
     clone.write("providers/xai/models/old.toml", 'status = "deprecated"\n' + LAB)
     clone.write("providers/xai/models/new.toml", 'status = "beta"\n' + LAB)

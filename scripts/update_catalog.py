@@ -175,7 +175,8 @@ def _price(model: dict, kind: str) -> dict | None:
     costs = model.get("cost", {})
     read, written = costs.get("text", {}).get("input", {}), costs.get("text", {}).get("output", {})
     if kind == "image":  # what it puts out are pictures, and few of them are paid by the token
-        written = {} if "unit" in costs.get("image", {}).get("output", {}) else costs.get("image", {}).get("output", {})
+        pictures = costs.get("image", {}).get("output", {})
+        written = {} if "unit" in pictures else pictures
     if "price" not in read or ("price" not in written and kind != "embedding"):
         return None
     cache = read.get("cache", {})
