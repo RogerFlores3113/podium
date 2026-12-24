@@ -8,6 +8,7 @@ import { dropFiles, fileAddress } from './files'
 import { firstChoice, keyOf, lastChoice, type Offer } from './models'
 
 export const NO_OPTIONS: Options = { web: false, memory: true, off: [], params: {}, context_limit: null }
+const LONGEST_NAME = 60
 const DRAFT_MS = 200
 
 interface Draft {
@@ -193,7 +194,8 @@ export class MessageBox implements Composer {
 export function pieceOf(part: Exclude<UserPart, { type: 'text' }>): Piece {
   if (part.type === 'file') return filePiece(part)
   if (part.type === 'skill') return { id: `skill:${part.name}`, name: `/${part.name}`, note: 'Skill', part }
-  return { id: newId(), name: part.text, note: 'Quote', part }
+  const line = part.text.replace(/\s+/g, ' ')
+  return { id: newId(), name: line.length > LONGEST_NAME ? `${line.slice(0, LONGEST_NAME)}…` : line, note: 'Quote', part }
 }
 
 export function filePiece(part: FilePart): Piece {

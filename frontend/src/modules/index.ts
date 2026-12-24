@@ -10,6 +10,7 @@ import { previewModule } from './preview'
 import { projectsModule } from './projects'
 import { promptsModule } from './prompts'
 import { pythonModule } from './python'
+import { quoteModule } from './quote'
 import { searchModule } from './search'
 import { settingsModule } from './settings'
 import { shareModule } from './share'
@@ -38,6 +39,7 @@ export const builtIn: Module[] = [
   promptsModule,
   skillsModule,
   previewModule,
+  quoteModule,
   pythonModule,
   shortcutsModule,
 ]

@@ -154,4 +154,5 @@ test('pieces are named after what they are', () => {
   expect(pieceOf({ ...FILE, kind: 'image' }).picture).toBe('/api/files/f1/content?key=key')
   expect(pieceOf({ type: 'skill', name: 'review' })).toMatchObject({ name: '/review', note: 'Skill' })
   expect(pieceOf({ type: 'quote', text: 'So be it', message_id: null })).toMatchObject({ name: 'So be it', note: 'Quote' })
+  expect(pieceOf({ type: 'quote', text: 'Sow\n\n  now. '.repeat(500), message_id: null }).name).toBe('Sow now. Sow now. Sow now. Sow now. Sow now. Sow now. Sow no…')
 })
