@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { me } from '../core/me'
-import { remember, remembered } from '../core/store'
+import { forgetAll, remember, remembered } from '../core/store'
 import { signInAs } from '../testing/people'
 import { settled, withServer } from '../testing/server'
 import { answering, chatOf, forgetChats, freshChat, keepWatch, look, onAnswered, preload, seen, unseen } from './open'
@@ -56,7 +56,7 @@ test('only the chats used last are kept, but never one that is on the page', asy
 
 test('a deleted chat leaves nothing in this browser, and others stay', () => {
   const [gone, stays, draft] = [chatOf('a'), chatOf('b'), freshChat()]
-  for (const name of ['draft.a', 'draft.b', 'draft.new', 'waiting.a', 'width']) remember(name, 'x')
+  for (const name of ['draft.a', 'draft.b', 'draft.new', 'waiting.a', 'unsent.a', 'editing.a', 'width']) remember(name, 'x')
   unseen.set(['a', 'b'])
   forgetChats(['a', 'never-opened'])
   expect(chatOf('a')).not.toBe(gone)
@@ -99,4 +99,27 @@ test('signing out forgets every open chat', async () => {
   me.set(null)
   signInAs()
   expect(chatOf('a')).not.toBe(before)
+})
+
+test('there is no news of a chat that was deleted while it was answered', async () => {
+  const heard = vi.fn()
+  const forget = onAnswered(heard)
+  held.server.on('GET /runs', [{ id: 'r', chat_id: 'gone', waiting: false }])
+  await look()
+  forgetChats(['gone'])
+  held.server.on('GET /runs', [])
+  await look()
+  expect(heard).not.toHaveBeenCalled()
+  expect(unseen.get()).toEqual([])
+  forget()
+})
+
+test('what was typed a moment before signing out is saved before anything is cleared, not after', () => {
+  const { composer } = freshChat()
+  const leave = composer.mount(document.createElement('textarea'))
+  composer.write('For my eyes only')
+  me.set(null)
+  forgetAll()
+  leave()
+  expect(remembered()).toEqual([])
 })

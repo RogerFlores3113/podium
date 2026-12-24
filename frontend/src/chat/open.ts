@@ -13,9 +13,15 @@ import { NEW } from './message-box'
 
 const KEPT = 12
 const LOOK_MS = 2500
+/** What this browser remembers of single chats, by the first part of its name. */
+const OF_CHATS = ['draft', 'waiting', 'unsent', 'editing']
 
 const open = new Map<string, LiveChat>()
-me.subscribe(() => me.get() ?? open.clear()) // the next person must not find them
+me.subscribe(() => {
+  if (me.get()) return
+  for (const { composer } of open.values()) composer.keep() // now, and not after everything else was cleared
+  open.clear() // the next person must not find them
+})
 
 export function chatOf(id: string): LiveChat {
   const chat = open.get(id) ?? new LiveChat(id, undefined, watcher)
@@ -46,9 +52,10 @@ export function forgetChats(ids?: string[]): void {
   for (const chat of open.values()) if (chat.state.get().phase !== 'new' && isGone(chat.id)) open.delete(chat.id)
   for (const name of remembered()) {
     const [kind, id] = name.split('.') as [string, string | undefined]
-    if ((kind === 'draft' || kind === 'waiting') && id && isGone(id)) remember(name, undefined)
+    if (OF_CHATS.includes(kind) && id && isGone(id)) remember(name, undefined)
   }
   unseen.set(now => now.filter(id => !isGone(id)))
+  answering.set(now => new Map([...now].filter(([id]) => !isGone(id)))) // no news of them any more
 }
 
 /** The chat that is on the page. */
@@ -142,9 +149,12 @@ function lookAgain(): void {
 export function keepWatch(): () => void {
   void look()
   const back = () => document.hidden || void look()
+  const closing = () => open.forEach(chat => chat.closing())
   document.addEventListener('visibilitychange', back)
+  window.addEventListener('pagehide', closing)
   const stop = [
     () => document.removeEventListener('visibilitychange', back),
+    () => window.removeEventListener('pagehide', closing),
     () => clearTimeout(timer),
     onNews(news => {
       if (!('chat' in news)) return

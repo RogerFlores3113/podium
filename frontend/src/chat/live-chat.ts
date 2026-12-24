@@ -3,20 +3,21 @@ import { changed, setData } from '../api/data'
 import type { ChatChanges, NewReply, NewRun } from '../api/schema'
 import type { Chat, Decision, Message, UserPart } from '../api/types'
 import { newId } from '../core/ids'
-import type { ChatState, Choice, LiveRun, OpenChat, Waiting } from '../core/module'
+import type { ChatState, Choice, Editing, LiveRun, OpenChat, Waiting } from '../core/module'
 import { takenAway } from '../core/registry'
 import { createStore, recall, remember, type Store } from '../core/store'
 import { tellTabs } from '../core/tabs'
 import { toast } from '../core/toasts'
 import { Smoother } from '../markdown/smooth'
 import { readFrames, withMessages, withoutMessages, withPart, withText, type Frame, type Tree } from './frames'
-import { MessageBox } from './message-box'
+import { MessageBox, UNSENT } from './message-box'
 import { choiceOf, knownOffers, nameOf } from './models'
 import { childrenOf, leafBelow } from './tree'
 
 const FRESH_MS = 30_000
 const RETRY_MS = [300, 700, 1500, 3000, 5000]
 
+type Asked = Pick<Waiting, 'id' | 'parts'>
 type Line = (signal: AbortSignal) => Promise<Response>
 
 /** Is told what happens to a chat, whether it is on the page or not. */
@@ -41,7 +42,12 @@ export class LiveChat implements OpenChat {
   #line: AbortController | null = null
   #smooth = new Map<string, { index: number; smoother: Smoother }>()
   #stopWanted = false
-  #next: UserPart[] | null = null
+  /** How many messages went out. An answer that was asked for before the last one knows nothing of it. */
+  #asks = 0
+  /** On its way, and nobody has said yet that it arrived. */
+  #unheard: { message: Waiting; isFirst: boolean } | null = null
+  /** What waits only until the reply has stopped. */
+  #urgent = new Set<string>()
 
   /** With `start` it is a new chat, without it one that the server knows. */
   constructor(
@@ -61,8 +67,9 @@ export class LiveChat implements OpenChat {
       run: null,
       waiting: (recall<Waiting[]>(`waiting.${id}`) ?? []).map(held),
       asked: null,
-      editing: null,
+      editing: recall<Editing>(`editing.${id}`) ?? null,
     })
+    remember(`editing.${id}`, undefined)
     this.composer = new MessageBox(this)
   }
 
@@ -90,8 +97,8 @@ export class LiveChat implements OpenChat {
 
   /** Nothing would be lost if this were forgotten and loaded again later. */
   get isIdle(): boolean {
-    const { run, waiting } = this.state.get()
-    return !this.#shown && !run && !waiting.length && !this.#loading
+    const { run, waiting, editing } = this.state.get()
+    return !this.#shown && !run && !waiting.length && !editing && !this.#loading
   }
 
   /** A browser allows few open connections, so only the chat on the page keeps one. The reply goes on without it. */
@@ -105,6 +112,18 @@ export class LiveChat implements OpenChat {
     this.state.set(now => ({ ...now, run: null, asked: null }))
   }
 
+  /** The window closes. What has not reached the server is there again the next time. */
+  closing(): void {
+    const { editing } = this.state.get()
+    if (editing) remember(`editing.${this.id}`, editing)
+    if (!this.#unheard) return
+    const { message, isFirst } = this.#unheard
+    const all = [message, ...this.state.get().waiting]
+    if (!isFirst) return remember(`waiting.${this.id}`, all)
+    // The server may not know this chat, and then its address leads nowhere.
+    remember(`${UNSENT}${this.id}`, [...all.flatMap(({ parts }) => parts), ...this.composer.parts()])
+  }
+
   // ---- loading ----
 
   load(): Promise<void> {
@@ -113,15 +132,21 @@ export class LiveChat implements OpenChat {
 
   async #load(): Promise<void> {
     if (this.state.get().run && !this.state.get().run!.id) return // the server does not know the newest message yet
+    const asks = this.#asks
     let answer
     try {
       answer = await call('GET /chats/{chat_id}', { chat_id: this.id })
     } catch (error) {
       const isGone = error instanceof ApiError && error.status === 404
+      if (asks !== this.#asks) return
+      if (isGone && this.#neverBegan()) return
       if (isGone || !this.state.get().chat) this.state.set(now => ({ ...now, phase: isGone ? 'gone' : 'failed', problem: sentence(error) }))
       return
     }
+    if (asks !== this.#asks) return
     const { chat, messages, run_id } = answer
+    if (!messages.length && this.#neverBegan()) return
+    remember(`${UNSENT}${this.id}`, undefined)
     this.#loadedAt = Date.now()
     this.state.set(now => {
       const live = new Set(now.run?.replies)
@@ -140,22 +165,43 @@ export class LiveChat implements OpenChat {
         problem: now.phase === 'failed' ? null : now.problem,
       }
     })
+    if (messages.some(({ id }) => this.state.get().waiting.some(message => message.id === id))) {
+      this.#wait(now => now.filter(({ id }) => !messages.some(message => message.id === id))) // it did arrive
+    }
     this.composer.settle(knownOffers())
     if (this.state.get().run) return
     if (run_id && this.#shown) void this.#follow(run_id)
     else if (!run_id) this.#sendNext()
   }
 
+  /** The window was closed before its first message arrived. That one is in the box of the next new chat. */
+  #neverBegan(): boolean {
+    if (!recall(`${UNSENT}${this.id}`)) return false
+    this.watcher.undone?.(this)
+    return true
+  }
+
   // ---- sending ----
 
   send(parts: UserPart[], how: 'wait' | 'now' = 'wait'): void {
-    const { run, leaf } = this.state.get()
-    if (!run) return void this.#ask(leaf, parts, this.composer.state.get().models)
-    if (how === 'now') {
-      this.#next = parts
-      return this.stop()
-    }
-    this.#wait(now => [...now, { id: newId(), parts, held: false }])
+    const message = { id: newId(), parts, held: false }
+    if (this.#canAsk) return this.#continue(message)
+    const { run } = this.state.get()
+    if (how === 'wait' && !run?.stopping) return this.#wait(now => [...now, message])
+    this.#urgent.add(message.id)
+    const isUrgent = ({ id }: Waiting) => this.#urgent.has(id)
+    this.#wait(now => [...now.filter(isUrgent), message, ...now.filter(other => !isUrgent(other))])
+    if (!run?.stopping) this.stop()
+  }
+
+  /** Before the chat is there, nobody knows what a message follows. */
+  get #canAsk(): boolean {
+    const { run, phase } = this.state.get()
+    return !run && phase !== 'loading'
+  }
+
+  #continue(message: Waiting): void {
+    void this.#ask(this.state.get().leaf, message, this.composer.state.get().models)
   }
 
   again(reply: string, choices?: Choice[]): void {
@@ -182,16 +228,18 @@ export class LiveChat implements OpenChat {
     const message = this.state.get().messages.get(id)
     if (!message || this.#isBusy()) return
     this.state.set(now => ({ ...now, editing: null }))
-    void this.#ask(message.parent_id, parts, this.composer.state.get().models, id)
+    void this.#ask(message.parent_id, { id: newId(), parts }, this.composer.state.get().models, id)
   }
 
-  /** Shows everything at once, sends it, and follows the replies. */
-  async #ask(parent: string | null, parts: UserPart[] | null, models: Choice[], edited?: string): Promise<void> {
-    if (!models.length) return this.#refuse(parts, edited, 'Choose a model first.')
+  /** Shows everything at once, sends it, and follows the replies. The message keeps its id, so it can arrive only once. */
+  async #ask(parent: string | null, asked: Asked | null, models: Choice[], edited?: string): Promise<void> {
+    if (!models.length) return this.#refuse(asked, edited, 'Choose a model first.')
     const before = this.state.get()
     if (before.phase === 'new') this.watcher.first?.(this)
+    this.#asks++
     const { project_id, temporary } = before.start
-    const question = parts && { id: newId(), parts }
+    const question = asked && { id: asked.id, parts: asked.parts }
+    this.#unheard = question && { message: { ...question, held: true }, isFirst: before.phase === 'new' }
     const replies = models.map(({ model, effort }): NewReply => ({ id: newId(), model, effort }))
     const options = { ...this.composer.state.get().options }
     const gone = takenAway()
@@ -221,17 +269,21 @@ export class LiveChat implements OpenChat {
       const heard = await this.#watch(signal => open('POST /runs', { body, signal }))
       if (heard) return
       this.#takeBack(before, added)
-      this.#refuse(parts, edited, null) // stopped before anything arrived
+      this.#refuse(question, edited, null) // stopped before anything arrived
     } catch (error) {
-      this.#takeBack(before, added)
       const kind = error instanceof ApiError ? error.kind : ''
-      if (kind === 'already_sent') return void this.load()
-      if (kind === 'busy' && parts && !edited) {
+      if (kind === 'already_sent') {
+        this.#stopWanted = false
+        this.#unheard = null
+        return void this.#reload()
+      }
+      this.#takeBack(before, added)
+      if (kind === 'busy' && question && !edited) {
         // Another window was faster. The message waits its turn.
-        this.#wait(now => [{ id: newId(), parts, held: false }, ...now])
+        this.#wait(now => [{ ...question, held: false }, ...now])
         return void this.load()
       }
-      this.#refuse(parts, edited, sentence(error))
+      this.#refuse(question, edited, sentence(error))
     }
   }
 
@@ -239,16 +291,18 @@ export class LiveChat implements OpenChat {
     const { chat, leaf, phase, asked } = before
     this.state.set(now => ({ ...now, ...withoutMessages(now, added.map(({ id }) => id)), chat, leaf, phase, asked, run: null }))
     this.#stopWanted = false
+    this.#unheard = null
     changed('/chats')
     if (phase === 'new') this.watcher.undone?.(this)
   }
 
   /** What was written goes back to where it was written. */
-  #refuse(parts: UserPart[] | null, edited: string | undefined, problem: string | null): void {
+  #refuse(asked: Asked | null, edited: string | undefined, problem: string | null): void {
     this.state.set(now => ({ ...now, problem }))
-    if (!parts) return
+    if (!asked) return
+    const { id, parts } = asked
     if (edited) this.state.set(now => ({ ...now, editing: { id: edited, parts } }))
-    else if (!this.composer.restore(parts)) this.#wait(now => [{ id: newId(), parts, held: true }, ...now])
+    else if (!this.composer.restore(parts)) this.#wait(now => [{ id, parts, held: true }, ...now])
   }
 
   // ---- following the replies ----
@@ -306,6 +360,7 @@ export class LiveChat implements OpenChat {
   #take(frame: Frame): void {
     if (frame.type === 'text') return this.#write(frame.id, frame.index, frame.text)
     if (frame.type === 'snapshot') {
+      this.#unheard = null
       this.#flush()
       this.#change(now => withMessages(now, frame.messages))
       if (frame.title !== null) this.#rename(frame.title)
@@ -323,7 +378,7 @@ export class LiveChat implements OpenChat {
       this.#settle()
     } else if (frame.type === 'title') {
       this.#rename(frame.title)
-      changed('/chats')
+      this.#tellAll()
     }
   }
 
@@ -352,10 +407,9 @@ export class LiveChat implements OpenChat {
     this.#stopWanted = false
     this.#loadedAt = Date.now()
     this.state.set(now => ({ ...now, run: null }))
-    changed('/chats')
-    tellTabs({ chat: this.id })
+    this.#tellAll()
     this.watcher.ended?.(this, replies)
-    if (replies.some(message => message.status !== 'complete')) this.#wait(now => now.map(held))
+    if (replies.some(message => message.status !== 'complete')) this.#wait(now => now.map(message => (this.#urgent.has(message.id) ? message : held(message))))
     this.#sendNext()
   }
 
@@ -369,23 +423,19 @@ export class LiveChat implements OpenChat {
   // ---- what waits ----
 
   #sendNext(): void {
-    const parts = this.#next
-    if (parts) {
-      this.#next = null
-      return this.send(parts)
-    }
     const waiting = this.state.get().waiting.find(message => !message.held)
     if (waiting) this.sendWaiting(waiting.id)
   }
 
   sendWaiting(id: string): void {
-    if (this.state.get().run) return this.#wait(now => now.map(message => (message.id === id ? { ...message, held: false } : message)))
+    if (!this.#canAsk) return this.#wait(now => now.map(message => (message.id === id ? { ...message, held: false } : message)))
     const message = this.dropWaiting(id)
-    if (message) this.send(message.parts)
+    if (message) this.#continue(message)
   }
 
   dropWaiting(id: string): Waiting | undefined {
     const message = this.state.get().waiting.find(waiting => waiting.id === id)
+    this.#urgent.delete(id)
     this.#wait(now => now.filter(waiting => waiting.id !== id))
     return message
   }
@@ -452,7 +502,7 @@ export class LiveChat implements OpenChat {
     try {
       const saved = await call('PATCH /chats/{chat_id}', { chat_id: this.id, body: changes })
       this.state.set(now => ({ ...now, chat: now.chat === shown ? saved : now.chat }))
-      if (!('leaf_id' in changes)) changed('/chats')
+      if (!('leaf_id' in changes)) this.#tellAll()
     } catch (error) {
       this.state.set(now => ({ ...now, chat: now.chat === shown ? chat : now.chat }))
       toast(sentence(error), { bad: true })
@@ -460,6 +510,12 @@ export class LiveChat implements OpenChat {
   }
 
   // ---- small helpers ----
+
+  /** The list shows it, and other windows may have it open. */
+  #tellAll(): void {
+    changed('/chats')
+    tellTabs({ chat: this.id })
+  }
 
   #change(change: (now: Tree) => Tree): void {
     this.state.set(now => {

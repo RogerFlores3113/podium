@@ -391,3 +391,211 @@ test('the list of chats has it on top at once, but never a temporary one', async
   secret.send(words('Psst'))
   expect(knownData('GET /chats')!.chats).toHaveLength(1)
 })
+
+/** The answer to a request comes when the test says so. */
+function later(): { answer: Promise<unknown>; give(value: unknown): Promise<void> } {
+  let resolve: (value: unknown) => void
+  const answer = new Promise(done => (resolve = done))
+  return { answer, give: value => (resolve(value), settled()) }
+}
+const OFFERS = [{ key: 'conn/fast-1', ref: MODEL, info: connection.models[0]!, connection }, { key: 'conn/big-1', ref: { ...MODEL, model_id: 'big-1' }, info: connection.models[1]!, connection }]
+const withReply = (model: string) => ({
+  chat: chat('c1', { leaf_id: 'a1' }),
+  messages: [message('q1', null), message('a1', 'q1', { model: { connection_id: 'conn', connection: 'Test', id: model, name: '', effort: null } })],
+  run_id: null,
+})
+
+test('a chat that is still loading does not take the usual model instead of its own', async () => {
+  const slow = later()
+  held.server.on('GET /chats/{chat_id}', () => slow.answer)
+  const live = new LiveChat('c1')
+  live.attach()
+  live.composer.settle(OFFERS)
+  await slow.give(withReply('big-1'))
+  expect(live.composer.state.get().models).toEqual([{ model: { ...MODEL, model_id: 'big-1' }, effort: null }])
+})
+
+test('a message sent while its chat is still loading waits, and then follows the last reply', async () => {
+  const slow = later()
+  held.server.on('GET /chats/{chat_id}', () => slow.answer)
+  const live = new LiveChat('c1')
+  live.attach()
+  live.composer.settle(OFFERS)
+  live.composer.write('And then?')
+  live.composer.send()
+  await settled()
+  expect(held.server.to('POST /runs')).toHaveLength(0)
+  await slow.give(withReply('big-1'))
+  expect(sent()).toMatchObject({ parent_id: 'a1', message: { parts: words('And then?') }, replies: [{ model: { model_id: 'big-1' } }] })
+})
+
+test('an answer from before a message was sent does not take that message away', async () => {
+  const live = await loaded()
+  const slow = later()
+  held.server.on('GET /chats/{chat_id}', () => slow.answer)
+  live.refresh()
+  live.send(words('Quick'))
+  await slow.give({ chat: chat('c1', { leaf_id: 'a2' }), messages: [message('q1', null)], run_id: null })
+  await stream.send(snapshot())
+  const { leaf, messages } = live.state.get()
+  expect(leaf).toBe(sent().replies[0].id)
+  expect(messages.has(sent().message.id)).toBe(true)
+})
+
+test('a chat opens with its own draft, not with the one of a new chat', async () => {
+  localStorage.setItem('podium.draft.new', JSON.stringify({ text: 'For a new chat', pieces: [], at: 1 }))
+  localStorage.setItem('podium.draft.c1', JSON.stringify({ text: 'For this chat', pieces: [], at: 1 }))
+  expect(new LiveChat('c1').composer.text()).toBe('For this chat')
+  expect(new LiveChat('c2').composer.text()).toBe('')
+  expect(new LiveChat('c3', NEW).composer.text()).toBe('For a new chat')
+})
+
+test('what was chosen for a new chat is not undone when it is loaded later', async () => {
+  const live = fresh()
+  live.composer.set({ web: true })
+  live.send(words('Hi'))
+  await settled()
+  await stream.send(snapshot(), finished(), { type: 'end' })
+  live.composer.set({ web: false })
+  held.server.on('GET /chats/{chat_id}', { ...withReply('fast-1'), chat: chat('c1', { leaf_id: 'a1', settings: { options: { web: true } } }) })
+  await live.load()
+  expect(live.composer.state.get().options.web).toBe(false)
+})
+
+test('two messages that are to go now both go, in their order, and are kept until then', async () => {
+  held.server.on('POST /runs/{run_id}/stop', null)
+  const live = fresh()
+  live.send(words('One'))
+  await settled()
+  await stream.send(snapshot())
+  live.send(words('Two'), 'now')
+  live.send(words('Three'), 'now')
+  expect(new LiveChat('c1').state.get().waiting.map(({ parts }) => parts)).toEqual([words('Two'), words('Three')])
+  await stream.send(finished(0, { status: 'stopped' }))
+  await vi.waitFor(() => expect(held.server.to('POST /runs')).toHaveLength(2))
+  expect(sent(1).message.parts).toEqual(words('Two'))
+  await stream.send(snapshot(1), finished(1))
+  await vi.waitFor(() => expect(held.server.to('POST /runs')).toHaveLength(3))
+  expect(sent(2).message.parts).toEqual(words('Three'))
+})
+
+test('a message sent right after Stop goes out as soon as the reply has stopped', async () => {
+  held.server.on('POST /runs/{run_id}/stop', null)
+  const live = fresh()
+  live.send(words('One'))
+  await settled()
+  await stream.send(snapshot())
+  live.stop()
+  live.send(words('Something else'))
+  await stream.send(finished(0, { status: 'stopped' }))
+  await vi.waitFor(() => expect(held.server.to('POST /runs')).toHaveLength(2))
+  expect(held.server.to('POST /runs/{run_id}/stop')).toHaveLength(1)
+})
+
+function unreachable() {
+  held.server.on('POST /runs', () => {
+    throw new TypeError('Failed to fetch')
+  })
+}
+
+test('a message that never reached Podium is there again when its chat is opened the next time', async () => {
+  const live = await loaded()
+  unreachable()
+  live.send(words('My long question'))
+  await vi.waitFor(() => expect(live.state.get().run!.lost).toBe(true))
+  live.closing()
+  live.stop()
+  await settled()
+  const next = await loaded()
+  expect(next.state.get().waiting).toMatchObject([{ parts: words('My long question'), held: true }])
+})
+
+test('a message that did reach Podium while the window closed is not offered again', async () => {
+  const live = await loaded()
+  live.send(words('Sent'))
+  live.closing()
+  await settled()
+  held.server.on('GET /chats/{chat_id}', { ...withReply('fast-1'), messages: [message('q1', null), message('a1', 'q1'), message(sent().message.id, 'a1', { role: 'user' })] })
+  const next = new LiveChat('c1')
+  await next.load()
+  expect(next.state.get().waiting).toEqual([])
+})
+
+test('a first message that never reached Podium is in the box of the next new chat', async () => {
+  unreachable()
+  const live = fresh()
+  live.send(words('My first question'))
+  live.composer.write('And more')
+  await vi.waitFor(() => expect(live.state.get().run!.lost).toBe(true))
+  live.closing()
+  held.server.on('GET /chats/{chat_id}', () => refusal(404, 'not_found', 'This chat does not exist.'))
+  const undone = vi.fn()
+  const reloaded = new LiveChat('c1', undefined, { undone })
+  await reloaded.load()
+  expect(undone).toHaveBeenCalled()
+  expect(new LiveChat('c2', NEW).composer.text()).toBe('My first question\n\nAnd more')
+  expect(new LiveChat('c3', NEW).composer.text()).toBe('My first question\n\nAnd more') // as a draft from now on
+})
+
+test('a first message that did reach Podium while the window closed is no draft', async () => {
+  const live = fresh()
+  live.send(words('Sent'))
+  live.closing()
+  held.server.on('GET /chats/{chat_id}', withReply('fast-1'))
+  await new LiveChat('c1').load()
+  expect(new LiveChat('c2', NEW).composer.text()).toBe('')
+})
+
+test('a first message that Podium has already stays in its chat', async () => {
+  held.server.on('POST /runs', () => refusal(409, 'already_sent', 'Sent already.')).on('GET /chats/{chat_id}', withReply('fast-1'))
+  const undone = vi.fn()
+  const live = new LiveChat('c1', NEW, { undone })
+  live.composer.settle(OFFERS)
+  live.send(words('Hi'))
+  await vi.waitFor(() => expect(live.state.get().run).toBeNull())
+  await settled()
+  expect(undone).not.toHaveBeenCalled()
+  expect(lastText(live)).toBe('Text of a1')
+})
+
+test('a message that waited and went out from another window is not offered here as not sent', async () => {
+  held.server.on('POST /runs/{run_id}/stop', null)
+  const live = fresh()
+  live.send(words('One'))
+  await settled()
+  await stream.send(snapshot())
+  live.send(words('Two'))
+  const other = new LiveChat('c1')
+  expect(other.state.get().waiting).toHaveLength(1)
+  await stream.send(finished())
+  await vi.waitFor(() => expect(held.server.to('POST /runs')).toHaveLength(2))
+  held.server.on('GET /chats/{chat_id}', { ...withReply('fast-1'), messages: [message(sent(1).message.id, null, { role: 'user' })] })
+  await other.load()
+  expect(other.state.get().waiting).toEqual([])
+})
+
+test('a message that was being changed when the window closed is open for changes the next time, once', async () => {
+  const live = await loaded()
+  live.startEditing('q2')
+  live.state.set(now => ({ ...now, editing: { id: 'q2', parts: words('Half a cha') } }))
+  live.closing()
+  expect((await loaded()).state.get().editing).toEqual({ id: 'q2', parts: words('Half a cha') })
+  expect((await loaded()).state.get().editing).toBeNull()
+})
+
+test('other windows hear of a new name, also of one that was chosen by hand', async () => {
+  const heard: unknown[] = []
+  const other = new BroadcastChannel('podium')
+  other.addEventListener('message', ({ data }) => heard.push(data))
+  const live = await loaded()
+  await live.change({ title: 'By hand' })
+  await vi.waitFor(() => expect(heard).toContainEqual({ chat: 'c1' }))
+  live.send(words('Hi'))
+  await settled()
+  await stream.send(snapshot(), finished())
+  await settled()
+  heard.length = 0
+  await stream.send({ type: 'title', chat_id: 'c1', title: 'A greeting' })
+  await vi.waitFor(() => expect(heard).toContainEqual({ chat: 'c1' }))
+  other.close()
+})

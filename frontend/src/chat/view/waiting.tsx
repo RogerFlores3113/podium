@@ -20,6 +20,7 @@ export function WaitingList({ composer }: { composer: Composer }) {
             <Button
               small
               onClick={() => {
+                if (!isReplying) return chat.sendWaiting(id)
                 const message = chat.dropWaiting(id)
                 if (message) chat.send(message.parts, 'now')
               }}

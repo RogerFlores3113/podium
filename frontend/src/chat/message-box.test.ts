@@ -25,7 +25,7 @@ afterEach(() => void vi.useRealTimers())
 
 function box(settings?: Record<string, unknown>): MessageBox {
   const known = settings && chat('c1', { settings })
-  return new MessageBox({ id: 'c1', state: createStore({ chat: known ?? null }), send } as unknown as OpenChat)
+  return new MessageBox({ id: 'c1', state: createStore({ chat: known ?? null, phase: known ? 'ready' : 'new' }), send } as unknown as OpenChat)
 }
 function mounted(settings?: Record<string, unknown>) {
   const made = box(settings)
@@ -155,4 +155,13 @@ test('pieces are named after what they are', () => {
   expect(pieceOf({ type: 'skill', name: 'review' })).toMatchObject({ name: '/review', note: 'Skill' })
   expect(pieceOf({ type: 'quote', text: 'So be it', message_id: null })).toMatchObject({ name: 'So be it', note: 'Quote' })
   expect(pieceOf({ type: 'quote', text: 'Sow\n\n  now. '.repeat(500), message_id: null }).name).toBe('Sow now. Sow now. Sow now. Sow now. Sow now. Sow now. Sow no…')
+})
+
+test('a window where nothing was typed leaves the draft of another window alone', () => {
+  const blank = mounted()
+  const { made, field, leave } = mounted()
+  type(made, field, 'Typed over there')
+  leave()
+  blank.leave()
+  expect(box().text()).toBe('Typed over there')
 })

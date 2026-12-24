@@ -53,6 +53,8 @@ function Bubble({ text }: { text: string }) {
 function Edit({ chat, editing }: { chat: OpenChat; editing: Editing }) {
   const field = useRef<HTMLTextAreaElement>(null)
   const [enterSends] = useUi('enter_sends', true)
+  const pieces = editing.parts.filter(part => part.type !== 'text')
+  const partsOf = (text: string): UserPart[] => (text ? [...pieces, { type: 'text', text, step: 0 }] : pieces)
   useLayoutEffect(() => {
     const box = field.current!
     fit(box)
@@ -64,9 +66,8 @@ function Edit({ chat, editing }: { chat: OpenChat; editing: Editing }) {
     chat.composer.focus()
   }
   const send = () => {
-    const text = field.current!.value.trim()
-    const pieces = editing.parts.filter(part => part.type !== 'text')
-    if (text || pieces.length) chat.edit(editing.id, text ? [...pieces, { type: 'text', text, step: 0 }] : pieces)
+    const parts = partsOf(field.current!.value.trim())
+    if (parts.length) chat.edit(editing.id, parts)
   }
   const pressed = (event: KeyboardEvent) => {
     if (isComposing(event.nativeEvent)) return
@@ -84,7 +85,11 @@ function Edit({ chat, editing }: { chat: OpenChat; editing: Editing }) {
         aria-label="Your message"
         defaultValue={textOf(editing.parts)}
         rows={1}
-        onInput={event => fit(event.currentTarget)}
+        onInput={event => {
+          fit(event.currentTarget)
+          const parts = partsOf(event.currentTarget.value)
+          chat.state.set(now => ({ ...now, editing: { id: editing.id, parts } })) // still there after a look at another page
+        }}
         onKeyDown={pressed}
       />
       <div className="edit-end">

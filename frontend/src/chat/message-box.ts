@@ -1,7 +1,7 @@
 import type { FilePart, UserPart } from '../api/types'
 import { newId } from '../core/ids'
 import type { Choice, Composer, ComposerState, OpenChat, Options, Piece } from '../core/module'
-import { createStore, recall, remember, type Store } from '../core/store'
+import { createStore, recall, remember, remembered, type Store } from '../core/store'
 import { toast } from '../core/toasts'
 import { bytes } from '../core/format'
 import { dropFiles, fileAddress } from './files'
@@ -9,6 +9,8 @@ import { choiceOf, firstChoice, keyOf, lastChoice, type Offer } from './models'
 
 /** Stands for the id of a chat that has none yet. */
 export const NEW = 'new'
+/** Together with the id of a chat: its first message, which had not arrived when the window was closed. */
+export const UNSENT = 'unsent.'
 export const NO_OPTIONS: Options = { web: false, memory: true, off: [], params: {}, context_limit: null }
 const LONGEST_NAME = 60
 const DRAFT_MS = 200
@@ -28,6 +30,7 @@ export class MessageBox implements Composer {
   #isSettled = false
 
   constructor(readonly chat: OpenChat) {
+    if (this.#isNew) takeUnsent()
     const draft = recall<Draft>(this.#key)
     this.#text = draft?.text ?? ''
     const pieces = draft?.pieces ?? []
@@ -39,17 +42,23 @@ export class MessageBox implements Composer {
     })
   }
 
+  /** Not the same as having no chat yet: one that is still loading has none either. */
+  get #isNew(): boolean {
+    return this.chat.state.get().phase === 'new'
+  }
+
   /** New chats share one draft: it is there again whenever a new chat is opened. */
   get #key(): string {
-    return `draft.${this.chat.state.get().chat ? this.chat.id : NEW}`
+    return `draft.${this.#isNew ? NEW : this.chat.id}`
   }
 
   /** Takes over how the chat was set, once, and lets go of models that are not there any more. */
   settle(offers: Offer[]): void {
     const { chat, leaf, messages } = this.chat.state.get()
-    if (chat && !this.#isSettled) {
+    if (!chat && !this.#isNew) return // what it was talked to with is not known yet
+    if (!this.#isSettled) {
       this.#isSettled = true
-      this.state.set(now => ({ ...now, options: { ...now.options, ...(chat.settings.options as Partial<Options>) } }))
+      if (chat) this.state.set(now => ({ ...now, options: { ...now.options, ...(chat.settings.options as Partial<Options>) } }))
     }
     if (!offers.length) return
     const { models } = this.state.get()
@@ -67,14 +76,19 @@ export class MessageBox implements Composer {
   mount(field: HTMLTextAreaElement): () => void {
     this.#field = field
     field.value = this.#text
-    const keep = () => this.#save()
+    const keep = () => this.keep()
     window.addEventListener('pagehide', keep)
     return () => {
       window.removeEventListener('pagehide', keep)
       this.#text = field.value
+      this.keep()
       this.#field = null
-      this.#save()
     }
+  }
+
+  /** Saves what was typed a moment ago. Without any, the draft may be that of another window. */
+  keep(): void {
+    if (this.#timer) this.#save()
   }
 
   /** To be called after every change of the text field. */
@@ -87,6 +101,13 @@ export class MessageBox implements Composer {
 
   text(): string {
     return this.#field?.value ?? this.#text
+  }
+
+  /** What would be sent now. */
+  parts(): UserPart[] {
+    const pieces = this.state.get().pieces.flatMap(({ part }) => part ?? [])
+    const text = this.text().trim()
+    return text ? [...pieces, { type: 'text', text, step: 0 }] : pieces
   }
 
   write(text: string, where: 'cursor' | 'all' = 'cursor'): void {
@@ -137,34 +158,31 @@ export class MessageBox implements Composer {
   set(options: Partial<Options>): void {
     this.state.set(now => ({ ...now, options: { ...now.options, ...options } }))
     // A new chat begins the way the last new one was set.
-    if (options.web !== undefined && !this.chat.state.get().chat) remember('web', options.web)
+    if (options.web !== undefined && this.#isNew) remember('web', options.web)
   }
 
   // ---- sending ----
 
   send(how: 'wait' | 'now' = 'wait'): void {
     const { pieces, models } = this.state.get()
-    const text = this.text().trim()
-    if (!text && !pieces.length) return
-    if (!models.length) return void toast('Choose a model first.', { bad: true })
+    const parts = this.parts()
+    if (!parts.length && !pieces.length) return
+    const isLoading = this.chat.state.get().phase === 'loading' // then the message waits, and so does the model
+    if (!models.length && !isLoading) return void toast('Choose a model first.', { bad: true })
     if (pieces.some(piece => piece.problem)) return void toast('Remove what could not be added, then send again.', { bad: true })
     if (pieces.some(piece => !piece.part)) return void toast('Still on its way. Send again in a moment.')
-    const parts: UserPart[] = pieces.map(piece => piece.part!)
-    if (text) parts.push({ type: 'text', text, step: 0 })
     this.clear()
     this.chat.send(parts, how)
   }
 
   clear(): void {
-    clearTimeout(this.#timer)
-    remember(this.#key, undefined)
     this.#text = ''
     if (this.#field) {
       this.#field.value = ''
       this.#field.dispatchEvent(new Event('input', { bubbles: true }))
-      clearTimeout(this.#timer)
     }
     this.state.set(now => ({ ...now, blank: true, pieces: [] }))
+    this.#save()
   }
 
   /** Puts a message back that could not be sent. False when something else is in the box by now. */
@@ -187,11 +205,24 @@ export class MessageBox implements Composer {
 
   #save(): void {
     clearTimeout(this.#timer)
+    this.#timer = 0
     // An upload cannot go on in another window, so only what is ready is kept.
     const pieces = this.state.get().pieces.filter(piece => piece.part)
     const text = this.text()
     remember(this.#key, text || pieces.length ? ({ text, pieces, at: Date.now() } satisfies Draft) : undefined)
   }
+}
+
+/** First messages that never arrived become part of the draft for new chats. */
+function takeUnsent(): void {
+  const names = remembered().filter(name => name.startsWith(UNSENT))
+  if (!names.length) return
+  const parts = names.flatMap(name => recall<UserPart[]>(name) ?? [])
+  const draft = recall<Draft>(`draft.${NEW}`)
+  const texts = [draft?.text, ...parts.map(part => part.type === 'text' && part.text)]
+  const pieces = [...(draft?.pieces ?? []), ...parts.filter(part => part.type !== 'text').map(pieceOf)]
+  remember(`draft.${NEW}`, { text: texts.filter(Boolean).join('\n\n'), pieces, at: Date.now() } satisfies Draft)
+  for (const name of names) remember(name, undefined)
 }
 
 export function pieceOf(part: Exclude<UserPart, { type: 'text' }>): Piece {
