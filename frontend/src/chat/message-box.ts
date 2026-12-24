@@ -119,21 +119,35 @@ export class MessageBox implements Composer {
     return text ? [...pieces, { type: 'text', text, step: 0 }] : pieces
   }
 
-  write(text: string, where: 'cursor' | 'all' = 'cursor'): void {
+  write(text: string, where: 'cursor' | 'all' | [start: number, end: number] = 'cursor'): void {
     const field = this.#field
-    if (field) {
+    if (Array.isArray(where)) this.#replace(text, ...where)
+    else if (field) {
       field.focus()
       if (where === 'all') field.select()
-      // The old way of typing for someone is the only one that can be undone. It types into whatever has the focus.
-      const isTyped = document.activeElement === field && document.execCommand?.(text ? 'insertText' : 'delete', false, text)
-      if (!isTyped) {
-        field.setRangeText(text, where === 'all' ? 0 : field.selectionStart, where === 'all' ? field.value.length : field.selectionEnd, 'end')
-        field.dispatchEvent(new Event('input', { bubbles: true }))
-      }
+      this.#type(text, field)
     } else {
       this.#text = where === 'all' ? text : this.#text + text
     }
     this.typed()
+  }
+
+  #replace(text: string, start: number, end: number): void {
+    const field = this.#field
+    if (!field) return void (this.#text = this.#text.slice(0, start) + text + this.#text.slice(end))
+    const moved = (at: number) => (at < start ? at : Math.max(at, end) + text.length - (end - start))
+    const cursor = [moved(field.selectionStart), moved(field.selectionEnd)] as const
+    field.setSelectionRange(start, end)
+    this.#type(text, field)
+    field.setSelectionRange(...cursor)
+  }
+
+  /** In place of what is selected. */
+  #type(text: string, field: HTMLTextAreaElement): void {
+    // The old way of typing for someone is the only one that can be undone. It types into whatever has the focus.
+    if (document.activeElement === field && document.execCommand?.(text ? 'insertText' : 'delete', false, text)) return
+    field.setRangeText(text, field.selectionStart, field.selectionEnd, 'end')
+    field.dispatchEvent(new Event('input', { bubbles: true }))
   }
 
   focus(): void {

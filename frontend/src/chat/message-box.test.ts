@@ -177,6 +177,27 @@ test('text is put where the cursor is, or in place of everything', () => {
   expect(box().text()).toBe('') // saved a moment later
 })
 
+test('text takes the place of a piece, and the cursor and the focus stay where the person is', () => {
+  const { made, field } = mounted()
+  type(made, field, 'Buy milk')
+  field.setSelectionRange(7, 7)
+  const before = document.activeElement
+  made.write('beans, ', [4, 4])
+  expect([field.value, field.selectionStart, document.activeElement]).toEqual(['Buy beans, milk', 14, before])
+  made.write('Get', [0, 3])
+  expect([field.value, field.selectionStart]).toEqual(['Get beans, milk', 14])
+  field.setSelectionRange(4, 9)
+  made.write('peas', [4, 9])
+  expect([field.value, field.selectionStart, field.selectionEnd]).toEqual(['Get peas, milk', 8, 8])
+})
+
+test('a piece can be replaced while the chat is not on the page', () => {
+  const made = box()
+  made.write('Buy milk')
+  made.write('beans, ', [4, 4])
+  expect(made.text()).toBe('Buy beans, milk')
+})
+
 test('text can be put in before the field is there', () => {
   const made = box()
   made.write('From a prompt')

@@ -277,8 +277,8 @@ export interface Composer {
   text(): string
   /** The text before and after the cursor, without what is selected. */
   around(): [before: string, after: string]
-  /** Put text where the cursor is, or in place of everything. */
-  write(text: string, where?: 'cursor' | 'all'): void
+  /** Put text where the cursor is, in place of everything, or in place of a piece. Then the focus and the cursor stay where the person is typing. */
+  write(text: string, where?: 'cursor' | 'all' | [start: number, end: number]): void
   focus(): void
   add(piece: Piece): void
   update(id: string, changes: Partial<Piece>): void
