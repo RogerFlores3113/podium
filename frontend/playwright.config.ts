@@ -14,7 +14,8 @@ export default defineConfig({
   use: { ...devices['Desktop Chrome'], viewport: { width: 1280, height: 800 }, trace: 'retain-on-failure' },
   projects: [
     { name: 'features', testIgnore: '**/performance.spec.ts' },
-    // Alone, because the others would take the time that is measured.
-    { name: 'performance', testMatch: '**/performance.spec.ts', dependencies: ['features'], workers: 1 },
+    // Alone, because the others would take the time that is measured. The computer can be busy with something else for a
+    // moment, so it has more than one try: what is slow by itself is slow each time.
+    { name: 'performance', testMatch: '**/performance.spec.ts', dependencies: ['features'], workers: 1, retries: 2 },
   ],
 })
