@@ -23,8 +23,8 @@ export function Steps({ steps, isLive, since }: { steps: Step[]; isLive: boolean
       </Fold>
       {files.length > 0 && (
         <div className="pieces">
-          {files.map(id => (
-            <FileView key={id} id={id} name="" kind="image" />
+          {files.map(({ file_id, name, kind, size }) => (
+            <FileView key={file_id} id={file_id} name={name} kind={kind} size={size} />
           ))}
         </div>
       )}

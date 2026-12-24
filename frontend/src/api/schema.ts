@@ -13,6 +13,14 @@ export interface Answer {
   decision: "allow" | "chat" | "always" | "deny"
 }
 
+/** A value that only the person knows. */
+export interface BlankOut {
+  name: string
+  field: "args" | "env" | "headers" | "url" | "cwd"
+  key: string | null
+  placeholder: string
+}
+
 /** Only the fields that are sent are changed. */
 export interface ChatChanges {
   title?: string | null
@@ -103,12 +111,42 @@ export interface EndFrame {
   type: "end"
 }
 
+export interface EngineOut {
+  id: string
+  name: string
+  description: string
+  needs: "key" | "address" | "nothing"
+  ready: boolean
+  key_url: string | null
+}
+
 export interface ErrorOut {
   kind: string
   message: string
   detail: string
   retry_after: number | null
   [other: string]: unknown
+}
+
+/** Only the fields that are sent are changed. */
+export interface FileChanges {
+  name?: string | null
+  project_id?: string | null
+}
+
+export interface FileOut {
+  id: string
+  name: string
+  mime: string
+  kind: "image" | "pdf" | "audio" | "text" | "other"
+  size: number
+  status: "processing" | "ready" | "error"
+  error: string | null
+  page_count: number | null
+  tokens: number | null
+  chat_id: string | null
+  project_id: string | null
+  created_at: string
 }
 
 export interface FilePart {
@@ -120,9 +158,27 @@ export interface FilePart {
   size: number
 }
 
+export interface FileText {
+  text: string
+  pages: string[] | null
+}
+
 export interface Found {
   chats: ChatOut[]
   messages: MessageFound[]
+}
+
+/** A server in the text, with everything that has to be sent to add it. Nothing is saved yet. */
+export interface FoundServer {
+  name: string
+  command: string | null
+  args: string[]
+  cwd: string | null
+  env: Record<string, string>
+  url: string | null
+  headers: Record<string, string>
+  missing: BlankOut[]
+  warning: string | null
 }
 
 /** The JSON after `data: ` in each event. */
@@ -133,6 +189,26 @@ export interface Health {
   proof: string
 }
 
+export interface ImportOut {
+  id: string
+  source: "chatgpt" | "claude" | "podium"
+  file_name: string
+  state: "working" | "done" | "failed"
+  chats: number
+  messages: number
+  files: number
+  memories: number
+  skipped: number
+  unreadable: number
+  projects: number
+  prompts: number
+  skills: number
+  error: string | null
+  instructions: string | null
+  offers: Offer[]
+  created_at: string
+}
+
 export interface Imported {
   skills: SkillOut[]
   notes: string[]
@@ -141,6 +217,10 @@ export interface Imported {
 export interface Link {
   url: string
   title: string
+}
+
+export interface LogOut {
+  lines: string[]
 }
 
 /** Only the fields that are sent are changed. */
@@ -303,6 +383,18 @@ export interface NewRun {
   time_zone?: string
 }
 
+/** A command or an address. */
+export interface NewServer {
+  name: string
+  command?: string | null
+  args?: string[]
+  cwd?: string | null
+  env?: Record<string, unknown>
+  url?: string | null
+  headers?: Record<string, unknown>
+  confirmed?: boolean
+}
+
 export interface NewSkill {
   name: string
   description: string
@@ -326,6 +418,14 @@ export interface NoticePart {
   text: string
 }
 
+/** Something in the file that would change what models are told. It is the person who applies it. */
+export interface Offer {
+  kind: "settings" | "project" | "skill"
+  id: string | null
+  name: string
+  change: Record<string, unknown>
+}
+
 export interface OtherApp {
   id: string
   name: string
@@ -338,6 +438,10 @@ export interface PartFrame {
   id: string
   index: number
   part: TextPart | ReasoningPart | ToolPart | FilePart | QuotePart | SkillPart | SearchPart | SourcesPart | NoticePart
+}
+
+export interface PastedText {
+  text: string
 }
 
 /** A provider or runtime Podium knows, so that only the key is left to enter. */
@@ -454,6 +558,50 @@ export interface SearchPart {
   step: number
 }
 
+export interface SecretIn {
+  value: string
+}
+
+export interface SecretOut {
+  name: string
+  hint: string
+  from: "saved" | "environment"
+}
+
+/** Only the fields that are sent are changed. A command that changed has to be confirmed again. */
+export interface ServerChanges {
+  name?: string | null
+  enabled?: boolean | null
+  command?: string | null
+  args?: string[] | null
+  cwd?: string | null
+  env?: Record<string, unknown> | null
+  url?: string | null
+  headers?: Record<string, unknown> | null
+  rules?: Record<string, "ask" | "allow" | "off"> | null
+  confirmed?: boolean
+}
+
+/** What a server offered last time stands in while it is not ready. */
+export interface ServerOut {
+  id: string
+  name: string
+  title: string | null
+  command: string | null
+  args: string[]
+  cwd: string | null
+  env_names: string[]
+  url: string | null
+  header_names: string[]
+  enabled: boolean
+  state: "off" | "starting" | "ready" | "needs_ok" | "sign_in" | "failed"
+  message: string | null
+  tools: app__api__mcp__ToolOut[]
+  protocol: string | null
+  version: string | null
+  signed_in: boolean
+}
+
 export interface Session {
   token: string
   ends: number | null
@@ -490,6 +638,20 @@ export interface SharingChanges {
 export interface SignIn {
   code?: string | null
   password?: string | null
+}
+
+export interface SignInAnswer {
+  address: string
+}
+
+export interface SignInPage {
+  url: string
+}
+
+/** Empty, unless the service has to know Podium first. Then this is what it gave the person. */
+export interface SignInStart {
+  client_id?: string | null
+  client_secret?: string | null
 }
 
 /** Only the fields that are sent are changed. */
@@ -576,7 +738,7 @@ export interface ToolPart {
   progress: string | null
   output: string | null
   data: Record<string, unknown> | null
-  files: string[]
+  files: FilePart[]
   sources: Link[]
   ms: number | null
   step: number
@@ -641,6 +803,24 @@ export interface WholeSkill {
   files: Record<string, string>
 }
 
+export interface app__api__mcp__ToolOut {
+  name: string
+  title: string
+  description: string
+  rule: "ask" | "allow" | "off"
+  changed: boolean
+  read_only: boolean
+}
+
+export interface app__api__tools__ToolOut {
+  name: string
+  title: string
+  description: string
+  rule: "allow" | "ask" | "off"
+  usual: "allow" | "ask"
+  missing: string | null
+}
+
 export interface Routes {
   /** What the sign-in page needs to know. Open to everyone. */
   "GET /welcome": { args: object; answer: Welcome }
@@ -682,6 +862,20 @@ export interface Routes {
   /** A new chat with everything up to one message. */
   "POST /chats/{chat_id}/copy": { args: { chat_id: string; body: Copy }; answer: ChatOut }
   "GET /search": { args: { q: string }; answer: Found }
+  /** Those of a project, else the library. Newest first. */
+  "GET /files": { args: { project_id?: string | null }; answer: FileOut[] }
+  /** A form with `file`, and `chat_id` or `project_id` unless it goes into the library. A chat that does not
+   * exist yet is made. A file that takes long to read comes back as "processing". */
+  "POST /files": { args: { body: FormData }; answer: FileOut }
+  "GET /files/{file_id}": { args: { file_id: string }; answer: FileOut }
+  "PATCH /files/{file_id}": { args: { file_id: string; body: FileChanges }; answer: FileOut }
+  /** With `unsent`, only a file that was added to a message which never went out: no message of its chat has it. */
+  "DELETE /files/{file_id}": { args: { file_id: string; unsent?: boolean }; answer: void }
+  /** What Podium read in the file. */
+  "GET /files/{file_id}/text": { args: { file_id: string }; answer: FileText }
+  /** The file itself, for pictures and downloads. Their addresses cannot carry a header, so `key` is the
+   * files_key of GET /me. */
+  "GET /files/{file_id}/content": { args: { file_id: string; key?: string }; answer: void }
   /** Pinned ones first, then the ones used last. */
   "GET /projects": { args: object; answer: ProjectOut[] }
   "POST /projects": { args: { body: NewProject }; answer: ProjectOut }
@@ -705,9 +899,41 @@ export interface Routes {
   "DELETE /memories": { args: object; answer: void }
   "PATCH /memories/{memory_id}": { args: { memory_id: string; body: MemoryChanges }; answer: MemoryOut }
   "DELETE /memories/{memory_id}": { args: { memory_id: string }; answer: void }
+  "GET /tools": { args: object; answer: app__api__tools__ToolOut[] }
+  "GET /search-engines": { args: object; answer: EngineOut[] }
+  /** The keys this person can use, with those from the environment. */
+  "GET /secrets": { args: object; answer: SecretOut[] }
+  "PUT /secrets/{name}": { args: { name: string; body: SecretIn }; answer: SecretOut }
+  "DELETE /secrets/{name}": { args: { name: string }; answer: void }
   "GET /mcp/share": { args: object; answer: Sharing }
   "PATCH /mcp/share": { args: { body: SharingChanges }; answer: Sharing }
   "GET /tokens": { args: object; answer: TokenOut[] }
   "POST /tokens": { args: { body: TokenIn }; answer: NewToken }
   "DELETE /tokens/{token_id}": { args: { token_id: string }; answer: void }
+  "GET /mcp/servers": { args: object; answer: ServerOut[] }
+  /** Does not wait for the server. Without `confirmed` a program is saved, but not started. */
+  "POST /mcp/servers": { args: { body: NewServer }; answer: ServerOut }
+  /** Finds the servers in whatever a README shows. Nothing is saved, started or opened. */
+  "POST /mcp/servers/read": { args: { body: PastedText }; answer: FoundServer[] }
+  "PATCH /mcp/servers/{server_id}": { args: { server_id: string; body: ServerChanges }; answer: ServerOut }
+  "DELETE /mcp/servers/{server_id}": { args: { server_id: string }; answer: void }
+  "POST /mcp/servers/{server_id}/restart": { args: { server_id: string }; answer: ServerOut }
+  "GET /mcp/servers/{server_id}/log": { args: { server_id: string }; answer: LogOut }
+  /** The service sends the browser back to /sign-in/finish of the interface this request came from. */
+  "POST /mcp/servers/{server_id}/sign-in": { args: { server_id: string; body: SignInStart }; answer: SignInPage }
+  "POST /mcp/sign-in/finish": { args: { body: SignInAnswer }; answer: ServerOut }
+  "POST /mcp/servers/{server_id}/sign-out": { args: { server_id: string }; answer: ServerOut }
+  /** Newest first. */
+  "GET /imports": { args: object; answer: ImportOut[] }
+  /** A form with `file`: the export of ChatGPT, Claude or Podium. It is read in the background. */
+  "POST /imports": { args: { body: FormData }; answer: ImportOut }
+  "GET /imports/{import_id}": { args: { import_id: string }; answer: ImportOut }
+  /** Also deletes the chats that came with it. */
+  "DELETE /imports/{import_id}": { args: { import_id: string }; answer: void }
+  /** The branch being shown, as a file. `thinking` is about the Markdown. The JSON always has all of it, so that
+   * an import gives the same chat again. */
+  "GET /chats/{chat_id}/export": { args: { chat_id: string; format?: "markdown" | "json"; thinking?: boolean; key?: string }; answer: void }
+  /** All of a person's data as a zip: chats as JSON and as Markdown, files, projects, prompts, skills, memories
+   * and settings. Never keys, tokens or sign-ins. */
+  "GET /export": { args: { key?: string }; answer: void }
 }
