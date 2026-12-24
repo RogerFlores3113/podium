@@ -13,6 +13,8 @@ interface ModelListProps extends Side {
   /** The keys of what is chosen now. */
   chosen: readonly string[]
   several?: boolean
+  /** What else to say about a model in its line. */
+  noteOf?(offer: Offer): string
   anchor: HTMLElement
   onChoose(offer: Offer): void
   onClose(): void
@@ -21,7 +23,7 @@ interface ModelListProps extends Side {
 }
 
 /** All models with a search field above them. The arrow keys work while the field has the focus. */
-export function ModelList({ label, offers, chosen, several = false, anchor, onChoose, onClose, children, ...where }: ModelListProps) {
+export function ModelList({ label, offers, chosen, several = false, noteOf, anchor, onChoose, onClose, children, ...where }: ModelListProps) {
   const [text, setText] = useState('')
   const [favourites, setFavourites] = useUi<string[]>('favourites', [])
   const [hidden] = useUi<string[]>('hidden_models', [])
@@ -65,7 +67,7 @@ export function ModelList({ label, offers, chosen, several = false, anchor, onCh
                 option={list.option(lines.find(({ id }) => id === idOf(index, offer))!)}
                 isChosen={chosen.includes(offer.key)}
                 isLiked={favourites.includes(offer.key)}
-                note={text ? offer.connection.name : group.name === offer.connection.name ? facts(offer) : aboutFavourite(offer, offers)}
+                note={noteOf?.(offer) || (text ? offer.connection.name : group.name === offer.connection.name ? facts(offer) : aboutFavourite(offer, offers))}
                 onLike={() => like(offer.key)}
               />
             ))}

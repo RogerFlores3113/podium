@@ -76,3 +76,24 @@ test('hidden models are only found by a search, and favourites come first', asyn
   await user.type(search(), 'beans')
   expect(screen.getByRole('option', { name: /beans/ })).toBeTruthy()
 })
+
+test('four models can answer at once, and a fifth takes the place of none of them', async () => {
+  const user = await window.visit('/', someone({ default_model: ref('work', 'thinker') }))
+  await user.click(button())
+  await user.click(screen.getByRole('radio', { name: 'Low' }))
+  await user.click(screen.getByRole('switch', { name: 'Ask several models at once' }))
+  expect(screen.getByRole('option', { name: /Thinker/ }).textContent).toContain('Thinking: Low')
+  for (const name of [/beans/, /kale/]) await user.click(screen.getByRole('option', { name }))
+  const [atHome, atWork] = screen.getAllByRole('option', { name: /peas/ })
+  await user.click(atHome!)
+  await user.click(atWork!)
+  expect(screen.getByText('4 models can answer at once. Take one away first.')).toBeTruthy()
+  expect(screen.getAllByRole('option').filter(option => option.querySelector<HTMLElement>('.tick')!.style.visibility === 'visible')).toHaveLength(4)
+  expect(screen.getByRole('option', { name: /Thinker/ }).querySelector<HTMLElement>('.tick')!.style.visibility).toBe('visible')
+})
+
+test('no model is asked for while a chat is still loading', async () => {
+  window.server.on('GET /chats/{chat_id}', () => new Promise(() => {}))
+  await window.visit('/c/11111111-1111-4111-8111-111111111111')
+  expect(screen.getByRole('button', { name: 'Model' }).textContent).toBe('')
+})

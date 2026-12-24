@@ -7,6 +7,7 @@ import { isOnById } from '../../core/registry'
 import { navigate } from '../../core/router'
 import { createOwn } from '../../core/me'
 import { useStore } from '../../core/store'
+import { toast } from '../../core/toasts'
 import { Segments, Switch } from '../../ui/fields'
 import { Icon } from '../../ui/icon'
 import { ModelList } from './list'
@@ -21,11 +22,13 @@ export const isPicking = createOwn(false)
 export function ModelButton({ composer }: { composer: Composer }) {
   const models = useStore(composer.state, now => now.models)
   const { offers, loading } = useOffers()
+  const isLoading = useStore(composer.chat.state, now => now.phase === 'loading') || loading
   const isOpen = useStore(isPicking)
   const [anchor, setAnchor] = useState<HTMLButtonElement | null>(null)
   const first = models[0]
   const offer = first && offers.find(({ key }) => key === keyOf(first.model))
-  const name = offer ? nameOf(offer.info) : (first?.model.model_id ?? (loading ? '' : 'Choose a model'))
+  const one = offer ? nameOf(offer.info) : (first?.model.model_id ?? (isLoading ? '' : 'Choose a model'))
+  const name = models.length > 1 ? `${models.length} models` : one
   const effort = models.length === 1 && offer?.info.reasoning && first?.effort
   return (
     <>
@@ -35,10 +38,10 @@ export function ModelButton({ composer }: { composer: Composer }) {
         className="pick"
         aria-haspopup="dialog"
         aria-expanded={isOpen}
-        aria-label={`Model: ${models.length > 1 ? `${models.length} models` : name}`}
+        aria-label={name ? `Model: ${name}` : 'Model'}
         onClick={() => isPicking.set(!isOpen)}
       >
-        <span className="cut">{models.length > 1 ? `${models.length} models` : name}</span>
+        <span className="cut">{name}</span>
         {effort && <span className="muted">{effortName(effort)}</span>}
         <Icon name="down" size={14} />
       </button>
@@ -61,8 +64,13 @@ function Picker({ composer, offers, anchor }: { composer: Composer; offers: Offe
       return composer.focus()
     }
     const others = models.filter(choice => choice !== kept)
-    if (!kept) composer.choose([...models, { model: ref, effort: null }].slice(-MOST))
+    if (!kept && models.length === MOST) return toast(`${MOST} models can answer at once. Take one away first.`)
+    if (!kept) composer.choose([...models, { model: ref, effort: null }])
     else if (others.length) composer.choose(others)
+  }
+  const thinkingOf = ({ key }: Offer) => {
+    const effort = isSeveral && models.find(choice => keyOf(choice.model) === key)?.effort
+    return effort ? `Thinking: ${effortName(effort)}` : ''
   }
 
   return (
@@ -71,6 +79,7 @@ function Picker({ composer, offers, anchor }: { composer: Composer; offers: Offe
       offers={offers}
       chosen={models.map(choice => keyOf(choice.model))}
       several={isSeveral}
+      noteOf={thinkingOf}
       anchor={anchor}
       side="above"
       align="end"
