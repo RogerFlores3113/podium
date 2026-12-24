@@ -105,7 +105,7 @@ class _Cursor:
     """Runs a statement and reads its rows in one trip to the thread of its connection.
 
     The cursor of aiosqlite makes four: to open, run, read and close. Each trip waits until two threads have changed
-    places, and that takes longer than most of our statements.
+    places, and that takes longer than most of our statements. A transaction begins with the trip of its first one.
     """
 
     def __init__(self, connection: aiosqlite.Connection):
@@ -129,7 +129,11 @@ class _Cursor:
         """It was closed at the end of the trip, also when nobody waited for that."""
 
     async def _trip(self, run: Callable, statement: str, parameters) -> None:
+        begin, self._connection.to_begin = self._connection.to_begin, None
+
         def there():
+            if begin:
+                self._connection._conn.execute(begin)
             with closing(run(self._connection._conn, statement, parameters)) as cursor:
                 rows = cursor.fetchall() if cursor.description else []
                 return rows, cursor.description, cursor.rowcount, cursor.lastrowid  # the count is right after the rows
@@ -148,7 +152,7 @@ def _sqlite_engine(url: str, *, begin: str, pool_size: int, read_only: bool) -> 
     @event.listens_for(engine.sync_engine, "connect")
     def configure(connection, _record):
         driver = connection.driver_connection
-        driver.cursor = lambda: _Cursor(driver)
+        driver.cursor, driver.to_begin = lambda: _Cursor(driver), None
         connection.isolation_level = None  # the "begin" hook below chooses the lock, not the driver
         cursor = connection.cursor()
         for name, value in SQLITE_PRAGMAS.items():
@@ -159,6 +163,6 @@ def _sqlite_engine(url: str, *, begin: str, pool_size: int, read_only: bool) -> 
 
     @event.listens_for(engine.sync_engine, "begin")
     def start_transaction(connection):
-        connection.exec_driver_sql(begin)
+        connection.connection.driver_connection.to_begin = begin
 
     return engine

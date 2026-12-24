@@ -103,7 +103,9 @@ async def test_what_a_statement_changed_is_counted_and_can_come_back(db):
 
 
 @pytest.mark.parametrize("db", ["sqlite"], indirect=True)
-async def test_a_statement_makes_one_trip_to_the_thread_of_sqlite(db, monkeypatch):
+async def test_a_statement_makes_one_trip_to_the_thread_of_sqlite_and_the_first_one_brings_the_transaction(
+    db, monkeypatch
+):
     chat = await saved_chat(db)
     trips, usual = [], aiosqlite.Connection._execute
 
@@ -112,10 +114,33 @@ async def test_a_statement_makes_one_trip_to_the_thread_of_sqlite(db, monkeypatc
         return await usual(connection, work, *given)
 
     async with db.read() as session:
-        await session.scalar(select(func.count()).select_from(Conversation))  # with it the transaction begins
-        monkeypatch.setattr(aiosqlite.Connection, "_execute", counted)
-        assert [found.id for found in await session.scalars(select(Conversation))] == [chat.id]
-        assert len(trips) == 1
+        await session.scalar(select(func.count()).select_from(Conversation))
+    monkeypatch.setattr(aiosqlite.Connection, "_execute", counted)
+    async with db.read() as session:
+        for number in (1, 2):
+            assert [found.id for found in await session.scalars(select(Conversation))] == [chat.id]
+            assert len(trips) == number
+
+
+@pytest.mark.parametrize("db", ["sqlite"], indirect=True)
+async def test_nobody_else_can_write_from_the_first_statement_of_a_write_on(db, tmp_path):
+    with closing(sqlite3.connect(tmp_path / "test.db", timeout=0, isolation_level=None)) as other:
+        async with db.write() as session:
+            await session.scalar(select(func.count()).select_from(Conversation))
+            with pytest.raises(sqlite3.OperationalError, match="locked"):
+                other.execute("BEGIN IMMEDIATE")
+        other.execute("BEGIN IMMEDIATE")
+
+
+@pytest.mark.parametrize("db", ["sqlite"], indirect=True)
+async def test_everything_a_read_sees_is_from_one_moment(db):
+    count = select(func.count()).select_from(Conversation)
+    async with db.read() as session:
+        before = await session.scalar(count)
+        await saved_chat(db)
+        assert await session.scalar(count) == before
+    async with db.read() as session:
+        assert await session.scalar(count) == before + 1
 
 
 @pytest.mark.parametrize("db", ["sqlite"], indirect=True)
