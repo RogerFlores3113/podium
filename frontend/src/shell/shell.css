@@ -132,9 +132,11 @@
   margin-bottom: var(--space-4);
 }
 .page-head h1 {
+  min-width: 0;
   font-size: var(--fs-xl);
   font-weight: 650;
   letter-spacing: -0.015em;
+  overflow-wrap: anywhere;
 }
 .section-head {
   display: flex;
