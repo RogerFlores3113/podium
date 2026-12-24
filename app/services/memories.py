@@ -25,7 +25,8 @@ Category = Literal["fact", "preference", "context"]
 ALWAYS_TOLD = 40  # the rest is found with the search_memories tool
 TOLD_TOGETHER = 8_000  # characters of them, since a small local model has no room for forty long ones
 LONGEST = 1_000  # characters
-NEARLY_THE_SAME = 0.85  # of the words, or as the cosine between two vectors
+NEARLY_THE_SAME = 0.85  # of the words of the longer one
+MOST_WAITING = 100  # from other apps, so that none of them can fill the list
 EMBEDDING_SECONDS = 20
 VECTORS_AT_ONCE = 200
 
@@ -135,7 +136,9 @@ async def save(
                 if said:
                     return said
                 known = [memory for memory in known if is_waiting(memory)]
-            memory = _nearest(known, content, vector)
+            memory = _nearest(known, content)
+            if waiting and not memory and len(known) >= MOST_WAITING:
+                raise invalid(f"{MOST_WAITING} memories already wait in Podium. The person has to look at them first.")
             if memory and memory.edited_by_user:
                 return memory
         if memory is None:
@@ -218,14 +221,16 @@ def _words(text: str) -> list[str]:
     return [word for word in _WORD.findall(text.casefold()) if word not in _ARTICLES]
 
 
-def _nearest(known: list[Memory], content: str, vector: tuple[str, bytes] | None) -> Memory | None:
-    """The memory that says nearly the same, if there is one."""
-    words, cosines = set(_words(content)), _cosines(vector, known)
+def _nearest(known: list[Memory], content: str) -> Memory | None:
+    """The memory that says nearly the same, if there is one. Its place is taken, so nothing may get lost:
+    where each of the two has a word of its own, they can be about two different people."""
+    words = set(_words(content))
 
     def closeness(memory: Memory) -> float:
         others = set(_words(memory.content))
-        shared = len(words & others) / max(len(words | others), 1)
-        return max(shared, cosines.get(memory.id, 0))
+        if not (words <= others or others <= words):
+            return 0
+        return len(words & others) / max(len(words | others), 1)
 
     best = max(known, key=closeness, default=None)
     return best if best and closeness(best) >= NEARLY_THE_SAME else None

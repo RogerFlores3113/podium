@@ -106,6 +106,13 @@ async def test_one_different_word_can_make_it_something_else(runtime):
     assert len(await rows(runtime)) == 2
 
 
+async def test_a_long_sentence_does_not_hide_that_it_is_about_someone_else(runtime):
+    about = "Has a daughter named {} who goes to school in Berlin Mitte, plays football on Tuesdays and loves drawing"
+    await memories.save(runtime, ME, about.format("Anna"), "fact")
+    await memories.save(runtime, ME, about.format("Marie"), "fact")
+    assert await texts(runtime) == [about.format("Anna"), about.format("Marie")]
+
+
 async def test_what_the_person_wrote_or_edited_is_never_overwritten(runtime):
     written = await by_hand(runtime, "I work as a nurse in Berlin")
     kept = await memories.save(runtime, ME, "I work as a nurse in Berlin!", "context")
@@ -161,6 +168,16 @@ async def test_a_waiting_memory_never_changes_one_that_is_told(runtime):
     assert await told(runtime) == [known]
     await memories.save(runtime, ME, f"{known} right now", "fact", waiting=True)
     assert await texts(runtime) == [known, f"{known} right now"], "waiting ones do not double either"
+
+
+async def test_other_apps_cannot_fill_the_list_without_end(runtime, monkeypatch):
+    monkeypatch.setattr(memories, "MOST_WAITING", 2)
+    for drink in ("tea", "coffee"):
+        await memories.save(runtime, ME, f"Likes {drink}", "preference", waiting=True)
+    with pytest.raises(Problem, match="wait"):
+        await memories.save(runtime, ME, "Likes juice", "preference", waiting=True)
+    await memories.save(runtime, ME, "Likes juice", "preference")
+    assert await told(runtime) == ["Likes juice"], "what comes up in a chat has nothing to do with them"
 
 
 async def test_no_model_sees_a_waiting_memory_not_even_to_compare_it(runtime, by_meaning):
@@ -299,12 +316,11 @@ async def test_memories_are_found_by_meaning(runtime, by_meaning):
     assert embedder.asked == [["any pet"]], "vectors that are there are not made again"
 
 
-async def test_the_same_in_other_words_is_found_by_meaning(runtime, by_meaning):
-    by_meaning(Embedder(tea=0, brew=31, kettle=70))
-    await memories.save(runtime, ME, "Enjoys tea", "preference")
-    await memories.save(runtime, ME, "Cannot start a day without a brew", "preference")
-    assert await texts(runtime) == ["Cannot start a day without a brew"], "cosine 0.857"
-    await memories.save(runtime, ME, "Collects old kettle", "fact")
+async def test_what_only_seems_to_mean_the_same_replaces_nothing(runtime, by_meaning):
+    """To an embedding model Anna and Marie are much alike."""
+    by_meaning(Embedder(Anna=0, Marie=5))
+    await memories.save(runtime, ME, "Has a daughter named Anna", "fact")
+    await memories.save(runtime, ME, "Has a daughter named Marie", "fact")
     assert len(await rows(runtime)) == 2
 
 
