@@ -1,0 +1,124 @@
+import { act, render, screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { beforeEach, expect, test, vi } from 'vitest'
+import { me } from '../core/settings'
+import { modules, register } from '../core/registry'
+import { someone } from '../testing/people'
+import { perBox, splitLines } from './code'
+import { coloursOf, loadColours } from './highlight'
+import { Markdown } from './render'
+
+beforeEach(() => {
+  me.set(someone())
+  modules.set([])
+})
+
+test('Markdown becomes headings, lists, tables and quotes', () => {
+  render(<Markdown text={'## Plan\n\n1. first\n2. second\n\n- [x] done\n- [ ] open\n\n| a | b |\n|---|--:|\n| 1 | 2<br>3 |\n\n> quote'} />)
+  expect(screen.getByRole('heading', { level: 4 }).textContent).toBe('Plan')
+  expect(within(screen.getAllByRole('list')[0]!).getAllByRole('listitem')).toHaveLength(2)
+  expect(screen.getAllByRole<HTMLInputElement>('checkbox').map(box => box.checked)).toEqual([true, false])
+  expect(screen.getByRole('columnheader', { name: 'b' }).style.textAlign).toBe('right')
+  expect(screen.getByRole('cell', { name: '23' }).querySelector('br')).toBeTruthy()
+  expect(screen.getByText('quote').closest('blockquote')).toBeTruthy()
+})
+
+test('HTML is shown, never run', () => {
+  const { container } = render(<Markdown text={'<img src=x onerror=alert(1)>\n\nhi <b>there</b> &amp; &copy; &lt;'} />)
+  expect(container.querySelector('img, b')).toBeNull()
+  expect(container.textContent).toContain('<img src=x onerror=alert(1)>')
+  expect(container.textContent).toContain('<b>there</b> & © <')
+})
+
+test('only links that lead somewhere safe are links', () => {
+  render(<Markdown text={'[bad](javascript:alert(1)) [data](data:text/html,x) [own](/settings) [good](https://example.com/a)'} />)
+  const link = screen.getByRole('link')
+  expect(link.textContent).toBe('good')
+  expect(link.getAttribute('rel')).toBe('noreferrer')
+  expect(link.dataset.tip).toBe('https://example.com/a')
+})
+
+test('a picture from the web is a link, so nothing is sent by showing a reply', () => {
+  const { container } = render(<Markdown text={'![chart](https://evil.example/?q=secret) ![dot](data:image/png;base64,iVBORw0KGgo=)'} />)
+  expect([...container.querySelectorAll('img')].map(image => image.alt)).toEqual(['dot'])
+  expect(screen.getByRole('link', { name: 'chart' })).toBeTruthy()
+})
+
+test('code keeps its text exactly, in boxes and with colours', async () => {
+  const source = Array.from({ length: 130 }, (_, line) => `const v${line} = "a <${line}>" // note`).join('\n')
+  await act(() => loadColours('js'))
+  const { container } = render(<Markdown text={`\`\`\`js\n${source}\n\`\`\``} />)
+  expect(container.querySelector('code')!.textContent).toBe(source)
+  expect(container.querySelectorAll('.code-box')).toHaveLength(3)
+  expect(container.querySelectorAll('.code-keyword')).toHaveLength(130)
+})
+
+test('code that is still written gets its colours without its last line', async () => {
+  await act(() => loadColours('python'))
+  const { container, rerender } = render(<Markdown live text={'```python\nimport os\nimp'} />)
+  expect(container.querySelectorAll('.code-keyword')).toHaveLength(1)
+  rerender(<Markdown text={'```python\nimport os\nimport re\n```'} />)
+  expect(container.querySelectorAll('.code-keyword')).toHaveLength(2)
+})
+
+test('an unknown language is shown plain', async () => {
+  await act(() => loadColours('klingon'))
+  const { container } = render(<Markdown text={'```klingon\nqapla\n```'} />)
+  expect(container.querySelector('.code')!.textContent).toBe('klingonqapla')
+})
+
+test('copying gives the code, and says so', async () => {
+  const user = userEvent.setup()
+  render(<Markdown text={'```\na\n\nb\n```'} />)
+  await user.click(screen.getByRole('button', { name: 'Copy' }))
+  expect(await navigator.clipboard.readText()).toBe('a\n\nb')
+  expect(screen.getByRole('button', { name: 'Copied' })).toBeTruthy()
+})
+
+test('a module can draw a language, but only once the code is complete, and its mistakes show the code', () => {
+  vi.spyOn(console, 'error').mockImplementation(() => {})
+  const Diagram = ({ code }: { code: { text: string } }) => {
+    if (code.text === 'broken') throw new Error('no')
+    return <p>Drawn: {code.text}</p>
+  }
+  act(() => register({ id: 'diagrams', name: 'Diagrams', about: '', fills: { code: [{ languages: ['mermaid'], view: Diagram }] } }))
+  const { container, rerender } = render(<Markdown live text={'```mermaid\ngraph'} />)
+  expect(container.querySelector('.code')).toBeTruthy()
+  rerender(<Markdown text={'```mermaid\ngraph\n```'} />)
+  expect(screen.getByText('Drawn: graph')).toBeTruthy()
+  rerender(<Markdown text={'```mermaid\nbroken\n```'} />)
+  expect(container.querySelector('.code')!.textContent).toContain('broken')
+})
+
+test('maths is drawn when it is complete, and its source stands there before', async () => {
+  const { container, rerender } = render(<Markdown live text={'$$\nx^2'} />)
+  expect(container.querySelector('.math.source')!.textContent).toBe('x^2')
+  rerender(<Markdown text={'$$\nx^2\n$$\n\nand $y$'} />)
+  await waitFor(() => expect(container.querySelectorAll('.katex')).toHaveLength(2))
+  expect(container.querySelector('math')).toBeTruthy()
+})
+
+test('nesting without end does not crash the page', () => {
+  const { container } = render(<Markdown text={'> '.repeat(4000) + 'x'} />)
+  expect(container.querySelectorAll('blockquote').length).toBeLessThan(30)
+})
+
+test('lines are put into boxes that make the same text again', () => {
+  for (const text of ['', 'a', 'a\n', 'a\nb', 'a\nb\n', 'a\nb\nc\n\n']) {
+    expect(splitLines(text, 2).join('')).toBe(text)
+  }
+  expect(splitLines('a\nb\nc', 2)).toEqual(['a\nb\n', 'c'])
+})
+
+test('colours that span two boxes are cut where the box ends', () => {
+  expect(perBox([[1, 5, 'string']], ['ab\n', 'cd'])).toEqual([[[1, 3, 'string']], [[0, 2, 'string']]])
+  expect(perBox([], ['a'])).toEqual([[]])
+})
+
+test('places are read from the HTML of the library, entities count as one letter', () => {
+  expect(coloursOf('<span class="hljs-keyword">if</span> a &lt; <span class="hljs-string">&quot;b&quot;</span>')).toEqual([
+    [0, 2, 'keyword'],
+    [7, 10, 'string'],
+  ])
+  expect(coloursOf('plain')).toEqual([])
+})

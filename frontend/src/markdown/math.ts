@@ -1,0 +1,54 @@
+// Maths for marked: $$...$$ and \[...\] as blocks, $...$ and \(...\) inside a line.
+import { Marked, type MarkedOptions, type TokenizerAndRendererExtension, type Tokens } from 'marked'
+
+export interface MathToken extends Tokens.Generic {
+  type: 'math' | 'inlineMath'
+  text: string
+}
+
+const OPEN_BLOCK = /^ {0,3}(\$\$|\\\[)/
+const REST_OF_LINE = /^[ \t]*(?:\n+|$)/
+
+const blockMath: TokenizerAndRendererExtension = {
+  name: 'math',
+  level: 'block',
+  start(source) {
+    const found = /(?:^|\n) {0,3}(?:\$\$|\\\[)/.exec(source)
+    return found ? found.index + (found[0].startsWith('\n') ? 1 : 0) : undefined
+  },
+  tokenizer(source): MathToken | undefined {
+    const open = OPEN_BLOCK.exec(source)
+    if (!open) return
+    const from = open[0].length
+    const to = source.indexOf(open[1] === '$$' ? '$$' : '\\]', from)
+    // Without an end it runs to the end of the text, as an unfinished code block does.
+    if (to === -1) return { type: 'math', raw: source, text: source.slice(from).trim() }
+    const rest = REST_OF_LINE.exec(source.slice(to + 2))
+    // "$$x$$ is the answer" belongs to the line.
+    if (!rest) return
+    return { type: 'math', raw: source.slice(0, to + 2) + rest[0], text: source.slice(from, to).trim() }
+  },
+}
+
+// A single dollar opens maths only without a space after it, and closes only after a non-space and
+// before a non-digit. So "$5 to $10" stays text.
+const IN_LINE = [/^\\\(([\s\S]+?)\\\)/, /^\$\$([^$]+?)\$\$/, /^\$(?![\s$])((?:\\.|[^\\$\n])*?(?:\\.|[^\s\\$]))\$(?!\d)/]
+
+const inlineMath: TokenizerAndRendererExtension = {
+  name: 'inlineMath',
+  level: 'inline',
+  start(source) {
+    const at = source.search(/\$|\\\(/)
+    return at === -1 ? undefined : at
+  },
+  tokenizer(source): MathToken | undefined {
+    for (const pattern of IN_LINE) {
+      const found = pattern.exec(source)
+      if (found) return { type: 'inlineMath', raw: found[0], text: found[1]!.trim() }
+    }
+    return
+  },
+}
+
+/** What the lexer of marked needs to know. */
+export const options: MarkedOptions = new Marked({ gfm: true }).use({ extensions: [blockMath, inlineMath] }).defaults
