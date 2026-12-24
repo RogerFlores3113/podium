@@ -2,7 +2,7 @@
 
 from datetime import timedelta
 
-from sqlalchemy import delete, or_, select
+from sqlalchemy import and_, delete, or_, select
 
 from app.config import settings
 from app.db import now
@@ -28,6 +28,7 @@ from app.services import files
 
 HOUR = 3600
 A_DAY = timedelta(days=1)
+A_MONTH = timedelta(days=30)
 OWNED = (Conversation, File, Project, Import, Memory, Prompt, Skill, McpServer, ApiToken, Secret, UsageDay, Connection)
 
 
@@ -44,13 +45,16 @@ async def clean_up(runtime: Runtime) -> None:
 
 
 async def _drop_chats_nobody_sees(runtime: Runtime) -> None:
-    """Temporary chats a day after their last message, and chats that got a file but never a message."""
-    unseen = or_(Conversation.temporary, Conversation.leaf_id.is_(None))
-    old = Conversation.updated_at < now() - A_DAY
+    """Temporary chats a day after their last message, and after a month those that got a file but never a message.
+    The browser keeps what is typed in such a chat, and its file should be there as long."""
+    unseen = or_(
+        and_(Conversation.temporary, Conversation.updated_at < now() - A_DAY),
+        and_(Conversation.leaf_id.is_(None), Conversation.updated_at < now() - A_MONTH),
+    )
     # Looked up again for the second step: the person can keep a chat, or write in it, at this very moment.
-    await files.delete_with_contents(runtime, File.conversation_id.in_(select(Conversation.id).where(unseen, old)))
+    await files.delete_with_contents(runtime, File.conversation_id.in_(select(Conversation.id).where(unseen)))
     async with runtime.db.write() as session:
-        await session.execute(delete(Conversation).where(unseen, old))
+        await session.execute(delete(Conversation).where(unseen))
 
 
 async def _drop_old_sign_ins(runtime: Runtime) -> None:

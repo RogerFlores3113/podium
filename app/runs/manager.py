@@ -129,6 +129,7 @@ class Run:
             for message, order in zip(replies, orders, strict=True)
         ]
         self._allowed: set[str] = set(chat.settings.get("allowed_tools", []))  # as _yes_for writes them
+        self._always: set[str] = set()  # the same for rules that were changed since the replies began
         self._questions: dict[tuple[uuid.UUID, int], _Question] = {}  # by message and part
         self._tasks: list[asyncio.Task] = []
         self._naming: asyncio.Task | None = None
@@ -170,16 +171,18 @@ class Run:
         question = self._questions.get((message_id, index))
         if question is None or question.answer.done():
             raise not_found("question")
-        yes = _yes_for(question.tool)
         if decision == "always" and question.tool.allow_always:
             await question.tool.allow_always()
-        if decision in ("chat", "always"):
-            self._allowed.add(yes)
+            self._always.add(_yes_for(question.tool))
+        elif decision == "chat":
+            self._allowed.add(_yes_for(question.tool))
             await self._remember_allowed()
         for waiting in self._questions.values():
-            same = waiting is question or (_yes_for(waiting.tool) == yes and yes in self._allowed)
-            if same and not waiting.answer.done():
+            if (waiting is question or self._is_allowed(waiting.tool)) and not waiting.answer.done():
                 waiting.answer.set_result(decision != "deny")
+
+    def _is_allowed(self, tool: Tool) -> bool:
+        return _yes_for(tool) in self._allowed | self._always
 
     async def _remember_allowed(self) -> None:
         async with self.runtime.db.write() as session:
@@ -188,7 +191,7 @@ class Run:
                 chat.settings = chat.settings | {"allowed_tools": sorted(self._allowed)}
 
     async def _ask(self, message_id: uuid.UUID, index: int, tool: Tool) -> bool:
-        if _yes_for(tool) in self._allowed:
+        if self._is_allowed(tool):
             return True
         question = _Question(tool, asyncio.get_running_loop().create_future())
         self._questions[message_id, index] = question
@@ -449,7 +452,8 @@ class RunManager:
                 path = [*path, message]
             elif not path or path[-1].role != "user":
                 raise invalid("Only a message of yours can be answered again.")
-            replies = [_placeholder(me, chat, path[-1], order) for order in orders]
+            at = now()  # one time for all, which is how a browser finds those that belong side by side
+            replies = [_placeholder(me, chat, path[-1], order, at) for order in orders]
             await self._add_new(session, replies)
             chat.leaf_id = replies[0].id
             chat.updated_at = now()
@@ -489,6 +493,7 @@ class RunManager:
                 if file is None:
                     raise not_found("file")
                 parts[index] = files.as_part(file)
+        await files.bring_along(session, chat, attached.values())
         told = settings.memory and wanted.options.memory and not chat.temporary
         remembered = await memories.always_told(session, me.user_id) if told else []
         message = Message(
@@ -533,7 +538,7 @@ def _busy() -> Problem:
     return Problem(409, "busy", "This chat is still answering. Stop it first, or wait until it is done.")
 
 
-def _placeholder(me: Identity, chat: Conversation, question: Message, order: _Order) -> Message:
+def _placeholder(me: Identity, chat: Conversation, question: Message, order: _Order, at: datetime) -> Message:
     target, model = order.target, order.model
     return Message(
         id=order.id,
@@ -551,7 +556,7 @@ def _placeholder(me: Identity, chat: Conversation, question: Message, order: _Or
             "name": model.name or model.id,
             "effort": order.effort,
         },
-        created_at=now(),
+        created_at=at,
     )
 
 

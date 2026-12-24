@@ -1,5 +1,6 @@
 """Chats, and the tree of messages in each."""
 
+import re
 import uuid
 from datetime import datetime
 
@@ -12,6 +13,8 @@ from app.db import new_id
 from app.errors import not_found
 from app.models import Chunk, Conversation, File, Message
 from app.runs.parts import file_ids, settled
+
+LOOKED_AT = 2_000  # characters at the start of a message, for a title
 
 
 class ChatOut(BaseModel):
@@ -54,9 +57,12 @@ async def branch(session: AsyncSession, chat_id: uuid.UUID, last: uuid.UUID | No
     return list(rows)
 
 
+MARKED = re.compile(r"(\*\*|`)(?=\S)(.+?)(?<=\S)\1")  # bold text and code in Markdown
+
+
 def title_from(text: str) -> str | None:
     """The first words, for a chat that has no name yet."""
-    line = " ".join(text.split())
+    line = MARKED.sub(r"\2", " ".join(text[:LOOKED_AT].split()))
     if len(line) <= 60:
         return line or None
     return line[:60].rsplit(" ", 1)[0].rstrip(",.;:") + "…"

@@ -639,6 +639,38 @@ async def test_always_is_saved_by_the_tool(chat, model, offer):
     assert saved == [True]
 
 
+async def test_always_is_a_yes_for_the_running_reply_and_the_rule_decides_from_then_on(chat, model, offer, runtime):
+    """The person can take the rule back in the settings. A yes that stayed with the chat would go on without them."""
+
+    async def save():
+        pass
+
+    offer(tool("send", "sent", rule="ask", allow_always=save))
+    will_call(model, "send", "send")
+    will_call(model, "send")
+    run = await chat.start("Send three")
+    await until(lambda: run.waiting)
+    await run.answer(run.replies[0].message.id, 0, "always")
+    reply = (await follow(run))[str(run.replies[0].message.id)]
+    assert [part["status"] for part in reply["parts"] if part["type"] == "tool"] == ["done"] * 3
+    will_call(model, "send")
+    later = await chat.start("And another")
+    await until(lambda: later.waiting)
+    later.stop()
+    await follow(later)
+
+
+async def test_always_where_that_is_not_possible_is_a_yes_for_this_call_only(chat, model, offer):
+    offer(tool("send", "sent", rule="ask"))
+    will_call(model, "send", "send")
+    run = await chat.start("Send two")
+    await until(lambda: len(run._questions) == 2)
+    await run.answer(run.replies[0].message.id, 0, "always")
+    await until(lambda: len(run._questions) == 1)
+    run.stop()
+    await follow(run)
+
+
 async def test_calls_that_share_an_id_are_told_apart(chat, model, offer):
     ran = []
     offer(tool("send", "sent", ran, rule="ask"))
@@ -776,6 +808,14 @@ async def test_one_question_to_two_models_makes_two_replies(chat, model):
     replies = [message for message in messages.values() if message["role"] == "assistant"]
     assert {reply["parts"][0]["text"] for reply in replies} == {"A", "B"}
     assert len({reply["parent_id"] for reply in replies}) == 1
+
+
+async def test_replies_that_were_asked_for_together_have_the_same_time(chat, model):
+    """That is how a browser knows, also much later, that they belong side by side."""
+    await follow(await chat.start("Which is better?", replies=3))
+    question, *replies = await chat.saved()
+    assert len({reply.created_at for reply in replies}) == 1
+    assert replies[0].created_at >= question.created_at
 
 
 async def test_the_same_request_twice_is_one_run(chat, model, runtime):
@@ -965,6 +1005,20 @@ async def test_a_file_that_came_before_the_first_message_does_not_decide_what_th
     await chat.say("And now?")
     async with runtime.db.read() as session:
         assert (await session.get(Conversation, chat.id)).temporary, "only the first message says what a chat is"
+
+
+async def test_a_file_that_came_into_a_chat_that_was_never_begun_moves_to_the_one_it_is_sent_in(runtime, ref, model):
+    """Otherwise it would be cleared away together with the empty chat."""
+    begun = Chat(runtime, ref)
+    kept = await files.add(runtime, "local", "kept.txt", b"Rye", chat_id=begun.id)
+    await begun.say("Hi")
+    draft = await files.add(runtime, "local", "draft.txt", b"Oats", chat_id=new_id())
+    library = await files.add(runtime, "local", "library.txt", b"Barley")
+    chat = Chat(runtime, ref)
+    await chat.say("All", parts=[{"type": "file", "file_id": str(file.id)} for file in (kept, draft, library)])
+    async with runtime.db.read() as session:
+        places = {file.name: file.conversation_id for file in await session.scalars(select(File))}
+    assert places == {"kept.txt": begun.id, "draft.txt": chat.id, "library.txt": None}
 
 
 async def test_what_replies_used_is_added_up_and_stays_when_the_chat_goes(chat, model, runtime):

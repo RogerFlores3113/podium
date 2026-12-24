@@ -35,3 +35,7 @@ def test_the_first_words_are_cut_between_words():
     long = title_from("How do I bake a loaf of bread that stays fresh for more than a week, please?")
     assert long == "How do I bake a loaf of bread that stays fresh for more…"
     assert title_from("   ") is None
+
+
+def test_the_first_words_are_shown_without_the_signs_of_markdown():
+    assert title_from("Why is **bread** `stale` after 2 ** 3 days?") == "Why is bread stale after 2 ** 3 days?"

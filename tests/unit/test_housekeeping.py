@@ -25,15 +25,16 @@ async def add(runtime, *rows) -> None:
             await session.flush()
 
 
-async def test_temporary_and_empty_chats_go_after_a_day_with_their_files(runtime):
+async def test_temporary_chats_go_after_a_day_and_chats_that_never_began_after_a_month_with_their_files(runtime):
+    """A file can wait in the message box for a while, and the browser keeps what is typed there."""
     old, seen = now() - timedelta(hours=25), new_id()
     path = await runtime.storage.put("local", b"draft")
-    empty = Conversation(id=new_id(), user_id="local", title="empty, old", updated_at=old)
+    empty = Conversation(id=new_id(), user_id="local", title="empty, old", updated_at=now() - timedelta(days=31))
     await add(
         runtime,
         empty,
         File(user_id="local", conversation_id=empty.id, name="draft.txt", storage_path=path),
-        Conversation(user_id="local", title="empty, new"),
+        Conversation(user_id="local", title="empty, new", updated_at=old),
         Conversation(user_id="local", title="temporary, old", temporary=True, leaf_id=seen, updated_at=old),
         Conversation(user_id="local", title="temporary, new", temporary=True, leaf_id=seen),
         Conversation(user_id="local", title="real, old", leaf_id=seen, updated_at=old),
@@ -105,7 +106,7 @@ async def test_a_guest_leaves_nothing_behind_once_the_session_ended(runtime, mon
 
 async def test_it_begins_at_once(runtime):
     old = now() - timedelta(days=2)
-    await add(runtime, Conversation(user_id="local", title="empty", updated_at=old))
+    await add(runtime, Conversation(user_id="local", title="old", temporary=True, leaf_id=new_id(), updated_at=old))
     housekeeping.begin(runtime)
     limit = time.monotonic() + 5
     while await names(runtime, Conversation.title) and time.monotonic() < limit:

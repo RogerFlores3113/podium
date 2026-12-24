@@ -1,7 +1,6 @@
 """Gives a chat its name, once, after its first reply."""
 
 import logging
-import re
 
 from app.auth import Identity
 from app.models import Conversation, Message
@@ -9,6 +8,7 @@ from app.providers.base import ProviderError
 from app.runs.parts import storable
 from app.runtime import Runtime
 from app.services import ask
+from app.services.chats import MARKED
 from app.services.user_settings import UserSettings
 
 logger = logging.getLogger(__name__)
@@ -18,7 +18,6 @@ Write a title for a chat that begins like this. At most six words, in the langua
 without quotes or a full stop. Answer with the title only."""
 SECONDS = 30
 EXCERPT = 2_000  # characters of the question and of the reply
-_MARKED = re.compile(r"(\*\*|`)(?=\S)(.+?)(?<=\S)\1")  # bold text and code in Markdown
 
 
 async def title_for(
@@ -42,6 +41,6 @@ def clean(written: str) -> str | None:
     lines = [line.strip() for line in answer.splitlines() if line.strip()]
     if not lines:
         return None
-    title = _MARKED.sub(r"\2", lines[0])
+    title = MARKED.sub(r"\2", lines[0])
     title = title.lstrip("# ").removeprefix("Title:").strip().strip("\"'“”„«»*` ").rstrip(".")
     return title if 0 < len(title) <= 100 else None

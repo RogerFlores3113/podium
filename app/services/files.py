@@ -8,6 +8,7 @@ import asyncio
 import logging
 import re
 import uuid
+from collections.abc import Iterable
 from contextlib import nullcontext, suppress
 from itertools import batched
 from weakref import WeakKeyDictionary
@@ -91,6 +92,16 @@ async def get_files(session: AsyncSession, user_id: str, file_ids: list[uuid.UUI
     """The person's own files among these ids. Deleted ones are simply not in the answer."""
     rows = await session.scalars(select(File).where(File.id.in_(file_ids), File.user_id == user_id))
     return {file.id: file for file in rows}
+
+
+async def bring_along(session: AsyncSession, chat: Conversation, attached: Iterable[File]) -> None:
+    """Files that came into another chat which never got a message belong to the chat they are sent in."""
+    elsewhere = {file.conversation_id for file in attached} - {None, chat.id}
+    begun = select(Conversation.id).where(Conversation.id.in_(elsewhere), Conversation.leaf_id.is_not(None))
+    waiting = elsewhere - set(await session.scalars(begun)) if elsewhere else set()
+    for file in attached:
+        if file.conversation_id in waiting:
+            file.conversation_id = chat.id
 
 
 async def files_in_reach(
