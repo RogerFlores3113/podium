@@ -11,11 +11,20 @@ import { Fold } from './fold'
 /** Any piece of a message that is not a step on the way. */
 export function PartView({ part, message, isLive }: { part: Part; message: Message; isLive: boolean }) {
   const fill = useSlot('part').find(item => item.type === part.type)
-  const plain = part.type === 'text' ? <Markdown text={part.text} live={isLive} /> : null
+  const plain = part.type === 'text' ? <Written text={part.text} isLive={isLive} /> : null
   if (!fill) return plain
   return (
     <Guard fallback={plain}>
       <fill.view part={part} message={message} />
+    </Guard>
+  )
+}
+
+/** A model can write anything. What cannot be drawn is still there to be read. */
+function Written({ text, isLive }: { text: string; isLive: boolean }) {
+  return (
+    <Guard fallback={<p className="bubble-text">{text}</p>} retry={text}>
+      <Markdown text={text} live={isLive} />
     </Guard>
   )
 }
