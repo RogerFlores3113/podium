@@ -32,9 +32,10 @@ export function isOn(module: Module): boolean {
   return module.fixed || !((now.settings.ui.off as string[] | undefined) ?? NONE).includes(module.id)
 }
 
-/** Tools of modules that are switched off. The model must not see them either. */
-export function toolsOff(): string[] {
-  return modules.get().flatMap(module => (isOn(module) ? NONE : (module.tools ?? NONE)))
+/** What modules that are switched off take away from the model as well. */
+export function takenAway(): { off: string[]; web?: false; memory?: false } {
+  const missing = modules.get().filter(module => !isOn(module))
+  return Object.assign({ off: missing.flatMap(module => module.tools ?? NONE) }, ...missing.map(module => module.whenOff))
 }
 
 let chosen = ''

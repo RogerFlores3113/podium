@@ -1,0 +1,157 @@
+import { afterEach, beforeEach, expect, test, vi } from 'vitest'
+import type { FilePart, ModelInfo } from '../api/types'
+import type { OpenChat, Piece } from '../core/module'
+import { createStore, recall } from '../core/store'
+import { toasts } from '../core/toasts'
+import { chat, MODEL } from '../testing/chats'
+import { signInAs } from '../testing/people'
+import { MessageBox, pieceOf } from './message-box'
+import { lastChoice, type Offer } from './models'
+
+const send = vi.fn()
+const offer = (id: string): Offer => {
+  const ref = { ...MODEL, model_id: id }
+  return { key: `conn/${id}`, ref, info: { id, name: '' } as ModelInfo, connection: { id: 'conn' } as Offer['connection'] }
+}
+const FILE: FilePart = { type: 'file', file_id: 'f1', name: 'a.pdf', mime: 'application/pdf', kind: 'pdf', size: 2000 }
+
+beforeEach(() => {
+  signInAs()
+  lastChoice.set(null)
+  toasts.set([])
+  send.mockReset()
+})
+afterEach(() => void vi.useRealTimers())
+
+function box(settings?: Record<string, unknown>): MessageBox {
+  const known = settings && chat('c1', { settings })
+  return new MessageBox({ id: 'c1', state: createStore({ chat: known ?? null }), send } as unknown as OpenChat)
+}
+function mounted(settings?: Record<string, unknown>) {
+  const made = box(settings)
+  const field = document.createElement('textarea')
+  document.body.append(field)
+  return { made, field, leave: made.mount(field) }
+}
+function type(made: MessageBox, field: HTMLTextAreaElement, text: string) {
+  field.value = text
+  made.typed()
+}
+
+test('what was typed is there again in the next new chat', () => {
+  vi.useFakeTimers()
+  const { made, field } = mounted()
+  type(made, field, 'Half a thought')
+  vi.advanceTimersByTime(250)
+  expect(box().text()).toBe('Half a thought')
+  expect(box({}).text()).toBe('') // a chat has its own draft
+})
+
+test('leaving the page keeps the last letters too', () => {
+  const { made, field, leave } = mounted()
+  type(made, field, 'Hey')
+  leave()
+  expect(box().text()).toBe('Hey')
+  expect(made.text()).toBe('Hey')
+})
+
+test('sending gives text and pieces, empties the box and forgets the draft', () => {
+  const { made, field } = mounted()
+  made.settle([offer('fast-1')])
+  made.add(pieceOf(FILE))
+  type(made, field, '  What is this? \n')
+  expect(made.state.get().blank).toBe(false)
+  made.send()
+  expect(send).toHaveBeenCalledExactlyOnceWith([FILE, { type: 'text', text: 'What is this?', step: 0 }], 'wait')
+  expect([field.value, made.state.get().blank, made.state.get().pieces]).toEqual(['', true, []])
+  expect(recall('draft.new')).toBeUndefined()
+})
+
+test('nothing is sent while there is nothing to send, no model, or a file on its way', () => {
+  const { made, field } = mounted()
+  made.send()
+  type(made, field, 'Hi')
+  made.send()
+  expect(toasts.get().at(-1)!.text).toBe('Choose a model first.')
+  made.settle([offer('fast-1')])
+  made.add({ id: 'u', name: 'big.zip', part: null, progress: 0.4 })
+  made.send()
+  expect(toasts.get().at(-1)!.text).toContain('Still on its way')
+  made.update('u', { problem: 'Too big.' })
+  made.send()
+  expect(toasts.get().at(-1)!.text).toContain('could not be added')
+  expect(send).not.toHaveBeenCalled()
+  expect(field.value).toBe('Hi')
+  made.remove('u')
+  made.send()
+  expect(send).toHaveBeenCalledOnce()
+})
+
+test('a draft keeps what is ready, not what was still on its way', () => {
+  const made = box()
+  made.add({ id: 'u', name: 'big.zip', part: null })
+  made.add(pieceOf(FILE))
+  expect(box().state.get().pieces.map((piece: Piece) => piece.name)).toEqual(['a.pdf'])
+})
+
+test('text is put where the cursor is, or in place of everything', () => {
+  const { made, field } = mounted()
+  type(made, field, 'Hello world')
+  field.setSelectionRange(5, 5)
+  made.write(' big')
+  expect(field.value).toBe('Hello big world')
+  made.write('Other', 'all')
+  expect(field.value).toBe('Other')
+  expect(box().text()).toBe('') // saved a moment later
+})
+
+test('text can be put in before the field is there', () => {
+  const made = box()
+  made.write('From a prompt')
+  const field = document.createElement('textarea')
+  made.mount(field)
+  expect(field.value).toBe('From a prompt')
+  expect(made.state.get().blank).toBe(false)
+})
+
+test('a message that could not be sent comes back, unless something else was typed', () => {
+  const made = box()
+  expect(made.restore([FILE, { type: 'text', text: 'Hi', step: 0 }])).toBe(true)
+  expect([made.text(), made.state.get().pieces[0]!.part]).toEqual(['Hi', FILE])
+  expect(made.restore([{ type: 'text', text: 'Other', step: 0 }])).toBe(false)
+  expect(made.text()).toBe('Hi')
+})
+
+test('a chat takes over its model and options once, and choices made since stay', () => {
+  const made = box({ model: { ...MODEL, model_id: 'big-1' }, effort: 'high', options: { web: true } })
+  made.settle([offer('fast-1'), offer('big-1')])
+  expect(made.state.get()).toMatchObject({ models: [{ model: { model_id: 'big-1' }, effort: 'high' }], options: { web: true, memory: true } })
+  made.choose([{ model: { ...MODEL, model_id: 'fast-1' }, effort: null }])
+  made.set({ web: false })
+  made.settle([offer('fast-1'), offer('big-1')])
+  expect(made.state.get()).toMatchObject({ models: [{ model: { model_id: 'fast-1' } }], options: { web: false } })
+  expect(lastChoice.get()!.model.model_id).toBe('fast-1')
+})
+
+test('a model that is not there any more makes room for one that is', () => {
+  const made = box({ model: MODEL })
+  made.settle([offer('fast-1')])
+  made.settle([offer('big-1')])
+  expect(made.state.get().models.map(choice => choice.model.model_id)).toEqual(['big-1'])
+  made.settle([]) // the list could not be loaded: nothing is known to be gone
+  expect(made.state.get().models).toHaveLength(1)
+})
+
+test('web search in a new chat is remembered for the next one, in an old chat it is not', () => {
+  box().set({ web: true })
+  expect(box().state.get().options.web).toBe(true)
+  box({}).set({ web: false })
+  expect(box().state.get().options.web).toBe(true)
+})
+
+test('pieces are named after what they are', () => {
+  expect(pieceOf(FILE)).toMatchObject({ id: 'f1', name: 'a.pdf', note: '2 KB', panel: { id: 'file', value: 'f1' } })
+  expect(pieceOf({ ...FILE, kind: 'image' }).picture).toBe('/api/files/f1/content?key=key')
+  expect(pieceOf({ type: 'skill', name: 'review' })).toMatchObject({ name: '/review', note: 'Skill' })
+  expect(pieceOf({ type: 'quote', text: 'So be it', message_id: null })).toMatchObject({ name: 'So be it', note: 'Quote' })
+})

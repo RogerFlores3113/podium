@@ -1,0 +1,76 @@
+import { afterEach, beforeEach, expect, test, vi } from 'vitest'
+import { me } from '../core/settings'
+import { signInAs } from '../testing/people'
+import { settled, withServer } from '../testing/server'
+import { answering, chatOf, freshChat, keepWatch, look, onAnswered, preload, seen, unseen } from './open'
+
+const held = withServer()
+let stop = () => {}
+beforeEach(() => {
+  signInAs()
+  answering.set(new Map())
+  unseen.set([])
+  held.server.on('GET /runs', []).on('GET /chats/{chat_id}', { chat: { id: 'x', settings: {}, leaf_id: null }, messages: [], run_id: null })
+})
+afterEach(() => {
+  stop()
+  me.set(null)
+  vi.useRealTimers()
+})
+
+test('a chat is the same object wherever it is asked for', () => {
+  expect(chatOf('a')).toBe(chatOf('a'))
+  expect(chatOf('a').state.get().phase).toBe('loading')
+})
+
+test('there is one new chat for each place, until it has a message', () => {
+  const first = freshChat()
+  expect(freshChat()).toBe(first)
+  const inProject = freshChat({ project_id: 'p', temporary: false })
+  expect(inProject).not.toBe(first)
+  first.state.set(now => ({ ...now, phase: 'ready' }))
+  expect(freshChat()).not.toBe(first)
+  expect(freshChat({ project_id: 'p', temporary: false })).toBe(inProject)
+})
+
+test('only the chats used last are kept, but never one that is on the page', async () => {
+  const shown = chatOf('shown')
+  shown.attach()
+  const old = chatOf('old')
+  await settled()
+  for (let i = 0; i < 14; i++) chatOf(`n${i}`)
+  expect(chatOf('shown')).toBe(shown)
+  expect(chatOf('old')).not.toBe(old)
+})
+
+test('hovering loads a chat once', async () => {
+  preload('p1')
+  preload('p1')
+  await settled()
+  preload('p1')
+  expect(held.server.to('GET /chats/{chat_id}')).toHaveLength(1)
+})
+
+test('replies made elsewhere are watched until they are done, and marked as not seen', async () => {
+  const heard = vi.fn()
+  const forget = onAnswered(heard)
+  held.server.on('GET /runs', [{ id: 'r', chat_id: 'far', waiting: true }])
+  await look()
+  expect([...answering.get()]).toEqual([['far', true]])
+  held.server.on('GET /runs', [])
+  await look()
+  expect(answering.get().size).toBe(0)
+  expect(unseen.get()).toEqual(['far'])
+  expect(heard).toHaveBeenCalledExactlyOnceWith('far', null)
+  seen('far')
+  expect(unseen.get()).toEqual([])
+  forget()
+})
+
+test('signing out forgets every open chat', async () => {
+  stop = keepWatch()
+  const before = chatOf('a')
+  me.set(null)
+  signInAs()
+  expect(chatOf('a')).not.toBe(before)
+})

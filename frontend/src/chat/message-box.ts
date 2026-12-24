@@ -1,0 +1,211 @@
+import type { FilePart, UserPart } from '../api/types'
+import { API } from '../api/client'
+import { newId } from '../core/ids'
+import type { Choice, Composer, ComposerState, OpenChat, Options, Piece } from '../core/module'
+import { me } from '../core/settings'
+import { createStore, recall, remember, type Store } from '../core/store'
+import { toast } from '../core/toasts'
+import { bytes } from '../core/format'
+import { firstChoice, keyOf, lastChoice, type Offer } from './models'
+
+export const NO_OPTIONS: Options = { web: false, memory: true, off: [], params: {}, context_limit: null }
+const DRAFT_MS = 200
+
+interface Draft {
+  text: string
+  pieces: Piece[]
+  at: number
+}
+
+/** The message box of one chat. The text lives in the text field itself, so typing draws nothing again. */
+export class MessageBox implements Composer {
+  readonly state: Store<ComposerState>
+  #field: HTMLTextAreaElement | null = null
+  #text: string
+  #timer = 0
+  #isSettled = false
+
+  constructor(readonly chat: OpenChat) {
+    const draft = recall<Draft>(this.#key)
+    this.#text = draft?.text ?? ''
+    const pieces = draft?.pieces ?? []
+    this.state = createStore<ComposerState>({
+      blank: !this.#text.trim() && !pieces.length,
+      pieces,
+      models: [],
+      options: { ...NO_OPTIONS, web: recall('web') ?? false },
+    })
+  }
+
+  /** New chats share one draft: it is there again whenever a new chat is opened. */
+  get #key(): string {
+    return `draft.${this.chat.state.get().chat ? this.chat.id : 'new'}`
+  }
+
+  /** Takes over how the chat was set, once, and lets go of models that are not there any more. */
+  settle(offers: Offer[]): void {
+    const { chat } = this.chat.state.get()
+    if (chat && !this.#isSettled) {
+      this.#isSettled = true
+      this.state.set(now => ({ ...now, options: { ...now.options, ...(chat.settings.options as Partial<Options>) } }))
+    }
+    if (!offers.length) return
+    const { models } = this.state.get()
+    const known = new Set(offers.map(offer => offer.key))
+    const left = models.filter(choice => known.has(keyOf(choice.model)))
+    if (left.length && left.length === models.length) return
+    const first = firstChoice(offers, chat?.settings)
+    this.state.set(now => ({ ...now, models: left.length ? left : first ? [first] : [] }))
+  }
+
+  // ---- the text ----
+
+  /** The text field is there. Gives back what lets go of it. */
+  mount(field: HTMLTextAreaElement): () => void {
+    this.#field = field
+    field.value = this.#text
+    const keep = () => this.#save()
+    window.addEventListener('pagehide', keep)
+    return () => {
+      window.removeEventListener('pagehide', keep)
+      this.#text = field.value
+      this.#field = null
+      this.#save()
+    }
+  }
+
+  /** To be called after every change of the text field. */
+  typed(): void {
+    this.#text = this.#field?.value ?? this.#text
+    this.#weigh()
+    clearTimeout(this.#timer)
+    this.#timer = window.setTimeout(() => this.#save(), DRAFT_MS)
+  }
+
+  text(): string {
+    return this.#field?.value ?? this.#text
+  }
+
+  write(text: string, where: 'cursor' | 'all' = 'cursor'): void {
+    const field = this.#field
+    if (field) {
+      field.focus()
+      if (where === 'all') field.select()
+      // The old way of typing for someone is the only one that can be undone.
+      if (!document.execCommand?.(text ? 'insertText' : 'delete', false, text)) {
+        field.setRangeText(text, where === 'all' ? 0 : field.selectionStart, where === 'all' ? field.value.length : field.selectionEnd, 'end')
+        field.dispatchEvent(new Event('input', { bubbles: true }))
+      }
+    } else {
+      this.#text = where === 'all' ? text : this.#text + text
+    }
+    this.typed()
+  }
+
+  focus(): void {
+    this.#field?.focus()
+  }
+
+  // ---- what goes along ----
+
+  add(piece: Piece): void {
+    this.state.set(now => ({ ...now, pieces: [...now.pieces.filter(({ id }) => id !== piece.id), piece] }))
+    this.#changed()
+  }
+
+  update(id: string, changes: Partial<Piece>): void {
+    this.state.set(now => ({ ...now, pieces: now.pieces.map(piece => (piece.id === id ? { ...piece, ...changes } : piece)) }))
+    this.#changed()
+  }
+
+  remove(id: string): void {
+    this.state.set(now => ({ ...now, pieces: now.pieces.filter(piece => piece.id !== id) }))
+    this.#changed()
+  }
+
+  // ---- who answers, and how ----
+
+  choose(models: Choice[]): void {
+    if (models[0]) lastChoice.set(models[0])
+    this.state.set(now => ({ ...now, models }))
+  }
+
+  set(options: Partial<Options>): void {
+    this.state.set(now => ({ ...now, options: { ...now.options, ...options } }))
+    // A new chat begins the way the last new one was set.
+    if (options.web !== undefined && !this.chat.state.get().chat) remember('web', options.web)
+  }
+
+  // ---- sending ----
+
+  send(how: 'wait' | 'now' = 'wait'): void {
+    const { pieces, models } = this.state.get()
+    const text = this.text().trim()
+    if (!text && !pieces.length) return
+    if (!models.length) return void toast('Choose a model first.', { bad: true })
+    if (pieces.some(piece => piece.problem)) return void toast('Remove what could not be added, then send again.', { bad: true })
+    if (pieces.some(piece => !piece.part)) return void toast('Still on its way. Send again in a moment.')
+    const parts: UserPart[] = pieces.map(piece => piece.part!)
+    if (text) parts.push({ type: 'text', text, step: 0 })
+    this.clear()
+    this.chat.send(parts, how)
+  }
+
+  clear(): void {
+    clearTimeout(this.#timer)
+    remember(this.#key, undefined)
+    this.#text = ''
+    if (this.#field) {
+      this.#field.value = ''
+      this.#field.dispatchEvent(new Event('input', { bubbles: true }))
+      clearTimeout(this.#timer)
+    }
+    this.state.set(now => ({ ...now, blank: true, pieces: [] }))
+  }
+
+  /** Puts a message back that could not be sent. False when something else is in the box by now. */
+  restore(parts: UserPart[]): boolean {
+    if (!this.state.get().blank) return false
+    this.state.set(now => ({ ...now, pieces: parts.filter(part => part.type !== 'text').map(pieceOf) }))
+    this.write(parts.map(part => (part.type === 'text' ? part.text : '')).join(''), 'all')
+    return true
+  }
+
+  #changed(): void {
+    this.#weigh()
+    this.#save()
+  }
+
+  #weigh(): void {
+    const blank = !this.#text.trim() && !this.state.get().pieces.length
+    this.state.set(now => (now.blank === blank ? now : { ...now, blank }))
+  }
+
+  #save(): void {
+    clearTimeout(this.#timer)
+    // An upload cannot go on in another window, so only what is ready is kept.
+    const pieces = this.state.get().pieces.filter(piece => piece.part)
+    const text = this.text()
+    remember(this.#key, text || pieces.length ? ({ text, pieces, at: Date.now() } satisfies Draft) : undefined)
+  }
+}
+
+/** Where the browser can load a file from. */
+export const fileAddress = (id: string): string => `${API}/files/${id}/content?key=${me.get()?.files_key ?? ''}`
+
+export function pieceOf(part: Exclude<UserPart, { type: 'text' }>): Piece {
+  if (part.type === 'file') return filePiece(part)
+  if (part.type === 'skill') return { id: `skill:${part.name}`, name: `/${part.name}`, note: 'Skill', part }
+  return { id: newId(), name: part.text, note: 'Quote', part }
+}
+
+function filePiece(part: FilePart): Piece {
+  return {
+    id: part.file_id,
+    name: part.name,
+    note: bytes(part.size),
+    part,
+    picture: part.kind === 'image' ? fileAddress(part.file_id) : undefined,
+    panel: { id: 'file', value: part.file_id },
+  }
+}

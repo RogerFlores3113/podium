@@ -1,0 +1,129 @@
+// The chats that are open in this window, and which chats are being answered at all.
+import { call } from '../api/client'
+import { changed } from '../api/data'
+import type { Message } from '../api/types'
+import { newId } from '../core/ids'
+import type { ChatState } from '../core/module'
+import { me } from '../core/settings'
+import { createKept, createStore } from '../core/store'
+import { onNews } from '../core/tabs'
+import { LiveChat } from './live-chat'
+
+const KEPT = 12
+const LOOK_MS = 2500
+
+const open = new Map<string, LiveChat>()
+
+export function chatOf(id: string): LiveChat {
+  const chat = open.get(id) ?? new LiveChat(id, undefined, watcher)
+  return keep(chat)
+}
+
+/** A chat without messages. The same one is given until its first message is sent, so nothing typed gets lost. */
+export function freshChat(start: ChatState['start'] = { project_id: null, temporary: false }): LiveChat {
+  for (const chat of open.values()) {
+    const now = chat.state.get()
+    if (now.phase === 'new' && now.start.project_id === start.project_id) return keep(chat)
+  }
+  return keep(new LiveChat(newId(), start, watcher))
+}
+
+/** Loaded ahead of time, for example when the mouse is on its row. */
+export function preload(id: string): void {
+  const chat = chatOf(id)
+  if (chat.state.get().phase === 'loading') void chat.load()
+}
+
+function keep(chat: LiveChat): LiveChat {
+  open.delete(chat.id)
+  open.set(chat.id, chat)
+  for (const old of open.values()) {
+    if (open.size <= KEPT) break
+    if (old !== chat && old.isIdle) open.delete(old.id)
+  }
+  return chat
+}
+
+// ---- who is being answered ----
+
+/** Chats that are being answered. True when the answer waits for the person. */
+export const answering = createStore<ReadonlyMap<string, boolean>>(new Map())
+/** Chats with a reply that nobody has seen yet. */
+export const unseen = createKept<string[]>('unseen', [])
+
+type Listener = (chat: string, replies: Message[] | null) => void
+const listeners = new Set<Listener>()
+
+/** Called when a chat has its replies. They are null when it was not open in this window. */
+export function onAnswered(listener: Listener): () => void {
+  listeners.add(listener)
+  return () => void listeners.delete(listener)
+}
+
+const watcher = {
+  began(chat: LiveChat) {
+    answering.set(now => new Map(now).set(chat.id, false))
+    lookAgain()
+  },
+  ended(chat: LiveChat, replies: Message[]) {
+    answered(chat.id, replies)
+  },
+}
+
+function answered(id: string, replies: Message[] | null): void {
+  answering.set(now => new Map([...now].filter(([chat]) => chat !== id)))
+  if (!open.get(id)?.isShown || document.hidden) unseen.set(now => [...now.filter(chat => chat !== id), id].slice(-200))
+  for (const listener of listeners) listener(id, replies)
+}
+
+export function seen(id: string): void {
+  if (unseen.get().includes(id)) unseen.set(now => now.filter(chat => chat !== id))
+}
+
+let timer = 0
+
+/** The chat on the page tells by itself. All others are asked about as long as there are any. */
+export async function look(): Promise<void> {
+  clearTimeout(timer)
+  if (!me.get()) return
+  let runs
+  try {
+    runs = await call('GET /runs')
+  } catch {
+    return lookAgain()
+  }
+  const now = new Map(runs.map(run => [run.chat_id, run.waiting]))
+  const before = answering.get()
+  const over = [...before.keys()].filter(id => !now.has(id) && !open.get(id)?.state.get().run)
+  for (const [id, chat] of open) if (chat.state.get().run) now.set(id, now.get(id) ?? false)
+  if ([...before].join() !== [...now].join()) answering.set(now)
+  for (const id of over) {
+    answered(id, null)
+    open.get(id)?.refresh()
+  }
+  if (over.length) changed('/chats')
+  if (now.size) lookAgain()
+}
+
+function lookAgain(): void {
+  clearTimeout(timer)
+  timer = window.setTimeout(() => void look(), LOOK_MS)
+}
+
+/** From now on, until the returned function is called. */
+export function keepWatch(): () => void {
+  void look()
+  const back = () => document.hidden || void look()
+  document.addEventListener('visibilitychange', back)
+  const stop = [
+    () => document.removeEventListener('visibilitychange', back),
+    () => clearTimeout(timer),
+    onNews(news => {
+      if (!('chat' in news)) return
+      open.get(news.chat)?.refresh()
+      void look()
+    }),
+    me.subscribe(() => me.get() ?? open.clear()),
+  ]
+  return () => stop.forEach(end => end())
+}

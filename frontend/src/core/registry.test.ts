@@ -2,7 +2,7 @@ import { act, renderHook } from '@testing-library/react'
 import { afterEach, expect, test, vi } from 'vitest'
 import { signInAs, someone } from '../testing/people'
 import type { Module } from './module'
-import { isOn, modules, register, slot, toolsOff, useSlot } from './registry'
+import { isOn, modules, register, slot, takenAway, useSlot } from './registry'
 import { me } from './settings'
 
 afterEach(() => {
@@ -25,17 +25,17 @@ test('switching a module off takes everything of it away, and switching it on br
   signInAs()
   const stop = vi.fn()
   const start = vi.fn(() => stop)
-  register(module('files', { start, tools: ['read_file'] }), module('prompts'))
+  register(module('files', { start, tools: ['read_file'], whenOff: { web: false } }), module('prompts'))
   const { result } = renderHook(() => useSlot('sidebarRow'))
   expect(start).toHaveBeenCalledOnce()
   act(() => signInAs(someone({ ui: { off: ['files'] } })))
   expect(result.current.map(item => item.id)).toEqual(['prompts'])
   expect(stop).toHaveBeenCalledOnce()
-  expect(toolsOff()).toEqual(['read_file'])
+  expect(takenAway()).toEqual({ off: ['read_file'], web: false })
   act(() => signInAs())
   expect(rows()).toEqual(['files', 'prompts'])
   expect(start).toHaveBeenCalledTimes(2)
-  expect(toolsOff()).toEqual([])
+  expect(takenAway()).toEqual({ off: [] })
 })
 
 test('a part Podium cannot do without ignores the switch', () => {

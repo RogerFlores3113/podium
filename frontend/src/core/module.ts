@@ -19,6 +19,8 @@ export interface Module {
   works?(me: Me): boolean
   /** Tools of the server that belong to it. Switched off with it, so the model does not see them either. */
   tools?: string[]
+  /** What is sent with every message while it is switched off. */
+  whenOff?: { web?: false; memory?: false }
   /** Everything it adds. Switching the module off takes all of it away. */
   fills: { [Place in keyof Slots]?: Slots[Place][] }
   /** Work outside of the slots. Gives back what ends it. */
@@ -170,6 +172,8 @@ export interface ChatState {
   id: string
   /** Null until the first message is on its way. */
   chat: Chat | null
+  /** What a new chat will begin with. */
+  start: { project_id: string | null; temporary: boolean }
   /** Every message of every branch, oldest first. */
   messages: ReadonlyMap<string, Message>
   /** Ids by parent. The first messages are under ''. */
@@ -183,6 +187,13 @@ export interface ChatState {
   waiting: Waiting[]
   /** The message sent last from this window. The transcript goes there. */
   asked: string | null
+  /** A message of the person that is being changed. */
+  editing: Editing | null
+}
+
+export interface Editing {
+  id: string
+  parts: UserPart[]
 }
 
 export interface LiveRun {
@@ -210,6 +221,8 @@ export interface OpenChat {
   send(parts: UserPart[], how?: 'wait' | 'now'): void
   /** Another version of a reply, from the same model or another one. */
   again(reply: string, choices?: Choice[]): void
+  /** Open a message of the person for changes, or with null leave it as it is. */
+  startEditing(message: string | null): void
   /** Another version of a message of the person, with new replies. */
   edit(message: string, parts: UserPart[]): void
   /** Show the branch with this message. */
@@ -235,7 +248,8 @@ export interface Piece {
   progress?: number
   /** The address of a small picture. */
   picture?: string
-  open?(): void
+  /** What the panel shows when it is clicked. */
+  panel?: { id: string; value: unknown }
 }
 
 export type Options = Required<Omit<RunOptions, 'context_limit'>> & { context_limit: number | null }
