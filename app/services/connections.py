@@ -9,6 +9,7 @@ import math
 import re
 import uuid
 from dataclasses import replace
+from itertools import chain, count
 from typing import Any
 
 import httpx2
@@ -78,6 +79,8 @@ async def create(runtime: Runtime, me: Identity, fields: dict, save_anyway: bool
     async with runtime.db.write() as session:
         last = await session.scalar(select(func.max(Connection.position)).where(Connection.user_id == me.user_id))
         connection.position = 0 if last is None else last + 1
+        if "name" not in columns:
+            connection.name = await _free_name(session, connection)
         session.add(connection)
         await _use_for_more(session, connection, before=[])
     return connection
@@ -298,6 +301,14 @@ def _usual_name(preset: Preset, address: str) -> str:
     url = httpx2.URL(address)
     host = f"[{url.host}]" if ":" in url.host else url.host
     return f"{host}:{url.port}"[:100] if url.port else host[:100]
+
+
+async def _free_name(session: AsyncSession, connection: Connection) -> str:
+    """With a number behind it when another one is called the same: two keys for one provider would look alike."""
+    rows = await session.scalars(select(Connection.name).where(Connection.user_id == connection.user_id))
+    taken = set(rows)
+    names = chain([connection.name], (f"{connection.name[:90]} {number}" for number in count(2)))  # 100 fit
+    return next(name for name in names if name not in taken)
 
 
 def _preset_of(connection: Connection) -> Preset:

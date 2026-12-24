@@ -423,6 +423,15 @@ async def test_an_unknown_provider_and_a_wrong_protocol_are_refused(client, prov
     assert provider.asked == []
 
 
+async def test_a_second_key_for_the_same_provider_can_be_told_from_the_first(add):
+    names = [(await add())["name"] for _ in range(3)]
+    assert names == ["OpenAI", "OpenAI 2", "OpenAI 3"]
+    assert (await add(name="OpenAI"))["name"] == "OpenAI"  # somebody who types a name means it
+    long = f"https://{'a' * 60}.{'b' * 60}.example/v1"
+    names = [(await add(preset="custom", base_url=long))["name"] for _ in range(2)]
+    assert (len(names[0]), names[1]) == (100, f"{names[0][:90]} 2")
+
+
 async def test_new_connections_go_to_the_end(client, add):
     for name in ("first", "second", "third"):
         await add(name=name)
