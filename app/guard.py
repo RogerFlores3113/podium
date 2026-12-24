@@ -4,8 +4,6 @@ A page on any website can make a browser send requests to 127.0.0.1. Two headers
 give it away: `Host` (after DNS rebinding it still names the attacker's site) and `Origin`.
 """
 
-from urllib.parse import urlsplit
-
 from starlette.datastructures import Headers, MutableHeaders
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
@@ -31,7 +29,7 @@ class Guard:
 
     def __init__(self, app: ASGIApp, hosts: set[str] | None, origins: set[str] = frozenset()):
         self.app = app
-        self.hosts = hosts
+        self.hosts = None if hosts is None else {host.lower() for host in hosts}
         self.origins = origins
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
@@ -57,6 +55,6 @@ class Guard:
             message = f"Podium does not answer to the name {host_name(host)!r}. Add it to PODIUM_ALLOWED_HOSTS."
             return Problem(421, "wrong_host", message)
         origin = headers.get("origin")
-        if origin and urlsplit(origin).netloc.lower() != host.lower() and origin not in self.origins:
+        if origin and origin.partition("://")[2].lower() != host.lower() and origin not in self.origins:
             return Problem(403, "wrong_origin", "Podium refused a request from another website.")
         return None

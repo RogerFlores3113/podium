@@ -1,6 +1,6 @@
 """Serves the built interface. Every address the API does not own opens the same page."""
 
-from os.path import normpath
+from os.path import isfile, normpath
 from pathlib import Path
 
 from fastapi import FastAPI
@@ -45,11 +45,13 @@ def install(app: FastAPI, folder: Path) -> None:
             # Browsers keep separate storage for the two names, so a sign-in under one is unknown to the other.
             return RedirectResponse(request.url.replace(hostname="127.0.0.1"))
         file = Path(normpath(folder / path))
-        if path and file.is_relative_to(folder) and file.is_file():
+        if path and file.is_relative_to(folder) and isfile(file):  # also false for a name no system can have
             # File names under assets/ change with their content.
             forever = path.startswith("assets/")
-            caching = "public, max-age=31536000, immutable" if forever else "no-cache"
-            return FileResponse(file, headers={"Cache-Control": caching})
+            headers = {"Cache-Control": "public, max-age=31536000, immutable" if forever else "no-cache"}
+            if file.suffix.lower() == ".html":  # the page has a name of its own too, /index.html
+                headers["Content-Security-Policy"] = CONTENT_POLICY
+            return FileResponse(file, headers=headers)
         if path.startswith("assets/"):
             raise not_found("file")
         index = folder / "index.html"

@@ -96,6 +96,7 @@ def test_a_token_is_refused_for_another_purpose_after_expiry_or_when_changed(dat
     assert appkey.verify("session", token[:-2] + "xx") is None
     assert appkey.verify("session", "not-a-token") is None
     assert appkey.verify("session", "") is None
+    assert appkey.verify("session", "\ud800.x") is None
     old = appkey.sign("session", {"sub": "local"}, seconds=-1)
     assert appkey.verify("session", old) is None
 

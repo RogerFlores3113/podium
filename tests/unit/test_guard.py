@@ -22,15 +22,18 @@ async def test_any_other_name_is_refused(visitor, host):
 
 
 async def test_a_name_from_the_settings_is_answered(runtime, monkeypatch):
-    monkeypatch.setattr(settings, "podium_allowed_hosts", "podium.tail1234.ts.net, other.example:8443")
+    names = "podium.tail1234.ts.net, other.example:8443, Anns-MacBook.local"
+    monkeypatch.setattr(settings, "podium_allowed_hosts", names)
     app = create_app(runtime.port)
     app.state.runtime = runtime
     async with httpx2.AsyncClient(transport=httpx2.ASGITransport(app), base_url="http://127.0.0.1") as browser:
-        for host in ("podium.tail1234.ts.net", "other.example:8443"):
+        for host in ("podium.tail1234.ts.net", "other.example:8443", "anns-macbook.local:7635", "Anns-MacBook.local"):
             assert (await browser.get("/api/welcome", headers={"Host": host})).status_code == 200
 
 
-@pytest.mark.parametrize("origin", ["https://evil.example", "http://127.0.0.1:3000", "http://localhost:7635", "null"])
+@pytest.mark.parametrize(
+    "origin", ["https://evil.example", "http://127.0.0.1:3000", "http://localhost:7635", "null", "http://[evil"]
+)
 async def test_a_page_from_anywhere_else_is_refused(visitor, origin):
     answer = await visitor.post("/api/session", json={"password": "x"}, headers={"Origin": origin})
     assert answer.status_code == 403
@@ -82,6 +85,17 @@ async def test_every_address_opens_the_same_page_and_its_policy_blocks_other_sit
         assert "Podium" in answer.text
         assert "default-src 'none'" in answer.headers["content-security-policy"]
         assert answer.headers["cache-control"] == "no-cache"
+
+
+async def test_the_page_has_its_policy_under_its_own_name_too(site):
+    answer = await site.get("/index.html")
+    assert "Podium" in answer.text
+    assert "frame-ancestors 'none'" in answer.headers["content-security-policy"]
+
+
+async def test_an_address_too_long_for_a_file_name_opens_the_page(site):
+    for path in ("/c/" + "x" * 5_000, "/" + "x" * 300, "/a%00b"):
+        assert (await site.get(path)).status_code == 200
 
 
 async def test_the_name_localhost_leads_to_the_address_where_the_browser_is_signed_in(site):

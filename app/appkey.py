@@ -94,6 +94,8 @@ def sign(purpose: str, payload: dict, seconds: float, since: float | None = None
 
 def verify(purpose: str, token: str) -> dict | None:
     """The payload of a token that is genuine, for this purpose and not expired. Else None."""
+    if not token.isascii():
+        return None
     body, _, signature = token.partition(".")
     expected = _encode(hmac.new(derive(purpose), body.encode(), hashlib.sha256).digest())
     if not hmac.compare_digest(signature.encode(), expected.encode()):

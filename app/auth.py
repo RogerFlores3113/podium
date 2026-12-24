@@ -45,7 +45,8 @@ def new_session() -> str:
 
 
 class SignInDesk:
-    """Exchanges a launch code or the password for a session. Refuses after too many wrong tries."""
+    """Exchanges a launch code or the password for a session. After too many wrong passwords it takes none for
+    a while. Codes are too long to guess, so they do not count, and the owner can always come in with one."""
 
     WRONG_TRIES, WINDOW = 10, 5 * 60
 
@@ -54,10 +55,9 @@ class SignInDesk:
         self._wrong: deque[float] = deque(maxlen=self.WRONG_TRIES)
 
     def with_code(self, code: str) -> str:
-        self._check_tries()
         payload = appkey.verify("launch", code)
         if payload is None or payload["once"] in self._used_codes:
-            raise self._refuse("This link was used already or is too old. Run podium open to get a new one.")
+            raise signed_out("This link was used already or is too old. Run podium open to get a new one.")
         self._used_codes = {once: end for once, end in self._used_codes.items() if end > time.time()}
         self._used_codes[payload["once"]] = payload["exp"]
         return new_session()
@@ -66,7 +66,8 @@ class SignInDesk:
         self._check_tries()
         expected = settings.podium_password
         if not expected or not hmac.compare_digest(password.encode(), expected.encode()):
-            raise self._refuse("That password is not right.")
+            self._wrong.append(time.monotonic())
+            raise signed_out("That password is not right.")
         self._wrong.clear()
         return new_session()
 
@@ -74,10 +75,6 @@ class SignInDesk:
         if len(self._wrong) == self.WRONG_TRIES and (wait := self._wrong[0] + self.WINDOW - time.monotonic()) > 0:
             message = "Too many wrong tries. Wait a few minutes, then try again."
             raise Problem(429, "too_many_tries", message, retry_after=int(wait) + 1)
-
-    def _refuse(self, message: str) -> Problem:
-        self._wrong.append(time.monotonic())
-        return signed_out(message)
 
 
 async def identify(token: str) -> Identity:
@@ -100,10 +97,14 @@ def _identify_hosted(token: str) -> Identity:
                 return Identity(claims["sub"], guest=True)
         elif issued_by == "RS256":
             key = _clerk_keys().get_signing_key_from_jwt(token).key
-            # Clerk's session tokens carry no audience. Two seconds allow for clocks that disagree.
-            claims = jwt.decode(token, key, algorithms=["RS256"], leeway=2, options={"verify_aud": False})
+            # Clerk signs tokens for other services with the same key. Those name an audience, session tokens do
+            # not, and PyJWT refuses an audience it was not told about. Two seconds allow for clocks that disagree.
+            claims = jwt.decode(token, key, algorithms=["RS256"], leeway=2, options={"require": ["exp"]})
             if subject := claims.get("sub"):
                 return Identity(subject)
+    except jwt.PyJWKClientConnectionError as error:
+        message = "Podium cannot check your sign-in at the moment. Try again in a minute."
+        raise Problem(503, "sign_in_unreachable", message) from error
     except jwt.PyJWTError as error:
         raise signed_out() from error
     raise signed_out()

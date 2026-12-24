@@ -1,10 +1,12 @@
 """Getting in, and staying out."""
 
+import json
 import time
 
 import httpx2
 import jwt
 import pytest
+from cryptography.hazmat.primitives.asymmetric import rsa
 from sqlalchemy import func, select
 
 from app import auth, config
@@ -54,6 +56,24 @@ def test_too_many_wrong_tries_have_to_wait(monkeypatch):
     assert 0 < refused.value.extra["retry_after"] <= SignInDesk.WINDOW + 1
 
 
+def test_wrong_passwords_of_somebody_else_do_not_keep_the_owner_out(monkeypatch):
+    monkeypatch.setattr(config.settings, "podium_password", "right")
+    desk = SignInDesk()
+    for _ in range(SignInDesk.WRONG_TRIES):
+        with pytest.raises(Problem):
+            desk.with_password("wrong")
+    assert desk.with_code(new_launch_code())
+
+
+def test_wrong_codes_do_not_lock_the_password(monkeypatch):
+    monkeypatch.setattr(config.settings, "podium_password", "right")
+    desk = SignInDesk()
+    for _ in range(SignInDesk.WRONG_TRIES):
+        with pytest.raises(Problem, match="podium open"):
+            desk.with_code("made.up")
+    assert desk.with_password("right")
+
+
 async def test_a_token_for_something_else_is_not_a_session():
     with pytest.raises(Problem):
         await identify(new_launch_code())
@@ -91,6 +111,59 @@ async def test_guest_tokens_that_are_old_forged_or_name_someone_else_are_refused
     for bad in (token(exp=time.time() - 60), token(secret="t" * 32), token(sub="user_abc"), token(is_guest=False)):
         with pytest.raises(Problem):
             await identify(bad)
+
+
+@pytest.fixture(scope="module")
+def clerks_key():
+    return rsa.generate_private_key(public_exponent=65537, key_size=2048)
+
+
+@pytest.fixture
+def clerk(hosted, clerks_key, monkeypatch):
+    """Clerk's list of keys, without asking for it over the network."""
+    public = json.loads(jwt.algorithms.RSAAlgorithm.to_jwk(clerks_key.public_key())) | {"kid": "one", "use": "sig"}
+    keys = jwt.PyJWKClient("https://clerk.example/jwks.json")
+    monkeypatch.setattr(keys, "fetch_data", lambda: {"keys": [public]})
+    monkeypatch.setattr(auth, "_clerk_keys", lambda: keys)
+
+    def token(key=clerks_key, kid="one", **claims):
+        claims = {"sub": "user_abc", "exp": time.time() + 60} | claims
+        given = {name: value for name, value in claims.items() if value is not None}
+        return jwt.encode(given, key, algorithm="RS256", headers={"kid": kid})
+
+    token.keys = keys
+    return token
+
+
+async def test_a_session_of_clerk_names_the_person(clerk):
+    assert await identify(clerk()) == Identity("user_abc")
+
+
+async def test_tokens_that_are_no_session_of_clerk_are_refused(clerk):
+    somebodys = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+    tokens = {
+        "old": clerk(exp=time.time() - 60),
+        "without an end": clerk(exp=None),
+        "made for another service": clerk(aud="supabase"),
+        "for nobody": clerk(sub=None),
+        "signed by somebody else": clerk(key=somebodys),
+        "signed with an unknown key": clerk(kid="two"),
+        "not signed": jwt.encode({"sub": "user_abc"}, None, algorithm="none"),
+    }
+    for what, token in tokens.items():
+        with pytest.raises(Problem) as refused:
+            await identify(token)
+        assert refused.value.status == 401, what
+
+
+async def test_while_clerk_does_not_answer_nobody_is_told_to_sign_in_again(clerk, monkeypatch):
+    def silence():
+        raise jwt.PyJWKClientConnectionError("no answer")
+
+    monkeypatch.setattr(clerk.keys, "fetch_data", silence)
+    with pytest.raises(Problem, match="Try again in a minute") as refused:
+        await identify(clerk())
+    assert refused.value.status == 503
 
 
 async def test_a_local_session_means_nothing_to_hosted_podium(hosted):
