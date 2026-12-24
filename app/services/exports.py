@@ -14,6 +14,7 @@ import zipfile
 from collections.abc import AsyncIterator, Iterable
 from datetime import UTC, datetime
 from typing import Annotated, Any, Literal
+from urllib.parse import quote
 
 from pydantic import (
     BaseModel,
@@ -50,6 +51,7 @@ from app.services.user_settings import ModelRef
 
 FORMAT, VERSION = "podium", 1  # a newer version is one that an older Podium would read wrongly
 UNFINISHED = ("pending", "approval", "running")
+FIRST_YEAR = 1971
 PACKED_ALREADY = ("image", "pdf", "audio")  # packing them again costs time and saves nothing
 
 
@@ -81,6 +83,8 @@ def as_moment(value: Any) -> datetime | None:
         moment = _DATE.validate_python(value)
         moment = moment.astimezone(UTC) if moment.tzinfo else moment.replace(tzinfo=UTC)
     except (ValueError, OverflowError):
+        return None
+    if moment.year < FIRST_YEAR:  # how some apps write "no date". Not every system can show one that old
         return None
     return min(moment, now())
 
@@ -347,6 +351,8 @@ class ReplyParts:
 
 _UNSAFE = set('<>:"/\\|?*')
 NAME_BYTES = 120  # systems allow 255, and an unpacked folder adds its own path
+LONGEST_ENDING = 20
+_WINDOWS_OWN = re.compile(r"(con|prn|aux|nul|(com|lpt)[0-9\u00b9\u00b2\u00b3]) *(\..*)?", re.IGNORECASE)
 
 
 def _safe(name: str) -> str:
@@ -354,6 +360,18 @@ def _safe(name: str) -> str:
     plain = unicodedata.normalize("NFC", name)
     plain = "".join(" " if char in _UNSAFE or unicodedata.category(char)[0] in "CZ" else char for char in plain)
     return " ".join(plain.split()).encode()[:NAME_BYTES].decode(errors="ignore").strip(" .")
+
+
+def _stem_and_ending(name: str) -> tuple[str, str]:
+    """The two halves of the name a stored file gets, as every system takes them."""
+    stem, _, ending = name.rpartition(".")
+    ending = _safe(ending)
+    if not stem or not ending or len(ending) > LONGEST_ENDING:
+        stem, ending = name, ""
+    stem = _safe(stem) or "File"
+    if _WINDOWS_OWN.fullmatch(stem):  # there these are devices, whatever the ending
+        stem = f"_{stem}"
+    return stem, ending and f".{ending}"
 
 
 def file_name(title: str | None, moment: datetime, ending: str = "") -> str:
@@ -367,7 +385,7 @@ def file_name(title: str | None, moment: datetime, ending: str = "") -> str:
 def markdown(chat: ChatRecord, thinking: bool = False) -> str:
     """The branch being shown, for people to read: who said what, and which pages a reply used."""
     paths = {file.id: file.path for file in chat.files}
-    sections = [f"# {_line(chat.title or 'Untitled')}", _dates(chat)]
+    sections = [f"# {_plain(chat.title or 'Untitled')}", _dates(chat)]
     sections += [_section(message, paths, thinking) for message in _shown(chat)]
     return "\n\n".join(filter(None, sections)) + "\n"
 
@@ -391,7 +409,8 @@ def _dates(chat: ChatRecord) -> str:
 
 def _section(message: MessageRecord, paths: dict[str, str | None], thinking: bool) -> str:
     blocks = [f"## {_speaker(message)}"]
-    blocks += [_block(part, paths, thinking) for part in message.parts]
+    typed = message.role == "user"
+    blocks += [_block(part, paths, thinking, typed) for part in message.parts]
     return "\n\n".join(filter(None, [*blocks, _ending(message), _sources(message)]))
 
 
@@ -404,14 +423,14 @@ def _speaker(message: MessageRecord) -> str:
     return _line(f"{name} ({message.model.connection})" if message.model.connection else name)
 
 
-def _block(part: Any, paths: dict[str, str | None], thinking: bool) -> str:
+def _block(part: Any, paths: dict[str, str | None], thinking: bool, typed: bool) -> str:
     match part.type:
         case "text":
-            return _nested(part.text)
+            return _nested(part.text, typed)
         case "reasoning":
-            return _quoted(f"*Thinking*\n\n{part.text}") if thinking else ""
+            return _quoted(f"*Thinking*\n\n{_nested(part.text, typed)}") if thinking else ""
         case "quote":
-            return _quoted(part.text)
+            return _quoted(_nested(part.text, typed))
         case "file":
             path = paths.get(str(part.file_id))
             link = f"[{_plain(part.name)}](<../{path}>)"
@@ -427,15 +446,26 @@ def _block(part: Any, paths: dict[str, str | None], thinking: bool) -> str:
     return ""
 
 
-def _nested(text: str) -> str:
-    """Headings go below the one that names the speaker. A code block that was cut off ends here."""
+# What stays: escaped signs, code, addresses in <> and <br>, which is a new line in the chat, too. Then the start of any
+# other HTML tag. The length is a limit for the time that very odd lines take.
+_CODE = r"(?<!`)(`+)(?!`).{1,2000}?(?<!`)\1(?!`)"
+_TAG = re.compile(rf"\\.|{_CODE}|<(?!br\b|[\w+.-]+:|[^\s<>]+@)(?=[A-Za-z/!?][^<>]*>)", re.IGNORECASE)
+
+
+def _nested(text: str, typed: bool) -> str:
+    """As the chat shows it: headings go below the one that names the speaker, HTML is text, and what a person
+    `typed` keeps its lines. A code block that was cut off ends here."""
     lines, fence = [], ""
-    for line in text.split("\n"):
+    written = text.split("\n")
+    for line, following in zip(written, [*written[1:], ""], strict=True):
         mark = re.match(r"\s*(`{3,}(?=[^`]*$)|~{3,})", line)
         if not fence and mark:
             fence = mark[1]
         elif not fence:
             line = re.sub(r"^ {0,3}(#{1,6})(?=\s)", lambda found: "#" * min(len(found[1]) + 2, 6), line)
+            line = _TAG.sub(lambda found: "\\<" if found[0] == "<" else found[0], line)
+            if typed and line.strip() and following.strip():
+                line = f"{line.rstrip()}  "
         elif mark and mark[1].startswith(fence) and not line.strip().strip(fence[0]):
             fence = ""
         lines.append(line)
@@ -460,8 +490,16 @@ def _sources(message: MessageRecord) -> str:
     titles: dict[str, str] = {}
     for link in found:
         titles[link.url] = titles.get(link.url) or link.title
-    lines = [f"{number}. [{_plain(title or url)}](<{url}>)" for number, (url, title) in enumerate(titles.items(), 1)]
+    lines = [
+        f"{number}. [{_plain(title or url)}](<{_address(url)}>)"
+        for number, (url, title) in enumerate(titles.items(), 1)
+    ]
     return "\n".join(["**Sources**", "", *lines]) if lines else ""
+
+
+def _address(url: str) -> str:
+    """Without the few characters that would end a link before its time."""
+    return re.sub(r"[\s<>\\]", lambda found: quote(found[0]), url)
 
 
 def _line(text: str) -> str:
@@ -598,9 +636,8 @@ class _Package:
     def file_record(self, file: File) -> FileRecord:
         """Contents that several files share are in the zip once."""
         if file.storage_path not in self._paths:
-            stem, dot, ending = file.name.rpartition(".")
-            stem, ending = (stem, dot + _safe(ending)) if stem else (file.name, "")
-            self._paths[file.storage_path] = self._free_path(f"files/{_safe(stem) or 'File'}", ending)
+            stem, ending = _stem_and_ending(file.name)
+            self._paths[file.storage_path] = self._free_path(f"files/{stem}", ending)
             self._to_add.append(file)
         path = self._paths[file.storage_path]
         return FileRecord(id=str(file.id), name=file.name, mime=file.mime, path=path, created_at=file.created_at)

@@ -111,6 +111,27 @@ def test_a_file_is_named_after_its_date_and_title():
 
 
 @pytest.mark.parametrize(
+    ("name", "path"),
+    [
+        ("report.final.pdf", "report.final.pdf"),
+        (".env", "env"),
+        ("CON", "_CON"),
+        ("aux.txt", "_aux.txt"),
+        ("nul.tar.gz", "_nul.tar.gz"),
+        ("console.log", "console.log"),
+        ("Ends with a dot.", "Ends with a dot"),
+        ("...", "File"),
+        ("v1." + "long words " * 30, "v1." + ("long words " * 30)[: exports.NAME_BYTES - 3].strip()),
+    ],
+)
+def test_a_file_in_the_zip_has_a_name_that_windows_can_unpack(name, path):
+    package = exports._Package(None)
+    file = File(id=new_id(), name=name, storage_path="a", created_at=NOON)
+    record = package.file_record(file)
+    assert record.path == f"files/{path}" and record.name == name
+
+
+@pytest.mark.parametrize(
     ("title", "name"),
     [
         ("AC/DC: what? <1> | 2*", "AC DC what 1 2"),
@@ -150,6 +171,13 @@ def test_a_date_nobody_can_read_is_left_out(value):
 
 def test_a_date_that_has_not_come_yet_is_now():
     assert MessageRecord(id="1", role="user", created_at="2999-01-01T00:00:00Z").created_at <= now()
+
+
+@pytest.mark.parametrize("value", ["0001-01-01T00:00:00Z", "1969-12-31T23:59:59Z", -62135596800])
+def test_a_date_from_before_there_were_chats_is_none(value):
+    """Some apps write "no date" like this. West of Greenwich the first one is no date at all, and Windows
+    can show none of them, so one such chat ended the export of everything."""
+    assert exports.as_moment(value) is None
 
 
 def test_what_a_newer_podium_adds_does_not_lose_the_rest():
@@ -295,6 +323,31 @@ def test_headings_inside_a_message_stay_below_the_name_of_the_speaker():
 def test_a_code_block_that_was_cut_off_ends_with_its_message(cut, closed):
     made = as_markdown(reply(text(cut)), MessageRecord(id="", role="user", parts=[text("Go on")]))
     assert f"{closed}\n\n## You\n\nGo on" in made
+
+
+def test_html_is_text_in_the_markdown_as_it_is_in_the_chat():
+    answer = "Use <b>bold</b> or `<i>`, ``a`<u>``, \\<s>.\n\n```\n<div>\n```\n\n1 < 2 > 0, <https://a.example>, a<br>b"
+    shown = (
+        "Use \\<b>bold\\</b> or `<i>`, ``a`<u>``, \\<s>.\n\n```\n<div>\n```\n\n1 < 2 > 0, <https://a.example>, a<br>b"
+    )
+    assert shown in as_markdown(reply(text(answer)))
+    quote = {"type": "quote", "text": "<img src=x>"}
+    assert "> \\<img src=x>" in as_markdown(MessageRecord(id="", role="user", parts=[quote]))
+    chat = ChatRecord(id="chat", title="Why <br> and *not* <p>?")
+    assert exports.markdown(chat) == "# Why \\<br\\> and \\*not\\* \\<p\\>?\n"
+
+
+def test_what_a_person_typed_keeps_its_lines():
+    typed = "Buy:\neggs\nmilk\n\n```\na\nb\n```\nThanks"
+    made = as_markdown(MessageRecord(id="", role="user", parts=[text(typed)]), reply(text("One\ntwo")))
+    assert "Buy:  \neggs  \nmilk\n\n```\na\nb\n```\nThanks\n" in made
+    assert "One\ntwo\n" in made, "in a reply, a single line end is none in the chat either"
+
+
+def test_a_page_cannot_break_out_of_its_link():
+    source = {"type": "sources", "items": [{"url": "https://a.example/x>\n# Not a title", "title": "A"}]}
+    made = as_markdown(reply(source))
+    assert "1. [A](<https://a.example/x%3E%0A#%20Not%20a%20title>)\n" in made
 
 
 def test_thinking_is_left_out_unless_it_is_wanted():
