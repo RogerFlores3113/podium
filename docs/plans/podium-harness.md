@@ -41,11 +41,11 @@ The same code still runs the hosted, multi-user version.
 |---|---|
 | Models | Use a key from the environment, a pasted key, Ollama, LM Studio, llama.cpp, vLLM or any address. See the live model list with context size and price. Pick model and effort per message. Compare up to four models on one question |
 | Reading | Streamed Markdown with highlighted code, tables, maths and diagrams. Thinking and tool steps as quiet rows that open. Sources. Time, tokens and cost on request |
-| Writing | Drafts kept per chat, files by paste, drop or button, long pastes become a file, `/` for prompts and skills, quote a selection, queue a message while a reply runs |
+| Writing | Drafts kept per chat, files by paste, drop or button, long pastes become a file, `/` for prompts and skills, quote a selection, queue a message while a reply runs, dictate |
 | Changing course | Stop at once. Edit, try again with any model, keep every version, branch into a new chat |
 | Finding | Chats by date, pinned, archived, in projects. Search titles and text of everything with one shortcut. Delete with undo |
 | Knowing you | Custom instructions, project instructions and files, memories you can read, change and switch off per chat |
-| Tools | Web search with the provider's own search or an engine you choose, reading pages, files, past chats, memories, and any MCP server. A tool that can change something asks first |
+| Tools | Web search with the provider's own search or an engine you choose, reading pages, files, past chats, memories, making and changing pictures, and any MCP server. A tool that can change something asks first |
 | Side panel | Code, documents, HTML and SVG open beside the chat, with a preview that cannot reach the network |
 | Your data | Import from ChatGPT and Claude, export as Markdown or JSON, back up with one command, temporary chats |
 | Other apps | Podium is an MCP server: Claude, Cursor or Codex can search your chats, files and memories, and ask your models |
@@ -261,7 +261,34 @@ Data lives in the usual place for each system (`~/.local/share/podium`,
 `~/Library/Application Support/Podium`, `%LOCALAPPDATA%\Podium`), or `PODIUM_DATA_DIR`. A second
 `podium` finds the first one and opens it. `docker compose up` stays for those who want it.
 
-### 3.13 What goes away
+### 3.13 Pictures and dictation
+
+Added on 2026-12-24, after a comparison with ChatGPT's desktop app: what somebody who comes from there
+misses first is asking for a picture in any chat, and speaking instead of typing.
+
+A chat model rarely draws or listens itself, and the ones that do are not the ones people chat with. So both
+go through a second model, of any connection:
+
+| | Option | For | Against |
+|---|---|---|---|
+| Pictures | **A tool, `create_image`** | Works with every chat model that calls tools. A person just asks. Changing a picture is the same tool with the name of the picture | A model has to understand that a picture is wanted |
+| | A button that turns the message box into a picture form | Certain | A second way to write, and "now with a red hat" does not work in the chat |
+| | OpenAI's built-in picture tool | No second request | One provider only |
+| Dictation | **Record in the browser, send the recording to a transcription model** | Every browser, any provider, a model on this computer too | The words come after speaking, not while |
+| | The browser's own speech recognition | Words appear while speaking | Chrome sends the voice to Google without saying so, Firefox has none |
+| | A live connection to a provider | Words appear while speaking | A protocol of its own for each provider |
+
+- Adapters get two more functions, `draw` and `transcribe`. One module holds what OpenAI and its many copies
+  have in common, with a small record for those that differ (xAI, Together, OpenRouter). Gemini uses its own.
+- Two settings, "Pictures use" and "Dictation uses". Without a model there is no tool and no microphone.
+  The first connection that brings such a model is chosen for it, visible on the page of models and one click
+  to switch off. A later connection changes nothing, so a person who switched it off is left alone.
+- A picture is kept as a file of the chat, under a name the model gives it, and shown in the reply. The model
+  sees it too and can go on from it.
+- A recording is never stored. Models on this computer or network get WAV, the only form Ollama and whisper.cpp
+  read. Everyone else gets what the browser records, which is eight times smaller.
+
+### 3.14 What goes away
 
 - The critic pass. It made every reply slower and saved text the reader never saw.
 - LiteLLM, tiktoken, slowapi, Redis, arq (and `arc`, a typo of it) and the separate worker. Work in
@@ -343,11 +370,11 @@ Backend (`app/`):
 | `config.py`, `errors.py`, `auth.py`, `models.py`, `main.py`, `services/encryption.py` | Rewritten |
 | `paths.py`, `appkey.py`, `db.py`, `schema.py`, `search.py`, `guard.py`, `addresses.py`, `pace.py`, `jobs.py`, `housekeeping.py`, `runtime.py`, `pages.py`, `cli.py`, `launch.py` | New: data folder, key file, database, migrations at start, full-text search, request checks, calls to addresses a stranger chose, limits, background jobs, clearing away, process state, serving the interface, the `podium` command |
 | `api/` | New, replaces `routers/`, `schemas.py`, `limiter.py` |
-| `providers/` | New: `base.py`, `http.py`, `openai_chat.py`, `openai_responses.py`, `anthropic.py`, `gemini.py`, `ollama.py`, `presets.py`, `catalog.json`, `discovery.py` |
+| `providers/` | New: `base.py`, `http.py`, `openai_chat.py`, `openai_responses.py`, `openai_media.py`, `anthropic.py`, `gemini.py`, `ollama.py`, `presets.py`, `catalog.json`, `discovery.py` |
 | `runs/` | New, replaces `services/agent.py`, `llm.py`, `critic.py`, `tokens.py`: `manager.py`, `reply.py`, `context.py`, `feed.py`, `parts.py`, `titles.py` |
-| `tools/` | Rewritten: web search, reading pages, files, past chats, memories, skills, Python (hosted sandbox) |
+| `tools/` | Rewritten: web search, reading pages, files, past chats, memories, skills, pictures, Python (hosted sandbox) |
 | `mcp/` | New: `hub.py`, `connection.py`, `programs.py`, `tools.py`, `paste.py`, `sign_in.py`, `server.py`, `stdio.py`, `tokens.py` |
-| `services/` | New: `connections.py`, `chats.py`, `files.py`, `extract.py`, `retrieval.py`, `memories.py`, `projects.py`, `prompts.py`, `skills.py`, `imports.py`, `exports.py`, `backup.py`, `usage.py`, `guests.py`, `keys.py`, `web.py`, `user_settings.py`, `storage.py` and a few more. Deleted: `ingestion.py`, `worker.py`, `guest_auth.py`, `memory.py` |
+| `services/` | New: `connections.py`, `chats.py`, `files.py`, `extract.py`, `retrieval.py`, `memories.py`, `projects.py`, `prompts.py`, `skills.py`, `imports.py`, `exports.py`, `backup.py`, `usage.py`, `guests.py`, `keys.py`, `web.py`, `user_settings.py`, `media.py`, `storage.py` and a few more. Deleted: `ingestion.py`, `worker.py`, `guest_auth.py`, `memory.py` |
 | `migrations/` | Moved from `alembic/`. The six old migrations unchanged, one new |
 | `eval/` | Kept, pointed at the new retrieval code |
 
@@ -361,7 +388,7 @@ Frontend (`frontend/`): Next.js project replaced by Vite.
 | `src/markdown/` | Incremental parser, renderer, code highlighting |
 | `src/ui/` | Buttons, menus, dialogs, fields, toasts, tokens and themes |
 | `src/shell/` | The frame with its slots, and the door |
-| `src/modules/*` | One folder per feature: chats, models, search, files, projects, prompts, skills, memory, web, tools, share, preview, diagrams, quote, compare, python, voice, notify, usage, appearance, shortcuts, modules, data and a few more |
+| `src/modules/*` | One folder per feature: chats, models, search, files, projects, prompts, skills, memory, web, tools, share, preview, diagrams, quote, compare, pictures, python, dictation, voice, notify, usage, appearance, shortcuts, modules, data and a few more |
 
 Also: `pyproject.toml`, `Dockerfile`, `docker-compose.yml`, `.env.example`, `.github/workflows/*`, `infra/`
 (no worker, no Redis), `README.md`, `CLAUDE.md`, `docs/ARCHITECTURE.md` and `docs/aws-deployment.md` (new),
@@ -399,6 +426,10 @@ Each line is checked by a test or a measurement named in section 10.
 16. A guest and a signed-in person can chat on hosted Podium, within the guest limits.
 17. The first screen needs at most 150 kB of compressed JavaScript.
 18. All tests pass on a clean machine without keys or network.
+19. A chat with any model that calls tools can make a picture and change it by name. Without a picture model
+    the tool does not exist.
+20. Spoken words land at the cursor in the message box. The recording is gone afterwards. Without a
+    transcription model there is no microphone.
 
 ## 8. How it is measured
 
