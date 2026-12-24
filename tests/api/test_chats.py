@@ -1,12 +1,11 @@
 """Chats over HTTP: listing, changing, branching, deleting, searching."""
 
 import asyncio
-import time
 import uuid
 from datetime import timedelta
 
 import pytest
-from sqlalchemy import insert, select, update
+from sqlalchemy import event, insert, select, update
 
 from app.db import new_id, now
 from app.models import Chunk, Conversation, File, Message, Project
@@ -281,7 +280,7 @@ async def test_a_file_that_is_deleted_while_its_chat_is_copied_stays_in_the_copy
     assert await runtime.storage.holds(path)
 
 
-async def test_copying_a_long_chat_does_not_hold_up_the_others(client, write, runtime):
+async def test_copying_a_long_chat_takes_few_statements_because_nobody_else_can_write_meanwhile(client, write, runtime):
     chat = await write("one")
     ids = [chat.leaf_id, *(new_id() for _ in range(3_000))]
     rows = [
@@ -290,9 +289,10 @@ async def test_copying_a_long_chat_does_not_hold_up_the_others(client, write, ru
     ]
     async with runtime.db.write() as session:
         await session.execute(insert(Message), rows)
-    began = time.perf_counter()
+    sent = []
+    event.listen(runtime.db.writer.sync_engine, "before_cursor_execute", lambda *about: sent.append(about[2]))
     copy = (await client.post(f"/api/chats/{chat.id}/copy", json={"message_id": str(ids[-1])})).json()
-    assert time.perf_counter() - began < 1.5
+    assert len(sent) < 30
     async with runtime.db.read() as session:
         assert len(await chats.branch(session, uuid.UUID(copy["id"]), uuid.UUID(copy["leaf_id"]))) == 3_001
 

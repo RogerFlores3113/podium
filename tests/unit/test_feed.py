@@ -19,14 +19,14 @@ async def everything(feed: Feed) -> list[dict]:
     return [json.loads(event.removeprefix("data: ")) async for event in feed.watch()]
 
 
-async def test_the_first_word_leaves_at_once():
+async def test_the_first_word_leaves_at_once(monkeypatch):
+    monkeypatch.setattr(feeds, "FRAME_SECONDS", 60)
     feed = a_feed()
     watching = feed.watch()
     await anext(watching)
-    began = time.perf_counter()
     feed.text(ID, 0, "Hi")
-    assert json.loads((await anext(watching)).removeprefix("data: "))["text"] == "Hi"
-    assert time.perf_counter() - began < feeds.FRAME_SECONDS / 2
+    async with asyncio.timeout(5):
+        assert json.loads((await anext(watching)).removeprefix("data: "))["text"] == "Hi"
 
 
 async def test_a_fast_model_is_shown_once_per_screen_frame_and_loses_nothing():
