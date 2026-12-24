@@ -16,7 +16,7 @@ from app.services import extract, files
 from app.services.extract import Extracted, NoText, Unreadable
 from app.services.user_settings import UserSettings
 from app.tools import files as tools
-from app.tools.base import ToolContext, ToolFailed, ToolScope
+from app.tools.base import Tool, ToolContext, ToolFailed, ToolScope
 
 ME = Identity("local")
 PNG = b"\x89PNG\r\n\x1a\n" + bytes(20)
@@ -600,8 +600,13 @@ def scope(runtime, chat, **about) -> ToolScope:
     return ToolScope(runtime, ME, chat, web=False, memory=False, off=frozenset(), settings=UserSettings(**about))
 
 
+async def offered(runtime, chat, **about) -> list[Tool]:
+    async with runtime.db.read() as session:
+        return await tools.offer(scope(runtime, chat, **about), session)
+
+
 async def call(runtime, chat, name, given):
-    tool = next(tool for tool in await tools.offer(scope(runtime, chat)) if tool.name == name)
+    tool = next(tool for tool in await offered(runtime, chat) if tool.name == name)
     context = ToolContext(runtime, "local", chat.id, uuid.uuid4(), "call", lambda _line: None, None, None, None)
     return await tool.run(context, given)
 
@@ -618,13 +623,13 @@ async def trip(runtime) -> Conversation:
 async def test_the_tools_are_there_only_when_there_is_something_to_read(runtime):
     chat = await save(runtime, Conversation(user_id="local"))
     await add(runtime, "cat.png", PNG, chat_id=chat.id)
-    assert await tools.offer(scope(runtime, chat)) == []
+    assert await offered(runtime, chat) == []
     await add(runtime)
-    assert [tool.name for tool in await tools.offer(scope(runtime, chat))] == ["search_files", "read_file"]
+    assert [tool.name for tool in await offered(runtime, chat)] == ["search_files", "read_file"]
 
 
 async def test_the_tools_follow_the_persons_rule(runtime, trip):
-    [search, read] = await tools.offer(scope(runtime, trip, tool_rules={"search_files": "ask"}))
+    [search, read] = await offered(runtime, trip, tool_rules={"search_files": "ask"})
     assert (search.rule, read.rule) == ("ask", "allow")
 
 

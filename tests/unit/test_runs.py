@@ -470,10 +470,10 @@ def tool(name, answer="", ran=None, **options) -> Tool:
 def offer(monkeypatch):
     offered = []
 
-    async def source(_scope):
+    async def source(_scope, _session):
         return offered
 
-    monkeypatch.setattr(tools, "SOURCES", [source])
+    monkeypatch.setattr(tools, "BUILT_IN", [source])
     return offered.append
 
 

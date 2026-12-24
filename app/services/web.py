@@ -14,6 +14,7 @@ from typing import Literal
 from urllib.parse import parse_qs, urldefrag, urljoin, urlsplit
 
 import httpx2
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.addresses import PrivateAddress
 from app.auth import Identity
@@ -101,21 +102,20 @@ class Engine:
     refusals: dict[int, str] = field(default_factory=dict)  # what a status code means here and nowhere else
 
 
-async def engine_for(runtime: Runtime, me: Identity, wanted: str) -> Engine | None:
+async def engine_for(session: AsyncSession, me: Identity, wanted: str) -> Engine | None:
     """The engine to search with. None when the chosen one lacks something, or the provider searches.
 
     Another engine never steps in for the chosen one: it would learn what the person looks for.
     """
-    ready = await ready_engines(runtime, me)
+    ready = await ready_engines(session, me)
     if wanted == "auto":
         return ready[0]  # the last one needs nothing, so there always is one
     return next((engine for engine in ready if engine.name == wanted), None)
 
 
-async def ready_engines(runtime: Runtime, me: Identity) -> list[Engine]:
+async def ready_engines(session: AsyncSession, me: Identity) -> list[Engine]:
     """The engines that have what they need, in the order in which "auto" prefers them."""
-    async with runtime.db.read() as session:
-        available = await keys.available(session, me)
+    available = await keys.available(session, me)
     return [engine for engine in ENGINES.values() if engine.needs is None or engine.name in available]
 
 

@@ -2,6 +2,8 @@
 
 from functools import partial
 
+from sqlalchemy.ext.asyncio import AsyncSession
+
 from app.auth import Identity
 from app.models import Skill
 from app.services import skills
@@ -9,10 +11,9 @@ from app.tools.base import Tool, ToolContext, ToolFailed, ToolResult, ToolScope
 from app.tools.web import number_of, one_part, ruled, text_of
 
 
-async def offer(scope: ToolScope) -> list[Tool]:
-    async with scope.runtime.db.read() as session:
-        if not await skills.enabled_names(session, scope.me.user_id):
-            return []
+async def offer(scope: ToolScope, session: AsyncSession) -> list[Tool]:
+    if not await skills.enabled_names(session, scope.me.user_id):
+        return []
     tool = Tool(
         name="use_skill",
         title="Using a skill",

@@ -5,7 +5,7 @@ import uuid
 from datetime import datetime
 
 from pydantic import BaseModel, ConfigDict
-from sqlalchemy import Uuid, insert, literal, select
+from sqlalchemy import Select, Uuid, bindparam, insert, literal, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 
@@ -35,9 +35,15 @@ class ChatOut(BaseModel):
 async def get_chat(session: AsyncSession, user_id: str, chat_id: uuid.UUID) -> Conversation:
     """A person's own chat. Somebody else's looks exactly like one that does not exist."""
     chat = await session.get(Conversation, chat_id)
-    if chat is None or chat.user_id != user_id:
+    if chat is None:
         raise not_found("chat")
+    check_owner(chat, user_id)
     return chat
+
+
+def check_owner(chat: Conversation, user_id: str) -> None:
+    if chat.user_id != user_id:
+        raise not_found("chat")
 
 
 async def messages_of(session: AsyncSession, chat_id: uuid.UUID) -> list[Message]:
@@ -45,16 +51,23 @@ async def messages_of(session: AsyncSession, chat_id: uuid.UUID) -> list[Message
     return list(await session.scalars(select(Message).where(Message.conversation_id == chat_id).order_by(Message.seq)))
 
 
+def _branch() -> Select:
+    last, chat = bindparam("last", type_=Message.id.type), bindparam("chat", type_=Message.id.type)
+    start = select(Message.id, Message.parent_id).where(Message.id == last, Message.conversation_id == chat)
+    path = start.cte("path", recursive=True)
+    parent = aliased(Message)
+    path = path.union_all(select(parent.id, parent.parent_id).join(path, parent.id == path.c.parent_id))
+    return select(Message).join(path, Message.id == path.c.id).order_by(Message.seq)
+
+
+BRANCH = _branch()  # once, because putting it together takes longer than running it
+
+
 async def branch(session: AsyncSession, chat_id: uuid.UUID, last: uuid.UUID | None) -> list[Message]:
     """The messages from the start of the chat down to `last`."""
     if last is None:
         return []
-    start = select(Message.id, Message.parent_id).where(Message.id == last, Message.conversation_id == chat_id)
-    path = start.cte("path", recursive=True)
-    parent = aliased(Message)
-    path = path.union_all(select(parent.id, parent.parent_id).join(path, parent.id == path.c.parent_id))
-    rows = await session.scalars(select(Message).join(path, Message.id == path.c.id).order_by(Message.seq))
-    return list(rows)
+    return list(await session.scalars(BRANCH, {"last": last, "chat": chat_id}))
 
 
 MARKED = re.compile(r"(\*\*|`)(?=\S)(.+?)(?<=\S)\1")  # bold text and code in Markdown

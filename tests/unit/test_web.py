@@ -234,7 +234,8 @@ async def test_a_key_is_never_passed_on_to_where_an_engine_leads(monkeypatch, na
 
 async def test_the_engine_is_the_chosen_one_or_the_first_that_is_ready(runtime, monkeypatch):
     async def chosen(wanted):
-        engine = await web.engine_for(runtime, ME, wanted)
+        async with runtime.db.read() as session:
+            engine = await web.engine_for(session, ME, wanted)
         return engine and engine.name
 
     assert await chosen("auto") == "duckduckgo"

@@ -569,16 +569,20 @@ async def kept(runtime) -> dict[str, File]:
 
 
 async def test_python_is_offered_only_with_the_package_and_a_key(scope, e2b, monkeypatch):
+    async def missing():
+        async with scope.runtime.db.read() as session:
+            return await python.missing(session, ME)
+
     assert "run_python" in await offered(scope)
-    assert await python.missing(scope.runtime, ME) is None
+    assert await missing() is None
     monkeypatch.delenv("E2B_API_KEY")
     assert "run_python" not in await offered(scope)
-    assert "key for E2B" in await python.missing(scope.runtime, ME)
+    assert "key for E2B" in await missing()
     await keys.store(scope.runtime, ME, "e2b", "e2b_entered-by-hand")
     assert "run_python" in await offered(scope)
     monkeypatch.setattr(python, "PACKAGE", "a_package_that_nobody_has")
     assert "run_python" not in await offered(scope)
-    assert "podium-chat[python]" in await python.missing(scope.runtime, ME)
+    assert "podium-chat[python]" in await missing()
 
 
 async def test_code_runs_as_it_was_written_in_a_sandbox_without_a_network(run, runtime, e2b, shown):

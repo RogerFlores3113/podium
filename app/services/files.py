@@ -91,6 +91,8 @@ async def get_file(session: AsyncSession, user_id: str, file_id: uuid.UUID) -> F
 
 async def get_files(session: AsyncSession, user_id: str, file_ids: list[uuid.UUID]) -> dict[uuid.UUID, File]:
     """The person's own files among these ids. Deleted ones are simply not in the answer."""
+    if not file_ids:
+        return {}
     rows = await session.scalars(select(File).where(File.id.in_(file_ids), File.user_id == user_id))
     return {file.id: file for file in rows}
 

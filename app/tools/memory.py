@@ -3,6 +3,8 @@
 from functools import partial
 from typing import get_args
 
+from sqlalchemy.ext.asyncio import AsyncSession
+
 from app.auth import Identity
 from app.errors import Problem
 from app.services import memories
@@ -12,7 +14,7 @@ from app.tools.web import id_of, ruled, text_of
 MIXED_CHAT = "The model has read texts from elsewhere in this chat. Keep this only if it is true."
 
 
-async def offer(scope: ToolScope) -> list[Tool]:
+async def offer(scope: ToolScope, _session: AsyncSession) -> list[Tool]:
     if not scope.memory:
         return []
     return [ruled(scope, tool) for tool in (_saver(scope.me), _finder(scope.me))]

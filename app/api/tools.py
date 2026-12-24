@@ -6,6 +6,7 @@ from typing import Literal
 from fastapi import APIRouter
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import exists, select
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import App, Me
 from app.auth import Identity
@@ -94,7 +95,8 @@ async def list_tools(app: App, me: Me) -> list[ToolOut]:
 
 @router.get("/search-engines")
 async def list_search_engines(app: App, me: Me) -> list[EngineOut]:
-    ready = {engine.name for engine in await web.ready_engines(app, me)}
+    async with app.db.read() as session:
+        ready = {engine.name for engine in await web.ready_engines(session, me)}
     return [
         EngineOut(
             id=engine.name,
@@ -132,11 +134,13 @@ async def _missing(app: Runtime, me: Identity, chosen: UserSettings) -> dict[str
     async with app.db.read() as session:
         has_files = await session.scalar(select(exists().where(File.user_id == me.user_id, may_have_text)))
         has_skills = bool(await skills.enabled_names(session, me.user_id))
+        for_search = await _missing_for_search(session, me, chosen.search_engine)
+        for_python = await python.missing(session, me)
     files = None if has_files else "There is no file with a text yet. Add one to a chat, a project or your library."
     memory = None if chosen.memory else "Memory is switched off. Switch it on first."
     chats = memory or (None if chosen.past_chats else "Earlier chats are switched off. Switch them on first.")
     return {
-        "web_search": await _missing_for_search(app, me, chosen.search_engine),
+        "web_search": for_search,
         "search_files": files,
         "read_file": files,
         "search_chats": chats,
@@ -144,12 +148,12 @@ async def _missing(app: Runtime, me: Identity, chosen: UserSettings) -> dict[str
         "search_memories": memory,
         "save_memory": memory,
         "use_skill": None if has_skills else "There is no skill to use yet. Add one, or switch one on.",
-        "run_python": await python.missing(app, me),
+        "run_python": for_python,
     }
 
 
-async def _missing_for_search(app: Runtime, me: Identity, wanted: str) -> str | None:
-    if await web.engine_for(app, me, wanted):
+async def _missing_for_search(session: AsyncSession, me: Identity, wanted: str) -> str | None:
+    if await web.engine_for(session, me, wanted):
         return None
     if wanted == "provider":
         return "You leave searching to the model's provider. Choose a search engine to use this tool."

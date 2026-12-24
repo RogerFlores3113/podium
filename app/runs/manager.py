@@ -11,6 +11,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from pydantic import BaseModel, Field
 from sqlalchemy import select, update
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth import Identity
 from app.db import now
@@ -233,17 +234,15 @@ class Run:
             settings=settings,
         )
         tools = await tools_for(scope)
-        shown = [id for message in self.path for id in file_ids(message.parts)]
+        can = {tool.name for tool in tools}
+        before = [part for message in self.path for part in message.parts]
         async with self.runtime.db.read() as session:
             project = await session.get(Project, chat.project_id) if chat.project_id else None
-            attached = await files.get_files(session, self.me.user_id, shown)
-            skills = await session.scalars(
-                select(Skill).where(Skill.user_id == self.me.user_id, Skill.enabled).order_by(Skill.name)
-            )
-            known = {skill.name: context.SkillText(skill.name, skill.description, skill.body) for skill in skills}
+            attached = await files.get_files(session, self.me.user_id, file_ids(before))
+            asked_for_one = any(part["type"] == "skill" for part in before)
+            known = await self._skills(session) if asked_for_one or "use_skill" in can else {}
             names = select(File.name).where(File.project_id == chat.project_id).order_by(File.created_at)
             project_files = list(await session.scalars(names)) if project else []
-        can = {tool.name for tool in tools}
 
         async def read(file: File, among: int) -> list[Block]:
             return await files.blocks_for(self.runtime, file, order.model, among)
@@ -261,12 +260,17 @@ class Run:
             turns=await context.turns_of(
                 self.path, attached, known, read, context.author_of(order.target, order.model)
             ),
-            before=[part for message in self.path for part in message.parts],
+            before=before,
             tools=tools,
             provider_search=provider_search,
             params=options.params,
             context_limit=options.context_limit,
         )
+
+    async def _skills(self, session: AsyncSession) -> dict[str, context.SkillText]:
+        wanted = select(Skill).where(Skill.user_id == self.me.user_id, Skill.enabled).order_by(Skill.name)
+        skills = await session.scalars(wanted)
+        return {skill.name: context.SkillText(skill.name, skill.description, skill.body) for skill in skills}
 
     def _provider_searches(self, order: _Order) -> bool:
         """Its own search is the better one, but not at the price of all other tools."""
@@ -449,14 +453,15 @@ class RunManager:
             path = await chats.branch(session, chat.id, wanted.parent_id)
             if wanted.parent_id and not path:
                 raise not_found("message")
+            added = []
             if wanted.message:
-                message = await self._new_message(session, me, chat, path, wanted, settings)
-                path = [*path, message]
+                added = [await self._new_message(session, me, chat, path, wanted, settings)]
             elif not path or path[-1].role != "user":
                 raise invalid("Only a message of yours can be answered again.")
+            path += added
             at = now()  # one time for all, which is how a browser finds those that belong side by side
             replies = [_placeholder(me, chat, path[-1], order, at) for order in orders]
-            await self._add_new(session, replies)
+            await self._add_new(session, added + replies)
             chat.leaf_id = replies[0].id
             chat.updated_at = now()
             chat.title = chat.title or chats.title_from(path[0].content or _file_names(path[0].parts))
@@ -468,9 +473,9 @@ class RunManager:
         return Run(self._runtime, me, chat, path, orders, replies, wanted.options, settings)
 
     async def _open_chat(self, session, me: Identity, wanted: NewRun) -> Conversation:
-        chat = None
-        if await session.get(Conversation, wanted.chat_id):
-            chat = await chats.get_chat(session, me.user_id, wanted.chat_id)
+        chat = await session.get(Conversation, wanted.chat_id)
+        if chat:
+            chats.check_owner(chat, me.user_id)
             if chat.leaf_id:
                 return chat
         if wanted.chat.project_id:
@@ -498,7 +503,7 @@ class RunManager:
         await files.bring_along(session, chat, attached.values())
         told = settings.memory and wanted.options.memory and not chat.temporary
         remembered = await memories.always_told(session, me.user_id) if told else []
-        message = Message(
+        return Message(
             id=wanted.message.id,
             conversation_id=chat.id,
             parent_id=path[-1].id if path else None,
@@ -510,8 +515,6 @@ class RunManager:
             context=context.current_context(_local_time(wanted.time_zone), remembered, path),
             created_at=now(),
         )
-        await self._add_new(session, [message])
-        return message
 
     async def _add_new(self, session, messages: list[Message]) -> None:
         if await session.scalar(select(Message.id).where(Message.id.in_([message.id for message in messages]))):

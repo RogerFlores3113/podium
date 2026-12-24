@@ -5,6 +5,8 @@ from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from typing import Literal
 
+from sqlalchemy.ext.asyncio import AsyncSession
+
 from app.auth import Identity
 from app.models import Conversation, File
 from app.providers.base import Image, Source
@@ -83,4 +85,4 @@ class ToolScope:
     settings: UserSettings
 
 
-ToolSource = Callable[[ToolScope], Awaitable[list[Tool]]]
+ToolSource = Callable[[ToolScope, AsyncSession], Awaitable[list[Tool]]]

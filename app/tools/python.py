@@ -12,6 +12,8 @@ from functools import partial
 from importlib.util import find_spec
 from typing import Any
 
+from sqlalchemy.ext.asyncio import AsyncSession
+
 from app.auth import Identity
 from app.errors import Problem
 from app.models import File
@@ -36,19 +38,18 @@ SHOWN = 20_000  # characters of them the model reads
 _COLOURS = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")
 
 
-async def offer(scope: ToolScope) -> list[Tool]:
-    if await missing(scope.runtime, scope.me):
+async def offer(scope: ToolScope, session: AsyncSession) -> list[Tool]:
+    if await missing(session, scope.me):
         return []
     return [ruled(scope, _runner(scope.me))]
 
 
-async def missing(runtime: Runtime, me: Identity) -> str | None:
+async def missing(session: AsyncSession, me: Identity) -> str | None:
     """What this person needs before Python can run."""
     if find_spec(PACKAGE) is None:
         return "Python runs at E2B, and the package for that is not installed. Install podium-chat[python] first."
-    async with runtime.db.read() as session:
-        if "e2b" in await keys.available(session, me):
-            return None
+    if "e2b" in await keys.available(session, me):
+        return None
     return "Python runs at E2B, not on this computer. Add a key for E2B first. You get one at e2b.dev."
 
 
