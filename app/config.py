@@ -1,6 +1,7 @@
 """Settings from the environment. Every default works on a personal computer."""
 
 import os
+from functools import lru_cache
 from pathlib import Path
 from typing import Literal
 
@@ -77,8 +78,22 @@ def environment_value(name: str) -> str:
 
     `KEY= # your key here` is how example files mark an empty value, but dotenv returns the comment.
     """
-    value = os.environ.get(name) or dotenv_values(ENV_FILE).get(name) or ""
+    value = os.environ.get(name) or _env_file().get(name) or ""
     return "" if value.startswith("#") else value.strip()
+
+
+def _env_file() -> dict[str, str | None]:
+    try:
+        about = ENV_FILE.stat()
+    except OSError:
+        return {}
+    return _read(ENV_FILE, about.st_mtime_ns, about.st_size)
+
+
+@lru_cache(maxsize=1)
+def _read(file: Path, _changed: int, _size: int) -> dict[str, str | None]:
+    """Again only after a change: it takes a millisecond, and every message asks for several variables."""
+    return dotenv_values(file)
 
 
 settings = Settings()

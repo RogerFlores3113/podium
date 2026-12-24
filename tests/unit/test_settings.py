@@ -57,6 +57,21 @@ def test_extra_host_names_are_a_comma_separated_list():
     assert make().allowed_hosts == []
 
 
+def test_the_env_file_is_read_again_only_after_it_has_changed(monkeypatch, tmp_path):
+    env_file = tmp_path / ".env"
+    env_file.write_text("GROQ_API_KEY=first\n")
+    monkeypatch.setattr(config, "ENV_FILE", env_file)
+    monkeypatch.delenv("GROQ_API_KEY", raising=False)
+    read, usual = [], config.dotenv_values
+    monkeypatch.setattr(config, "dotenv_values", lambda file: read.append(file) or usual(file))
+    assert [environment_value("GROQ_API_KEY") for _ in range(3)] == ["first"] * 3
+    assert len(read) == 1
+    env_file.write_text("GROQ_API_KEY=the second one\n")
+    assert environment_value("GROQ_API_KEY") == "the second one"
+    env_file.unlink()
+    assert environment_value("GROQ_API_KEY") == ""
+
+
 def test_a_key_is_found_in_the_environment_or_the_env_file(monkeypatch, tmp_path):
     env_file = tmp_path / ".env"
     env_file.write_text("GROQ_API_KEY=from-file\nMISTRAL_API_KEY= # add yours here\n")
