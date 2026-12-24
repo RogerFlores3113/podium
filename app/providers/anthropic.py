@@ -59,6 +59,7 @@ from app.providers.openai_chat import tool_schema
 
 ANTHROPIC = "api.anthropic.com"
 MAX_TOKENS = 16_000  # where nobody knows the limit of a model. The field has to be there.
+PICTURE_BYTES = 7_500_000  # 10 MB in base64, the most Anthropic takes. One that is larger would block the whole chat.
 BUDGET, LEAST_BUDGET = 16_000, 1_024  # tokens, for models that want a number instead of a level
 LEVELS = ("low", "medium", "high", "xhigh", "max")
 SAMPLING = {"temperature", "top_p", "top_k"}  # Anthropic refuses them for every model
@@ -377,10 +378,11 @@ def _content(blocks: list[Block], sees: bool, reads_pdfs: bool) -> list[dict]:
         match block:
             case Text(text):
                 content += [{"type": "text", "text": text}] if text.strip() else []
-            case Image(data, mime) if sees:
+            case Image(data, mime) if sees and len(data) <= PICTURE_BYTES:
                 content.append({"type": "image", "source": _base64(data, mime)})
             case Image():
-                content.append({"type": "text", "text": "[a picture, which this model cannot see]"})
+                why = "is too large for this model. A smaller copy would work" if sees else "this model cannot see"
+                content.append({"type": "text", "text": f"[a picture, which {why}]"})
             case Pdf(data, name) if reads_pdfs:
                 content.append({"type": "document", "title": name, "source": _base64(data, "application/pdf")})
             case Pdf(_, name, text):

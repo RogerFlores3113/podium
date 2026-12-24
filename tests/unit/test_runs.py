@@ -584,7 +584,7 @@ async def test_pictures_from_a_tool_are_shown_to_the_model_and_the_person(chat, 
     assert model.requests[1].turns[-1].steps[0].outcomes[0].blocks == seen
     await chat.say("And later?")
     later = model.requests[2].turns[1].steps[0].outcomes[0].blocks
-    assert later == [Text("a circle"), Text("[circle.png]"), Image(PNG, "image/png")]
+    assert later == seen, "else the provider would have to read the whole chat anew"
 
 
 async def test_a_tool_that_needs_a_yes_waits_for_it(chat, model, offer, runtime):

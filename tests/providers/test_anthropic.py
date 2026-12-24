@@ -497,6 +497,15 @@ async def test_pictures_and_pdfs_go_out_as_bare_base64(server, http):
     ]
 
 
+async def test_a_picture_that_anthropic_would_refuse_is_not_sent(server, http, monkeypatch):
+    """A tool can make one, and it stays in the chat. Every later question would be refused because of it."""
+    monkeypatch.setattr("app.providers.anthropic.PICTURE_BYTES", 4)
+    large = Image(b"\x89PNG and more", "image/png")
+    large_one, small_one, _ = blocks_of(await body_of(server, http, asking(user(large, PNG, "Look"))), "user")
+    assert (large_one["type"], small_one["type"]) == ("text", "image")
+    assert "too large" in large_one["text"]
+
+
 async def test_a_large_file_does_not_hold_up_the_other_chats(server, http, monkeypatch):
     def slow(_data: bytes) -> bytes:
         time.sleep(0.2)

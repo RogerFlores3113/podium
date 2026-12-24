@@ -9,7 +9,7 @@ from typing import Literal
 
 from app.models import McpServer
 from app.providers.base import Image, Source
-from app.services import files
+from app.services import extract, files
 from app.tools.base import ToolContext, ToolResult
 
 LONGEST_NAME = 64  # characters. Some providers refuse the whole request for a longer one.
@@ -109,6 +109,9 @@ async def result_of(raw: dict, context: ToolContext) -> ToolResult:
 async def _keep(result: ToolResult, context: ToolContext, name: str, mime: str, encoded: str) -> str:
     """Keeps a file with the chat, and gives the line that tells the model about it."""
     data = base64.b64decode(encoded)
+    kind, found = extract.recognise(data, name)
+    if "image" in (kind, files.kind_of(mime)):  # some servers call every picture a PNG
+        mime = found
     if "." not in name:
         name += ".wav" if mime == "audio/wav" else mimetypes.guess_extension(mime) or ""  # Python knows x-wav only
     file = await files.keep(context.runtime, context.user_id, context.chat_id, name[-200:], mime, data)

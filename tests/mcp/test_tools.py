@@ -149,6 +149,18 @@ async def test_a_picture_is_seen_by_the_model_and_kept_for_the_person(context):
     assert await kept(context, result) == [("picture.png", "image/png", "image")]
 
 
+async def test_a_picture_is_what_its_bytes_say_and_not_what_the_server_calls_it(context):
+    """Models refuse a picture under a wrong name, and with it the whole chat."""
+    wrong = {"type": "image", "data": PIXEL, "mimeType": "image/jpeg"}
+    broken = {"type": "image", "data": "bm90aGluZw==", "mimeType": "image/png"}
+    result = await tools.result_of({"content": [wrong, broken]}, context)
+    assert [picture.mime for picture in result.images] == ["image/png"]
+    assert [(mime, kind) for _, mime, kind in await kept(context, result)] == [
+        ("image/png", "image"),
+        ("text/plain", "text"),
+    ]
+
+
 async def test_what_the_model_cannot_see_is_kept_as_a_file(context):
     sound = {"type": "audio", "data": "UklGRg==", "mimeType": "audio/wav"}
     paper = {"uri": "file:///reports/2026.pdf", "mimeType": "application/pdf", "blob": "JVBERi0="}

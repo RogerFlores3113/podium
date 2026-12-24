@@ -14,6 +14,7 @@ from datetime import datetime
 from app.models import File, Message, Project
 from app.providers.base import (
     Block,
+    Image,
     ModelInfo,
     ReplyTurn,
     Step,
@@ -146,7 +147,9 @@ async def _steps(message: Message, files: dict[uuid.UUID, File], read: Reader, a
         blocks: list[Block] = [Text(UNFINISHED if part.get("output") is None else part["output"])]
         for about in part.get("files", []):
             if (file := files.get(uuid.UUID(str(about["file_id"])))) and file.kind == "image":
-                blocks += await read(file, 1)
+                seen = await read(file, 1)
+                # Without its name, as the model saw it right after the call. A file that is gone says so instead.
+                blocks += [block for block in seen if isinstance(block, Image)] or seen
         step.outcomes.append(ToolOutcome(call_id, part["name"], blocks, failed=part["status"] != "done"))
     if own:
         for number, replay in enumerate(own["steps"]):

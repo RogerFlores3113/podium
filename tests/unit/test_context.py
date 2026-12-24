@@ -107,7 +107,7 @@ async def test_tool_steps_come_back_as_calls_with_their_results():
     [_, turn] = await turns(user("draw"), message, files={picture.id: picture})
     first, second = turn.steps
     assert (first.text, first.calls[0].name, first.calls[0].input) == ("First.", "draw", {"x": 1})
-    assert first.outcomes[0].blocks == [Text("drawn"), Text("[chart.png, one of 1]"), Image(b"png", "image/png")]
+    assert first.outcomes[0].blocks == [Text("drawn"), Image(b"png", "image/png")]
     assert not first.outcomes[0].failed and second.outcomes[0].failed
     assert first.calls[0].id == first.outcomes[0].call_id != second.calls[0].id
 
