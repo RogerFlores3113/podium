@@ -33,11 +33,13 @@ from app.providers.base import (
 from app.runs.manager import NewChat, NewMessage, NewReply, NewRun, RunOptions
 from app.runs.parts import MessageOut
 from app.runs.reply import MAX_RESULT
+from app.services import files
 from app.services.user_settings import ModelRef
 from app.tools.base import Tool, ToolFailed, ToolResult
 from tests.fakes.scripted import ScriptedAdapter
 
 ME = Identity("local")
+PNG = b"\x89PNG\r\n\x1a\n" + bytes(20)
 
 
 @pytest.fixture
@@ -448,11 +450,19 @@ async def test_a_very_long_result_is_cut_and_says_so(chat, model, offer):
     assert output.endswith("[Cut here: 5 more characters]")
 
 
-async def test_pictures_from_a_tool_are_shown_to_the_model(chat, model, offer):
-    offer(tool("draw", ToolResult("a circle", images=[Image(b"png", "image/png")])))
+async def test_pictures_from_a_tool_are_shown_to_the_model_and_the_person(chat, model, offer, runtime):
+    circle = await files.add(runtime, "local", "circle.png", PNG)
+    offer(tool("draw", ToolResult("a circle", images=[Image(PNG, "image/png")], files=[circle])))
     will_call(model, "draw")
-    await chat.say("Go")
-    assert model.requests[1].turns[-1].steps[0].outcomes[0].blocks[1] == Image(b"png", "image/png")
+    part = (await chat.say("Go"))["parts"][0]
+    assert [(file["file_id"], file["name"], file["kind"]) for file in part["files"]] == [
+        (str(circle.id), "circle.png", "image")
+    ]
+    seen = [Text("a circle"), Image(PNG, "image/png")]
+    assert model.requests[1].turns[-1].steps[0].outcomes[0].blocks == seen
+    await chat.say("And later?")
+    later = model.requests[2].turns[1].steps[0].outcomes[0].blocks
+    assert later == [Text("a circle"), Text("[circle.png]"), Image(PNG, "image/png")]
 
 
 async def test_a_tool_that_needs_a_yes_waits_for_it(chat, model, offer, runtime):
@@ -747,6 +757,23 @@ async def with_model_names(runtime) -> None:
 async def title_of(runtime, chat) -> str:
     async with runtime.db.read() as session:
         return (await session.get(Conversation, chat.id)).title
+
+
+async def test_a_file_that_came_before_the_first_message_does_not_decide_what_the_chat_is(runtime, ref, model):
+    async with runtime.db.write() as session:
+        project = Project(user_id="local", name="Bread")
+        session.add(project)
+    chat = Chat(runtime, ref, project_id=project.id, temporary=True)
+    file = await files.add(runtime, "local", "notes.txt", b"Rye", chat_id=chat.id)
+    await chat.say("What is in it?", parts=[{"type": "file", "file_id": str(file.id)}])
+    async with runtime.db.read() as session:
+        saved = await session.get(Conversation, chat.id)
+        assert (saved.project_id, saved.temporary) == (project.id, True)
+    assert "Rye" in model.requests[0].turns[0].blocks[0].text
+    chat.new = NewChat()
+    await chat.say("And now?")
+    async with runtime.db.read() as session:
+        assert (await session.get(Conversation, chat.id)).temporary, "only the first message says what a chat is"
 
 
 async def test_a_chat_is_named_by_its_first_words_and_then_by_the_model(chat, model, runtime):

@@ -36,8 +36,8 @@ def reply(*parts, **values) -> Message:
 
 
 async def turns(*path, files=None, skills=None, author="me"):
-    async def read(file):
-        return [Text(f"[{file.name}]"), Image(b"png", "image/png")]
+    async def read(file, among):
+        return [Text(f"[{file.name}, one of {among}]"), Image(b"png", "image/png")]
 
     return await turns_of(list(path), files or {}, skills or {}, read, author)
 
@@ -75,7 +75,7 @@ async def test_a_picture_without_a_word_adds_no_empty_text():
     file = File(id=new_id(), name="cat.png", kind="image")
     part = {"type": "file", "file_id": str(file.id), "name": "cat.png"}
     [turn] = await turns(user(part), files={file.id: file})
-    assert turn.blocks == [Text("[cat.png]"), Image(b"png", "image/png")]
+    assert turn.blocks == [Text("[cat.png, one of 1]"), Image(b"png", "image/png")]
 
 
 async def test_a_deleted_file_leaves_its_name():
@@ -102,11 +102,11 @@ async def test_tool_steps_come_back_as_calls_with_their_results():
     picture = File(id=new_id(), name="chart.png", kind="image")
     call = {"type": "tool", "id": "call_0", "name": "draw", "input": {"x": 1}, "status": "done", "output": "drawn"}
     failed = call | {"status": "error", "output": "no ink", "step": 1}
-    message = reply("First.", call | {"step": 0, "files": [str(picture.id)]}, failed)
+    message = reply("First.", call | {"step": 0, "files": [{"file_id": str(picture.id)}]}, failed)
     [_, turn] = await turns(user("draw"), message, files={picture.id: picture})
     first, second = turn.steps
     assert (first.text, first.calls[0].name, first.calls[0].input) == ("First.", "draw", {"x": 1})
-    assert first.outcomes[0].blocks == [Text("drawn"), Text("[chart.png]"), Image(b"png", "image/png")]
+    assert first.outcomes[0].blocks == [Text("drawn"), Text("[chart.png, one of 1]"), Image(b"png", "image/png")]
     assert not first.outcomes[0].failed and second.outcomes[0].failed
     assert first.calls[0].id == first.outcomes[0].call_id != second.calls[0].id
 

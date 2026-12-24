@@ -24,7 +24,8 @@ from app.db import Database
 from app.errors import Problem, signed_out
 from app.models import LOCAL_USER, User
 
-SESSION_SECONDS = 400 * 24 * 3600
+DAY = 24 * 3600
+SESSION_SECONDS = 400 * DAY
 GUEST = "guest_"
 
 

@@ -247,7 +247,7 @@ class Reply:
             progress=None,
             output=text,
             data=result.data,
-            files=[str(file_id) for file_id in result.files],
+            files=[files.as_part(file) for file in result.files],
             sources=[{"url": source.url, "title": source.title} for source in result.sources],
             ms=ms,
         )

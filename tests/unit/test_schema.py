@@ -225,7 +225,8 @@ async def test_old_files_and_memories_keep_their_vectors(carried_over):
         file = await session.get(models.File, DOCUMENT)
         chunks = list(await session.scalars(select(models.Chunk).order_by(models.Chunk.chunk_index)))
         memory = await session.get(models.Memory, MEMORY)
-    assert (file.name, file.kind, file.status, file.page_count) == ("lease.pdf", "pdf", "ready", 3)
+    assert (file.name, file.kind, file.page_count) == ("lease.pdf", "pdf", 3)
+    assert file.status == "processing", "nobody kept its text, so it is read again"
     assert [chunk.content for chunk in chunks] == ["The notice period is sixty days.", "Pets need consent."]
     assert {chunk.embedding for chunk in chunks} == {memory.embedding} == {expected}
     assert chunks[0].embedding_model == memory.embedding_model == "openai/text-embedding-3-small"

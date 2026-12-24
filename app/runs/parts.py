@@ -32,6 +32,15 @@ class Link(BaseModel):
     title: str = ""
 
 
+class FilePart(BaseModel):
+    type: Literal["file"] = "file"
+    file_id: uuid.UUID
+    name: str = ""
+    mime: str = ""
+    kind: str = "other"  # image | pdf | text | audio | other
+    size: int = 0
+
+
 ToolStatus = Literal["pending", "approval", "running", "done", "error", "denied", "stopped"]
 
 
@@ -49,19 +58,10 @@ class ToolPart(BaseModel):
     progress: str | None = None
     output: str | None = None
     data: dict | None = None
-    files: list[uuid.UUID] = []
+    files: list[FilePart] = []  # that the tool made
     sources: list[Link] = []
     ms: int | None = None
     step: int = 0
-
-
-class FilePart(BaseModel):
-    type: Literal["file"] = "file"
-    file_id: uuid.UUID
-    name: str = ""
-    mime: str = ""
-    kind: str = "other"  # image | pdf | text | audio | other
-    size: int = 0
 
 
 class QuotePart(BaseModel):
@@ -110,6 +110,12 @@ Part = Annotated[
 ]
 UserPart = Annotated[TextPart | FilePart | QuotePart | SkillPart, Field(discriminator="type")]
 _ANY_PART = TypeAdapter(Part)
+
+
+def file_ids(parts: list[dict]) -> list[uuid.UUID]:
+    """Every file these parts show: what a person added and what a tool made."""
+    shown = [about for part in parts for about in (part, *(part.get("files") or []))]
+    return [uuid.UUID(str(about["file_id"])) for about in shown if about.get("file_id")]
 
 
 def complete(part: dict) -> dict:

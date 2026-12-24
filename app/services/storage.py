@@ -77,7 +77,10 @@ class S3Storage:
         await asyncio.to_thread(self.client.delete_object, Bucket=self.bucket, Key=path)
 
     def _read(self, path: str) -> bytes:
-        return self.client.get_object(Bucket=self.bucket, Key=path)["Body"].read()
+        try:
+            return self.client.get_object(Bucket=self.bucket, Key=path)["Body"].read()
+        except self.client.exceptions.NoSuchKey as error:
+            raise FileNotFoundError(path) from error
 
 
 def make_storage(data_dir: Path) -> Storage:

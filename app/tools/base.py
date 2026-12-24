@@ -6,7 +6,7 @@ from dataclasses import dataclass, field
 from typing import Literal
 
 from app.auth import Identity
-from app.models import Conversation
+from app.models import Conversation, File
 from app.providers.base import Image, Source
 from app.runtime import Runtime
 from app.services.user_settings import UserSettings
@@ -31,7 +31,7 @@ class ToolResult:
     text: str  # what the model reads
     images: list[Image] = field(default_factory=list)  # what the model sees
     sources: list[Source] = field(default_factory=list)
-    files: list[uuid.UUID] = field(default_factory=list)  # files the tool made, kept with the chat
+    files: list[File] = field(default_factory=list)  # that the tool made, kept with the chat
     data: dict | None = None  # for the interface only
     failed: bool = False
 

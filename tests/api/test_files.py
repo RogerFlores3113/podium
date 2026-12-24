@@ -1,0 +1,285 @@
+"""The routes for files: uploads with limits, and contents that cannot do anything in a browser."""
+
+import asyncio
+import uuid
+
+import pytest
+from sqlalchemy import select
+
+from app import appkey
+from app.config import settings
+from app.db import new_id
+from app.models import Conversation, File, Message, Project
+from app.services import extract, files
+
+PNG = b"\x89PNG\r\n\x1a\n" + bytes(20)
+FIELDS = {
+    *("id", "name", "mime", "kind", "size", "status", "error", "page_count", "tokens"),
+    *("chat_id", "project_id", "created_at"),
+}
+
+
+async def add(client, name="notes.txt", data=b"Hello there.", **place) -> dict:
+    answer = await client.post("/api/files", files={"file": (name, data)}, data=place)
+    assert answer.status_code == 200, answer.text
+    return answer.json()
+
+
+async def save(runtime, row):
+    async with runtime.db.write() as session:
+        session.add(row)
+    return row
+
+
+@pytest.fixture
+async def key(client) -> str:
+    return (await client.get("/api/me")).json()["files_key"]
+
+
+@pytest.fixture
+async def of_another(runtime) -> File:
+    path = await runtime.storage.put("other", b"secret")
+    return await save(runtime, File(user_id="other", name="secret.txt", storage_path=path, status="ready", text="s"))
+
+
+# ---- adding ----
+
+
+async def test_a_small_text_comes_back_ready(client):
+    file = await add(client)
+    assert set(file) == FIELDS
+    assert (file["name"], file["kind"], file["mime"], file["size"]) == ("notes.txt", "text", "text/plain", 12)
+    assert (file["status"], file["error"], file["tokens"]) == ("ready", None, 3)
+    assert (file["chat_id"], file["project_id"]) == (None, None)
+
+
+async def test_a_file_that_takes_long_comes_back_while_it_is_read(client, monkeypatch):
+    hold = asyncio.Event()
+
+    async def slow(_data, _name):
+        await hold.wait()
+
+    monkeypatch.setattr(extract, "extract", slow)
+    monkeypatch.setattr("app.api.files.PATIENCE", 0.01)
+    file = await add(client)
+    assert (file["status"], file["tokens"]) == ("processing", None)
+
+
+async def test_a_broken_file_is_added_with_a_sentence_about_it(client):
+    file = await add(client, "report.pdf", b"This is no PDF.")
+    assert file["status"] == "error"
+    assert "not one" in file["error"]
+
+
+async def test_a_file_opens_a_chat_that_does_not_exist_yet(client, runtime):
+    chat_id = str(new_id())
+    assert (await add(client, chat_id=chat_id))["chat_id"] == chat_id
+    async with runtime.db.read() as session:
+        assert (await session.get(Conversation, uuid.UUID(chat_id))).user_id == "local"
+
+
+async def test_a_file_goes_into_a_project(client, runtime):
+    project = await save(runtime, Project(user_id="local", name="P"))
+    file = await add(client, project_id=str(project.id))
+    assert file["project_id"] == str(project.id)
+    listed = (await client.get("/api/files", params={"project_id": str(project.id)})).json()
+    assert [one["id"] for one in listed] == [file["id"]]
+    assert (await client.get("/api/files")).json() == []
+
+
+async def test_a_file_too_large_is_refused_and_nothing_stays(client, runtime, monkeypatch):
+    monkeypatch.setattr(files, "MOST_LOCAL", 1_000_000)
+    for size in (1_000_001, 3_000_000):
+        answer = await client.post("/api/files", files={"file": ("a.txt", b"x" * size)})
+        assert answer.status_code == 413
+        assert "larger than 1 MB" in answer.json()["error"]["message"]
+    assert (await add(client, data=b"x" * 1_000_000))["size"] == 1_000_000
+    async with runtime.db.read() as session:
+        assert len(list(await session.scalars(select(File.id)))) == 1
+
+
+async def test_a_form_that_makes_no_sense_is_refused(client):
+    both = {"chat_id": str(new_id()), "project_id": str(new_id())}
+    file = {"file": ("a.txt", b"x")}
+    wrong = [
+        {"files": file, "data": both},
+        {"files": file, "data": {"chat_id": "7"}},
+        {"files": {"other": ("a.txt", b"x")}},
+        {"files": {"file": (None, "only words")}},
+        {"files": {"file": ("a.txt", b"")}},
+        {"json": {"file": "x"}},
+        {},
+        {"content": b"--x", "headers": {"Content-Type": "multipart/form-data; boundary=y"}},
+    ]
+    for form in wrong:
+        answer = await client.post("/api/files", **form)
+        assert (answer.status_code, answer.json()["error"]["kind"]) == (422, "invalid"), form
+
+
+# ---- looking and changing ----
+
+
+async def test_the_library_lists_its_files_newest_first(client):
+    for name in ("a.txt", "b.txt"):
+        await add(client, name)
+    await add(client, "in-a-chat.txt", chat_id=str(new_id()))
+    assert [file["name"] for file in (await client.get("/api/files")).json()] == ["b.txt", "a.txt"]
+
+
+async def test_one_file_can_be_looked_at_renamed_and_moved(client, runtime):
+    project = await save(runtime, Project(user_id="local", name="P"))
+    file = await add(client)
+    address = f"/api/files/{file['id']}"
+    assert (await client.get(address)).json() == file
+    changed = (await client.patch(address, json={"name": "b.txt", "project_id": str(project.id)})).json()
+    assert (changed["name"], changed["project_id"]) == ("b.txt", str(project.id))
+    assert (await client.patch(address, json={"name": "c.txt"})).json()["project_id"] == str(project.id)
+    assert (await client.patch(address, json={"project_id": None})).json()["project_id"] is None
+    assert (await client.patch(address, json={"name": " "})).status_code == 422
+
+
+async def test_a_deleted_file_is_gone(client, key):
+    file = await add(client)
+    address = f"/api/files/{file['id']}"
+    assert (await client.delete(address)).status_code == 204
+    for path in ("", "/text", f"/content?key={key}"):
+        assert (await client.get(address + path)).status_code == 404
+    assert (await client.delete(address)).status_code == 404
+
+
+async def test_a_file_taken_out_of_a_message_goes_unless_a_message_shows_it(client, runtime):
+    chat = Conversation(user_id="local")
+    await save(runtime, chat)
+    sent, unsent = [await add(client, f"{name}.txt", chat_id=str(chat.id)) for name in ("sent", "unsent")]
+    kept = await add(client, "library.txt")
+    parts = [{"type": "file", "file_id": sent["id"]}]
+    await save(runtime, Message(conversation_id=chat.id, user_id="local", role="user", parts=parts, content=""))
+    for file in (sent, unsent, kept):
+        assert (await client.delete(f"/api/files/{file['id']}?unsent=true")).status_code == 204
+    left = {
+        name: (await client.get(f"/api/files/{file['id']}")).status_code
+        for name, file in {"sent": sent, "unsent": unsent, "kept": kept}.items()
+    }
+    assert left == {"sent": 200, "unsent": 404, "kept": 200}
+
+
+async def test_the_text_comes_with_its_pages(client, runtime):
+    file = await add(client)
+    assert (await client.get(f"/api/files/{file['id']}/text")).json() == {"text": "Hello there.", "pages": None}
+    about = {"storage_path": "x", "status": "ready", "text": "One.\fTwo.", "page_count": 2}
+    pdf = await save(runtime, File(user_id="local", name="a.pdf", **about))
+    assert (await client.get(f"/api/files/{pdf.id}/text")).json()["pages"] == ["One.", "Two."]
+    picture = await add(client, "a.png", PNG)
+    assert (await client.get(f"/api/files/{picture['id']}/text")).json() == {"text": "", "pages": None}
+
+
+# ---- contents ----
+
+
+async def content(client, key, name, data, **headers):
+    file = await add(client, name, data)
+    return await client.get(f"/api/files/{file['id']}/content", params={"key": key}, headers=headers)
+
+
+async def test_a_picture_is_shown_and_kept_by_the_browser(client, key):
+    answer = await content(client, key, "cat.png", PNG)
+    assert (answer.status_code, answer.content, answer.headers["content-type"]) == (200, PNG, "image/png")
+    assert answer.headers["content-disposition"].startswith("inline")
+    assert answer.headers["cache-control"] == "private, max-age=31536000, immutable"
+    assert answer.headers["x-content-type-options"] == "nosniff"
+
+
+@pytest.mark.parametrize("name", ["page.html", "drawing.svg", "data.xml", "code.js"])
+async def test_what_could_run_is_only_downloaded(client, key, name):
+    answer = await content(client, key, name, b"<html><script>alert(1)</script></html>")
+    assert answer.headers["content-disposition"].startswith("attachment")
+    assert "default-src 'none'" in answer.headers["content-security-policy"]
+    assert "sandbox" in answer.headers["content-security-policy"]
+
+
+async def test_a_name_cannot_add_a_header(client, key):
+    answer = await content(client, key, 'Über "x"\r\nSet-Cookie: a.zip', b"\0\1\2")
+    assert "set-cookie" not in answer.headers
+    assert answer.headers["content-disposition"].startswith("attachment; filename*=utf-8''")
+
+
+async def test_a_part_of_a_file_can_be_asked_for(client, key):
+    answer = await content(client, key, "a.txt", b"0123456789", Range="bytes=2-4")
+    assert (answer.status_code, answer.content) == (206, b"234")
+    assert answer.headers["content-range"] == "bytes 2-4/10"
+    assert (await content(client, key, "a.txt", b"0123456789", Range="bytes=20-")).status_code == 416
+
+
+async def test_contents_from_another_storage_come_the_same_way(client, runtime, key, monkeypatch, tmp_path):
+    class Elsewhere:
+        contents = {}
+
+        async def put(self, _user_id, data):
+            self.contents["x"] = data
+            return "x"
+
+        async def get(self, path):
+            return self.contents[path]
+
+    monkeypatch.setattr("tempfile.tempdir", str(tmp_path / "copies"))
+    (tmp_path / "copies").mkdir()
+    monkeypatch.setattr(runtime, "storage", Elsewhere())
+    answer = await content(client, key, "a.txt", b"0123456789", Range="bytes=2-4")
+    assert (answer.status_code, answer.content) == (206, b"234")
+    assert list((tmp_path / "copies").iterdir()) == []
+
+
+async def test_contents_that_are_missing_say_so(client, runtime, key):
+    file = await save(runtime, File(user_id="local", name="a.txt", storage_path="aa/gone", status="ready"))
+    answer = await client.get(f"/api/files/{file.id}/content", params={"key": key})
+    assert (answer.status_code, answer.json()["error"]["message"]) == (404, files.GONE)
+
+
+async def test_only_a_hosted_podium_shows_pictures_to_its_interface_on_another_host(client, key, monkeypatch):
+    file = await add(client, "cat.png", PNG)
+    address = f"/api/files/{file['id']}/content?key={key}"
+    assert (await client.get(address)).headers["cross-origin-resource-policy"] == "same-origin"
+    monkeypatch.setattr(settings, "podium_mode", "hosted")
+    assert (await client.get(address)).headers["cross-origin-resource-policy"] == "cross-origin"
+
+
+# ---- who may ----
+
+
+async def test_somebody_who_is_not_signed_in_gets_nothing(visitor, runtime):
+    file = await save(runtime, File(user_id="local", name="a.txt", storage_path="x", status="ready"))
+    one = f"/api/files/{file.id}"
+    for method, path in (
+        *(("POST", "/api/files"), ("GET", "/api/files"), ("GET", one), ("PATCH", one), ("DELETE", one)),
+        *(("GET", f"{one}/text"), ("GET", f"{one}/content"), ("GET", f"{one}/content?key=a.b")),
+        ("GET", f"{one}/content?key={appkey.sign('launch', {'user': 'local'}, 60)}"),
+        ("GET", f"{one}/content?key={appkey.sign('files', {'user': 'local'}, -1)}"),
+    ):
+        assert (await visitor.request(method, path)).status_code == 401, (method, path)
+
+
+async def test_the_files_of_somebody_else_do_not_exist(client, runtime, key, of_another):
+    one = f"/api/files/{of_another.id}"
+    chat = await save(runtime, Conversation(user_id="other"))
+    project = await save(runtime, Project(user_id="other", name="P"))
+    answers = [
+        await client.get(one),
+        await client.patch(one, json={"name": "mine"}),
+        await client.delete(one),
+        await client.get(f"{one}/text"),
+        await client.get(f"{one}/content?key={key}"),
+        await client.get(f"/api/files?project_id={project.id}"),
+        await client.post("/api/files", files={"file": ("a", b"x")}, data={"chat_id": str(chat.id)}),
+        await client.post("/api/files", files={"file": ("a", b"x")}, data={"project_id": str(project.id)}),
+    ]
+    assert [answer.status_code for answer in answers] == [404] * 8
+    assert (await client.get("/api/files")).json() == []
+    async with runtime.db.read() as session:
+        assert (await session.get(File, of_another.id)).name == "secret.txt"
+
+
+async def test_a_file_does_not_move_into_the_project_of_somebody_else(client, runtime):
+    project = await save(runtime, Project(user_id="other", name="P"))
+    file = await add(client)
+    answer = await client.patch(f"/api/files/{file['id']}", json={"project_id": str(project.id)})
+    assert answer.status_code == 404

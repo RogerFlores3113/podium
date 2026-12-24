@@ -3,6 +3,7 @@
 import pytest
 
 from app import appkey
+from app.api.session import _files_key
 from app.config import settings
 from app.launch import new_launch_code
 
@@ -31,6 +32,23 @@ async def test_me_has_everything_the_interface_starts_with(client):
     assert me["abilities"] == {"connections": True, "mcp_programs": True, "modules": True}
     assert me["settings"]["memory"] is True
     assert appkey.verify("files", me["files_key"])["user"] == "local"
+
+
+@pytest.mark.parametrize(("mode", "days"), [("local", 400), ("hosted", 7)])
+async def test_the_key_for_pictures_stays_the_same_all_day(client, monkeypatch, mode, days):
+    monkeypatch.setattr(settings, "podium_mode", mode)
+    day = 24 * 3600
+    morning = 20_811 * day + 60
+    monkeypatch.setattr("time.time", lambda: morning)
+    key = _files_key("ann")
+    monkeypatch.setattr("time.time", lambda: morning + day - 120)
+    assert _files_key("ann") == key != _files_key("bob")
+    monkeypatch.setattr("time.time", lambda: morning + day)
+    assert _files_key("ann") != key
+    monkeypatch.setattr("time.time", lambda: morning + (days - 1) * day)
+    assert appkey.verify("files", key)["user"] == "ann"
+    monkeypatch.setattr("time.time", lambda: morning + days * day)
+    assert appkey.verify("files", key) is None
 
 
 async def test_a_change_of_settings_keeps_the_rest(client):

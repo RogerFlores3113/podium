@@ -11,6 +11,7 @@ from sqlalchemy.orm import aliased
 from app.db import new_id
 from app.errors import not_found
 from app.models import Chunk, Conversation, File, Message
+from app.runs.parts import file_ids
 
 
 class ChatOut(BaseModel):
@@ -101,11 +102,11 @@ async def copy_branch(session: AsyncSession, chat: Conversation, path: list[Mess
 
 async def _copy_files(session: AsyncSession, old_chat: uuid.UUID, new_chat: uuid.UUID, path: list[Message]) -> dict:
     """New rows for the chat's own files. The contents are shared, so this costs no room."""
-    used = {id for message in path for part in message.parts for id in _file_ids(part)}
+    used = {id for message in path for id in file_ids(message.parts)}
     rows = await session.scalars(select(File).where(File.conversation_id == old_chat))
     copies = {}
     for file in list(rows):
-        if str(file.id) not in used:
+        if file.id not in used:
             continue
         values = {column.key: getattr(file, column.key) for column in File.__table__.columns}
         copy = File(**values | {"id": new_id(), "conversation_id": new_chat})
@@ -118,13 +119,9 @@ async def _copy_files(session: AsyncSession, old_chat: uuid.UUID, new_chat: uuid
     return copies
 
 
-def _file_ids(part: dict) -> list[str]:
-    return [str(id) for id in (*(part.get("files") or []), part.get("file_id")) if id]
-
-
 def _with_new_files(part: dict, copies: dict[str, str]) -> dict:
     if part.get("file_id"):
         return part | {"file_id": copies.get(str(part["file_id"]), part["file_id"])}
     if part.get("files"):
-        return part | {"files": [copies.get(str(id), id) for id in part["files"]]}
+        return part | {"files": [_with_new_files(file, copies) for file in part["files"]]}
     return part

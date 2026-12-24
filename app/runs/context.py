@@ -82,7 +82,7 @@ def author_of(target: Target, model: ModelInfo) -> str:
     return f"{target.id}/{model.id}"
 
 
-Reader = Callable[[File], Awaitable[list[Block]]]
+Reader = Callable[[File, int], Awaitable[list[Block]]]  # with the number of files in the same message
 
 
 async def turns_of(
@@ -108,11 +108,12 @@ async def _user_blocks(
 ) -> list[Block]:
     attached: list[Block] = []
     written: list[str] = []
+    among = sum(part["type"] == "file" for part in message.parts)
     for part in message.parts:
         match part["type"]:
             case "file":
                 file = files.get(uuid.UUID(str(part["file_id"])))
-                attached += await read(file) if file else [Text(f"[{part['name']}: this file was deleted]")]
+                attached += await read(file, among) if file else [Text(f"[{part['name']}: this file was deleted]")]
             case "skill" if skill := skills.get(part["name"]):
                 attached.append(Text(f'<skill name="{skill.name}">\n{skill.body}\n</skill>'))
             case "quote":
@@ -139,9 +140,9 @@ async def _steps(message: Message, files: dict[uuid.UUID, File], read: Reader, a
         call_id = part["id"] if own else f"call_{message.id.hex[:12]}_{index}"
         step.calls.append(ToolCall(call_id, part["name"], part["input"]))
         blocks: list[Block] = [Text(part.get("output") or UNFINISHED)]
-        for file_id in part.get("files", []):
-            if (file := files.get(uuid.UUID(str(file_id)))) and file.kind == "image":
-                blocks += await read(file)
+        for about in part.get("files", []):
+            if (file := files.get(uuid.UUID(str(about["file_id"])))) and file.kind == "image":
+                blocks += await read(file, 1)
         step.outcomes.append(ToolOutcome(call_id, part["name"], blocks, failed=part["status"] != "done"))
     if own:
         for number, replay in enumerate(own["steps"]):

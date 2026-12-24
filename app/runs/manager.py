@@ -16,14 +16,14 @@ from app.auth import Identity
 from app.db import now
 from app.errors import Problem, invalid, not_found
 from app.models import Conversation, File, Message, Project, Skill
-from app.providers.base import ModelInfo, Target
+from app.providers.base import Block, ModelInfo, Target
 from app.runs import context
 from app.runs.feed import Feed
-from app.runs.parts import UserPart, message_out, plain_text
+from app.runs.parts import UserPart, file_ids, message_out, plain_text
 from app.runs.reply import Brief, Reply
 from app.runs.titles import title_for
 from app.runtime import Runtime
-from app.services import chats, connections, files, memories, user_settings
+from app.services import chats, connections, files, memories, projects, user_settings
 from app.services.user_settings import ModelRef, UserSettings
 from app.tools import tools_for
 from app.tools.base import Tool, ToolScope
@@ -211,10 +211,10 @@ class Run:
             settings=settings,
         )
         tools = await tools_for(scope)
-        file_ids = [uuid.UUID(str(id)) for message in self.path for id in _file_ids(message.parts)]
+        shown = [id for message in self.path for id in file_ids(message.parts)]
         async with self.runtime.db.read() as session:
             project = await session.get(Project, chat.project_id) if chat.project_id else None
-            attached = await files.get_files(session, self.me.user_id, file_ids)
+            attached = await files.get_files(session, self.me.user_id, shown)
             skills = await session.scalars(
                 select(Skill).where(Skill.user_id == self.me.user_id, Skill.enabled).order_by(Skill.name)
             )
@@ -223,8 +223,8 @@ class Run:
             project_files = list(await session.scalars(names)) if project else []
         can = {tool.name for tool in tools}
 
-        async def read(file):
-            return await files.blocks_for(self.runtime, file, order.model)
+        async def read(file: File, among: int) -> list[Block]:
+            return await files.blocks_for(self.runtime, file, order.model, among)
 
         return Brief(
             target=order.target,
@@ -298,10 +298,6 @@ class Run:
 
 
 _MADE = ("parts", "content", "status", "usage", "error", "replay", "finished_at")
-
-
-def _file_ids(parts: list[dict]) -> list:
-    return [id for part in parts for id in (part.get("files") or [part.get("file_id")]) if id]
 
 
 class RunManager:
@@ -409,21 +405,19 @@ class RunManager:
         return Run(self._runtime, me, chat, path, orders, replies, wanted.options, settings)
 
     async def _open_chat(self, session, me: Identity, wanted: NewRun) -> Conversation:
+        chat = None
         if await session.get(Conversation, wanted.chat_id):
-            return await chats.get_chat(session, me.user_id, wanted.chat_id)
-        project_id = wanted.chat.project_id
-        if project_id:
-            project = await session.get(Project, project_id)
-            if project is None or project.user_id != me.user_id:
-                raise not_found("project")
-        chat = Conversation(
-            id=wanted.chat_id,
-            user_id=me.user_id,
-            project_id=project_id,
-            temporary=wanted.chat.temporary,
-            settings={},
-        )
-        session.add(chat)
+            chat = await chats.get_chat(session, me.user_id, wanted.chat_id)
+            if chat.leaf_id:
+                return chat
+        if wanted.chat.project_id:
+            await projects.get_project(session, me.user_id, wanted.chat.project_id)
+        if chat is None:
+            chat = Conversation(id=wanted.chat_id, user_id=me.user_id, settings={})
+            session.add(chat)
+        # Also for one that a file has made before the first message: it knew nothing of these.
+        chat.project_id = wanted.chat.project_id
+        chat.temporary = wanted.chat.temporary
         await session.flush()
         return chat
 
@@ -431,7 +425,7 @@ class RunManager:
         self, session, me: Identity, chat: Conversation, path: list[Message], wanted: NewRun, settings: UserSettings
     ) -> Message:
         parts = [part.model_dump(mode="json") for part in wanted.message.parts]
-        attached = await files.get_files(session, me.user_id, [uuid.UUID(id) for id in _file_ids(parts)])
+        attached = await files.get_files(session, me.user_id, file_ids(parts))
         for index, part in enumerate(parts):
             if part["type"] == "file":
                 file = attached.get(uuid.UUID(part["file_id"]))

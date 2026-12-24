@@ -268,9 +268,10 @@ def _move_documents() -> None:
     )
     for column in ("user_id", "conversation_id", "project_id", "storage_path"):
         op.create_index(f"ix_files_{column}", "files", [column])
+    # All of them are read again, because until now nobody kept their text.
     op.execute(
         "INSERT INTO files (id, user_id, name, mime, kind, storage_path, status, page_count, created_at) "
-        "SELECT id, user_id, filename, 'application/pdf', 'pdf', storage_path, status, page_count, created_at "
+        "SELECT id, user_id, filename, 'application/pdf', 'pdf', storage_path, 'processing', page_count, created_at "
         "FROM documents"
     )
 

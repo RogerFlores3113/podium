@@ -1,5 +1,6 @@
 """Signing in, and the check that tells this Podium apart from another program on the same port."""
 
+import time
 from importlib.metadata import version
 from typing import Literal
 
@@ -9,7 +10,7 @@ from sqlalchemy import text
 
 from app import appkey
 from app.api.deps import App, Me
-from app.auth import SESSION_SECONDS, new_guest
+from app.auth import DAY, SESSION_SECONDS, new_guest
 from app.config import settings
 from app.errors import Problem
 from app.launch import health_proof
@@ -92,9 +93,16 @@ async def me(app: App, me: Me) -> MeOut:
         user_id=me.user_id,
         guest=me.guest,
         settings=chosen,
-        files_key=appkey.sign("files", {"user": me.user_id}, SESSION_SECONDS),
+        files_key=_files_key(me.user_id),
         abilities=Abilities(connections=not me.guest, mcp_programs=not settings.hosted, modules=not settings.hosted),
     )
+
+
+def _files_key(user_id: str) -> str:
+    """The same all day, so that a browser finds the pictures it has loaded before. On a server it ends sooner,
+    because addresses end up in the logs of whatever stands in between."""
+    today = time.time() // DAY * DAY
+    return appkey.sign("files", {"user": user_id}, 7 * DAY if settings.hosted else SESSION_SECONDS, since=today)
 
 
 @router.get("/health")

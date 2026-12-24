@@ -84,9 +84,11 @@ def _decode(text: str) -> bytes:
     return base64.urlsafe_b64decode(text + "=" * (-len(text) % 4))
 
 
-def sign(purpose: str, payload: dict, seconds: float) -> str:
-    """A token that proves this install issued `payload` for `purpose`, for a limited time."""
-    body = _encode(json.dumps({**payload, "exp": time.time() + seconds}, separators=(",", ":")).encode())
+def sign(purpose: str, payload: dict, seconds: float, since: float | None = None) -> str:
+    """A token that proves this install issued `payload` for `purpose`, for a limited time. With the same `since`
+    it is the same token again."""
+    ends = (time.time() if since is None else since) + seconds
+    body = _encode(json.dumps({**payload, "exp": ends}, separators=(",", ":")).encode())
     return f"{body}.{_encode(hmac.new(derive(purpose), body.encode(), hashlib.sha256).digest())}"
 
 

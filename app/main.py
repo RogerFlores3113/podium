@@ -13,7 +13,7 @@ from app.config import settings
 from app.guard import LOOPBACK, Guard
 from app.mcp import server
 from app.runtime import Runtime
-from app.services import memory_reader
+from app.services import files, memory_reader
 
 WEB = Path(__file__).parent / "web"  # the built interface
 
@@ -23,6 +23,7 @@ async def lifespan(app: FastAPI):
     async with app.state.runtime.running() as runtime:
         housekeeping.begin(runtime)
         memory_reader.begin(runtime)
+        files.begin(runtime)
         yield
 
 
