@@ -15,12 +15,14 @@ import httpx2
 import pytest
 from sqlalchemy import select
 
-from app import cli
+from app import appkey, cli, paths
 from app.auth import new_session
 from app.config import settings
 from app.db import Database
 from app.models import Connection, Message
 from app.providers.base import TextDelta
+from app.schema import prepare
+from app.services import backup
 from tests.fakes.scripted import ScriptedAdapter
 
 
@@ -156,6 +158,73 @@ def test_other_computers_are_let_in_only_with_a_password(start):
 def test_where_prints_the_data_folder(capsys, data_dir):
     assert cli.main(["where"]) == 0
     assert capsys.readouterr().out.strip() == str(data_dir)
+
+
+def test_a_backup_can_be_made_while_podium_runs_and_restored_when_it_is_closed(start, tmp_path):
+    podium = start("--port", str(free_port()))
+    podium.read_link()
+    saved = tmp_path / "saved.zip"
+    made = start("backup", str(saved))
+    assert made.process.wait(timeout=10) == 0
+    told = made.process.stdout.read()
+    assert str(saved) in told and "saved keys are not in it" in told
+    refused = start("restore", str(saved))
+    assert refused.process.wait(timeout=10) == 1
+    assert "Podium is running" in refused.process.stdout.read()
+    podium.stop()
+    restored = start("restore", str(saved))
+    assert restored.process.wait(timeout=10) == 0
+    assert "before-restore" in restored.process.stdout.read()
+    again = start("--port", str(free_port()))
+    assert sign_in(again.read_link()).status_code == 200
+
+
+def test_a_backup_without_a_name_goes_into_the_current_folder(tmp_path, monkeypatch, capsys):
+    asyncio.run(prepared())
+    monkeypatch.chdir(tmp_path)
+    assert cli.main(["backup"]) == 0
+    (saved,) = tmp_path.glob("podium-backup-*.zip")
+    assert str(saved) in capsys.readouterr().out
+
+
+def test_a_backup_with_the_key_says_how_to_treat_it(tmp_path, capsys):
+    asyncio.run(prepared())
+    appkey.app_key()
+    assert cli.main(["backup", "--with-key", str(tmp_path / "saved.zip")]) == 0
+    assert "Anyone who has this file" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("arguments", [["backup"], ["restore", "missing.zip"]])
+def test_a_backup_or_restore_that_cannot_be_done_says_why(tmp_path, monkeypatch, capsys, arguments):
+    monkeypatch.chdir(tmp_path)
+    assert cli.main(arguments) == 1
+    told = capsys.readouterr()
+    assert told.err.startswith("There is no") and told.err.count("\n") == 1 and told.out == ""
+
+
+def test_a_full_disk_is_told_in_a_sentence(tmp_path, monkeypatch, capsys):
+    def full(*_, **__):
+        raise OSError(28, "No space left on device")
+
+    monkeypatch.setattr(backup, "save", full)
+    assert cli.main(["backup", str(tmp_path)]) == 1
+    assert "No space left on device" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("arguments", [["backup"], ["restore", "saved.zip"]])
+@pytest.mark.parametrize(
+    ("setting", "value"), [("podium_mode", "hosted"), ("podium_database_url", "postgresql+asyncpg://db/podium")]
+)
+def test_only_the_database_in_the_data_folder_has_backups(monkeypatch, capsys, arguments, setting, value):
+    monkeypatch.setattr(settings, setting, value)
+    assert cli.main(arguments) == 1
+    assert "another database" in capsys.readouterr().err
+
+
+async def prepared() -> None:
+    db = Database(settings.resolve_database_url(paths.data_dir()))
+    await prepare(db)
+    await db.close()
 
 
 def test_hosted_mode_is_not_started_by_the_command(monkeypatch, capsys):

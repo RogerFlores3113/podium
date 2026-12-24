@@ -14,7 +14,9 @@ import sys
 import threading
 import time
 import webbrowser
+from collections.abc import Callable
 from contextlib import suppress
+from pathlib import Path
 
 from filelock import Timeout
 
@@ -38,6 +40,8 @@ def main(arguments: list[str] | None = None) -> int:
         from app.mcp import stdio
 
         return stdio.run()
+    if options.command in ("backup", "restore"):
+        return _in_words(back_up if options.command == "backup" else restore, options)
     running = running_port(options.port)
     if running is None and options.command == "open":
         print("Podium is not running. Start it with: podium", file=sys.stderr)
@@ -64,6 +68,11 @@ def _parser() -> argparse.ArgumentParser:
     commands.add_parser("start", help="start Podium and open the browser (the default)")
     commands.add_parser("open", help="open the browser and sign it in to the Podium that is running")
     commands.add_parser("where", help="print the folder with your chats, files and keys")
+    saving = commands.add_parser("backup", help="save your chats, files and settings in one file")
+    saving.add_argument("file", nargs="?", type=Path, default=Path(), help="default: a new file in this folder")
+    saving.add_argument("--with-key", action="store_true", help="also save the key that opens your saved API keys")
+    restoring = commands.add_parser("restore", help="go back to a backup, while Podium is closed")
+    restoring.add_argument("file", type=Path)
     commands.add_parser("mcp", help="for other apps that use your Podium: they start this by themselves")
     return parser
 
@@ -151,6 +160,48 @@ def log_to_file() -> None:
         paths.private_file(folder / "podium.log"), maxBytes=2_000_000, backupCount=3, encoding="utf-8"
     )
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s", handlers=[file])
+
+
+# ---- backups ----
+
+
+def _in_words(work: Callable[[argparse.Namespace], None], options: argparse.Namespace) -> int:
+    """Does the work, or says why not."""
+    from app.services.backup import BackupProblem
+
+    if settings.hosted or settings.podium_database_url:
+        print("This Podium keeps its data in another database. Back it up with the tools of that.", file=sys.stderr)
+        return 1
+    try:
+        work(options)
+    except BackupProblem as problem:
+        print(problem, file=sys.stderr)
+    except OSError as error:
+        print(f"That did not work: {error.strerror or error}. Nothing was changed.", file=sys.stderr)
+    else:
+        return 0
+    return 1
+
+
+def back_up(options: argparse.Namespace) -> None:
+    from app.services import backup
+
+    saved = backup.save(paths.data_dir(), options.file.expanduser().absolute(), options.with_key)
+    print(f"Your backup is {saved}")
+    if options.with_key:
+        print("Anyone who has this file can read your chats and use your API keys. Keep it in a safe place.")
+    else:
+        print("Your saved keys are not in it. On another computer you enter them again after a restore.")
+        print("To put them in, make the backup with: podium backup --with-key")
+
+
+def restore(options: argparse.Namespace) -> None:
+    from app.services import backup
+
+    before = backup.restore(paths.data_dir(), options.file.expanduser().absolute())
+    print("Your backup is restored. Start Podium with: podium")
+    if before:
+        print(f"What was here before is in {before}")
 
 
 # ---- the browser ----
