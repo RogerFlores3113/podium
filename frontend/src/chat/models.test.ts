@@ -19,6 +19,13 @@ test('only models one can chat with, of connections that are on, are offered', (
   expect(offersOf([])).toEqual([])
 })
 
+test('for dictation there are models made for it, and those for chats that can listen', () => {
+  const models = [{ id: 'whisper', kind: 'transcription' }, { id: 'gemma', kind: 'chat', transcribes: true }, { id: 'llama', kind: 'chat', transcribes: false }]
+  const all = [connection('conn', [], { models } as Partial<Connection>)]
+  expect(offersOf(all, 'transcription').map(offer => offer.info.id)).toEqual(['whisper', 'gemma'])
+  expect(offersOf(all).map(offer => offer.info.id)).toEqual(['gemma', 'llama'])
+})
+
 test('a chat begins with its own model, then the default, then the last one, then any', () => {
   expect(firstChoice(offers)!.model).toEqual(ref('fast-1'))
   lastChoice.set({ model: ref('big-1'), effort: 'high' })

@@ -33,6 +33,16 @@ export async function changeSettings(changes: Partial<UserSettings>): Promise<bo
   return save
 }
 
+/** For what the server changes by itself: a new provider can bring a model for pictures, which is then chosen. */
+export function renewSettings(): Promise<void> {
+  const renewal = saving.then(async () => {
+    const now = await call('GET /me').catch(() => null)
+    if (now && saving === renewal) apply(now.settings)
+  })
+  saving = renewal
+  return renewal
+}
+
 function apply(changed: UserSettings): void {
   me.set(now => now && { ...now, settings: changed })
 }

@@ -171,10 +171,45 @@ test('search by meaning offers only models made for it, and is left out where th
   await waitFor(() => expect(kept()).toEqual([{ embedding_model: { connection_id: 'work', model_id: 'vectors' } }]))
 })
 
-test('without a model for it there is no line about search by meaning', async () => {
+test('pictures and dictation are left to a model made for them', async () => {
+  connections = [home, { ...work, models: [model('paint', { kind: 'image' }), model('whisper', { kind: 'transcription' })] }]
+  const user = await open(someone({ image_model: { connection_id: 'work', model_id: 'paint' } }))
+  expect([field('Pictures use').textContent, field('Dictation uses').textContent]).toEqual(['paint', 'Nothing'])
+  await user.click(field('Dictation uses'))
+  await user.click(screen.getByRole('option', { name: /whisper/ }))
+  await user.click(screen.getByRole('button', { name: 'Pictures use' }))
+  await user.click(screen.getByRole('menuitem', { name: 'Nothing' }))
+  await waitFor(() => expect(kept()).toEqual([{ transcription_model: { connection_id: 'work', model_id: 'whisper' } }, { image_model: null }]))
+})
+
+test('without a model for it there is no line about pictures, dictation or search by meaning', async () => {
   await open()
   expect(field('New chats use')).toBeTruthy()
-  expect(screen.queryByText('Search by meaning uses')).toBeNull()
+  for (const use of ['Pictures use', 'Dictation uses', 'Search by meaning uses']) expect(screen.queryByText(use)).toBeNull()
+})
+
+test('a provider that only listens still has its line, and says how many models it has', async () => {
+  connections = [{ ...work, models: [model('whisper', { kind: 'transcription' }), model('live', { kind: 'other' })] }]
+  await open()
+  expect(field('Dictation uses')).toBeTruthy()
+  expect(screen.queryByText('New chats use')).toBeNull()
+  expect(lines()[0]!.textContent).toContain('1 model')
+})
+
+test('what a provider was chosen for shows as soon as it is there, and goes with it', async () => {
+  connections = [{ ...work, models: [model('kale'), model('paint', { kind: 'image' })] }]
+  const chosen = { image_model: { connection_id: 'work', model_id: 'paint' } }
+  window.server.on('POST /connections/{connection_id}/refresh', () => connections[0]!).on('GET /me', someone(chosen))
+  const user = await open()
+  expect(field('Pictures use').textContent).toBe('Nothing')
+  await choose(user, 'Look for new models', 'Work')
+  await waitFor(() => expect(field('Pictures use').textContent).toBe('paint'))
+  window.server.on('DELETE /connections/{connection_id}', null).on('GET /me', someone())
+  connections = [home]
+  await choose(user, 'Remove', 'Work')
+  await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Remove' }))
+  await waitFor(() => expect(names()).toEqual(['Home']))
+  expect(screen.queryByText('Pictures use')).toBeNull()
 })
 
 test('a default whose provider is gone reads as what happens now, and can still be cleared', async () => {

@@ -4,6 +4,7 @@ import { changed, setData } from '../../api/data'
 import type { ConnectionChanges, NewConnection } from '../../api/schema'
 import type { Connection, Preset } from '../../api/types'
 import { many } from '../../core/format'
+import { renewSettings } from '../../core/settings'
 import { toast } from '../../core/toasts'
 import { confirm } from '../../ui/dialog'
 
@@ -12,6 +13,7 @@ export async function connect(wanted: NewConnection): Promise<Connection> {
   const made = await call('POST /connections', { body: wanted })
   setData('GET /connections', undefined, now => [...now, made])
   changed('/connections')
+  void renewSettings()
   return made
 }
 
@@ -22,6 +24,7 @@ export async function changeConnection(id: string, changes: ConnectionChanges): 
 function keep(saved: Connection): Connection {
   setData('GET /connections', undefined, now => now.map(one => (one.id === saved.id ? saved : one)))
   changed('/connections')
+  void renewSettings()
   return saved
 }
 
@@ -59,6 +62,7 @@ export async function removeConnection({ id, name }: Connection): Promise<boolea
   }
   setData('GET /connections', undefined, now => now.filter(one => one.id !== id))
   changed('/connections')
+  void renewSettings()
   return true
 }
 
@@ -89,7 +93,9 @@ const LOOPBACK = /^(127\.|localhost$|\[::1\]$)/
 export function aboutConnection({ models, has_key, key_env, key_hint, local, base_url }: Connection): string {
   const place = local && (LOOPBACK.test(new URL(base_url).hostname) ? 'on this computer' : 'on your network')
   const key = has_key && (key_env ? `key from ${key_env}` : key_hint ? `key ends in ${key_hint}` : 'has a key')
-  return [many(models.filter(model => model.kind === 'chat').length, 'model'), place, key].filter(Boolean).join(' · ')
+  const chat = models.filter(model => model.kind === 'chat').length
+  const count = chat || models.filter(model => model.kind !== 'other').length // some places only draw or listen
+  return [many(count, 'model'), place, key].filter(Boolean).join(' · ')
 }
 
 export const HEADERS_WRONG = 'Write one header per line, with a colon after its name.'

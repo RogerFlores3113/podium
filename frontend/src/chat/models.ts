@@ -16,12 +16,15 @@ export interface Offer {
 
 export const keyOf = ({ connection_id, model_id }: ModelRef): string => `${connection_id}/${model_id}`
 
+/** Some models for chats write down recordings, too. */
+const isFor = (info: ModelInfo, kind: ModelInfo['kind']): boolean => info.kind === kind || (kind === 'transcription' && info.transcribes === true)
+
 export function offersOf(connections: Connection[], kind: ModelInfo['kind'] = 'chat'): Offer[] {
   return connections
     .filter(connection => connection.enabled)
     .flatMap(connection =>
       connection.models
-        .filter(info => info.kind === kind)
+        .filter(info => isFor(info, kind))
         .map(info => {
           const ref = { connection_id: connection.id, model_id: info.id }
           return { key: keyOf(ref), ref, info, connection }

@@ -11,6 +11,7 @@ import { modelsModule } from './models'
 import { modulesModule } from './modules'
 import { notifyModule } from './notify'
 import { personalModule } from './personal'
+import { picturesModule } from './pictures'
 import { previewModule } from './preview'
 import { projectsModule } from './projects'
 import { promptsModule } from './prompts'
@@ -51,6 +52,7 @@ export const builtIn: Module[] = [
   diagramsModule,
   voiceModule,
   notifyModule,
+  picturesModule,
   pythonModule,
   shortcutsModule,
   usageModule,

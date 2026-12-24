@@ -2,7 +2,7 @@ import { act, renderHook } from '@testing-library/react'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { signInAs, someone } from '../testing/people'
 import { me } from './me'
-import { changeSettings, settings, ui, useUi } from './settings'
+import { changeSettings, renewSettings, settings, ui, useUi } from './settings'
 import { toasts } from './toasts'
 
 const fetched = vi.fn<typeof fetch>()
@@ -16,6 +16,7 @@ afterEach(() => {
 })
 
 const saves = (changes: object) => new Response(JSON.stringify(someone(changes).settings))
+const knows = (changes: object) => new Response(JSON.stringify(someone(changes)))
 
 test('a change is shown at once and only what changed is sent', async () => {
   fetched.mockResolvedValue(saves({ about: 'Cook' }))
@@ -43,6 +44,30 @@ test('an older answer does not overwrite a newer choice', async () => {
   expect(settings()?.about).toBe('two')
   await two
   expect(settings()?.about).toBe('two')
+})
+
+test('what the server changed by itself is taken over', async () => {
+  fetched.mockResolvedValue(knows({ about: 'Cook' }))
+  await renewSettings()
+  expect(settings()?.about).toBe('Cook')
+})
+
+test('a choice made in the meantime wins over what the server knew before it', async () => {
+  const known = Promise.withResolvers<Response>()
+  fetched.mockReturnValueOnce(known.promise).mockResolvedValueOnce(saves({ about: 'new' }))
+  const renewal = renewSettings()
+  const saving = changeSettings({ about: 'new' })
+  known.resolve(knows({ about: 'old' }))
+  await renewal
+  expect(settings()?.about).toBe('new')
+  await saving
+  expect(settings()?.about).toBe('new')
+})
+
+test('without an answer the settings stay as they are', async () => {
+  fetched.mockResolvedValue(new Response('{}', { status: 500 }))
+  await renewSettings()
+  expect([settings()?.about, toasts.get()]).toEqual(['', []])
 })
 
 test('settings of the interface have a default, and null goes back to it', async () => {

@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { call, sentence } from '../../api/client'
 import { useData } from '../../api/data'
-import type { Connection, ModelRef } from '../../api/types'
+import type { Connection, ModelInfo, ModelRef } from '../../api/types'
 import { keyOf, offersOf } from '../../chat/models'
 import { Link } from '../../core/router'
 import { useMe } from '../../core/me'
@@ -84,37 +84,42 @@ function Provider({ connection, all, canChange }: { connection: Connection; all:
   )
 }
 
+interface Use {
+  setting: 'default_model' | 'helper_model' | 'image_model' | 'transcription_model' | 'embedding_model'
+  kind: ModelInfo['kind']
+  title: string
+  note?: string
+  /** What happens without a choice. */
+  usual: string
+}
+
+const USES: Use[] = [
+  { setting: 'default_model', kind: 'chat', title: 'New chats use', usual: 'The model used last' },
+  { setting: 'helper_model', kind: 'chat', title: 'Titles and memories use', note: 'Small jobs in the background. A quick and cheap model is enough.', usual: 'The model of the chat' },
+  { setting: 'image_model', kind: 'image', title: 'Pictures use', note: 'Whichever model you chat with asks this one for pictures.', usual: 'Nothing' },
+  { setting: 'transcription_model', kind: 'transcription', title: 'Dictation uses', note: 'Writes down what you say into the message box.', usual: 'Nothing' },
+  { setting: 'embedding_model', kind: 'embedding', title: 'Search by meaning uses', note: 'Files and memories are also found by what they mean, not only by their words.', usual: 'Nothing' },
+]
+
+/** Only what some provider has a model for, or what was chosen and may have to be cleared. */
 function Defaults({ connections }: { connections: Connection[] }) {
-  const { default_model, helper_model, embedding_model } = useSettings(settings => settings)
-  const chat = offersOf(connections)
-  const vectors = offersOf(connections, 'embedding')
-  if (!chat.length) return null
+  const chosen = useSettings(settings => settings)
+  const uses = USES.map(use => ({ ...use, offers: offersOf(connections, use.kind) })).filter(use => use.offers.length > 0 || chosen[use.setting])
+  if (!uses.length) return null
   return (
     <Section title="Defaults">
       <Rows>
-        <Row title="New chats use">
-          <ModelField label="New chats use" value={default_model} usual="The model used last" offers={chat} onChange={ref => choose('default_model', ref)} />
-        </Row>
-        <Row title="Titles and memories use" note="Small jobs in the background. A quick and cheap model is enough.">
-          <ModelField label="Titles and memories use" value={helper_model} usual="The model of the chat" offers={chat} onChange={ref => choose('helper_model', ref)} />
-        </Row>
-        {(vectors.length > 0 || embedding_model) && (
-          <Row title="Search by meaning uses" note="Files and memories are also found by what they mean, not only by their words.">
-            <ModelField
-              label="Search by meaning uses"
-              value={embedding_model}
-              usual="Nothing"
-              offers={vectors}
-              onChange={ref => choose('embedding_model', ref)}
-            />
+        {uses.map(({ setting, title, note, usual, offers }) => (
+          <Row key={setting} title={title} note={note}>
+            <ModelField label={title} value={chosen[setting]} usual={usual} offers={offers} onChange={ref => choose(setting, ref)} />
           </Row>
-        )}
+        ))}
       </Rows>
     </Section>
   )
 }
 
-function choose(name: 'default_model' | 'helper_model' | 'embedding_model', ref: ModelRef | null): void {
+function choose(name: Use['setting'], ref: ModelRef | null): void {
   void changeSettings({ [name]: ref })
   if (ref) void warmUp(ref)
 }

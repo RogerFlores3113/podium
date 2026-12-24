@@ -56,6 +56,7 @@ export function withWindow(): { readonly server: FakeServer; visit(path: string,
       .on('GET /connections', [connection()])
       .on('GET /connections/detect', [])
       .on('GET /modules', { folder: '/home/me/podium/modules', modules: [] })
+      .on('GET /me', () => me.get())
       .on('PATCH /settings', ({ body }) => ({ ...settings(), ...body, ui: { ...settings()!.ui, ...body.ui } }))
   })
   afterEach(() => {
