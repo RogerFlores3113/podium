@@ -37,6 +37,8 @@ test('a prompt typed with a slash replaces the text, and asks for what changes',
   window.server.on('GET /prompts', [prompt('explain', 'Explain this.'), prompt('letter', 'Write to {{name}} about {{topic}}.')])
   const user = await window.visit('/')
   await user.type(box(), '/le')
+  const offered = screen.getByRole('option', { name: /letter/ })
+  expect([box().getAttribute('aria-controls'), box().getAttribute('aria-activedescendant')]).toEqual([screen.getByRole('listbox', { name: 'Commands' }).id, offered.id])
   await user.keyboard('{Enter}')
   const dialog = await screen.findByRole('dialog', { name: 'letter' })
   await user.type(within(dialog).getByLabelText('name'), 'Ada')

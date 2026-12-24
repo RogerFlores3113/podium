@@ -66,7 +66,8 @@ export function useSlash(composer: Composer) {
     return event.defaultPrevented
   }
 
-  const { onKeyDown: _own, ...input } = list.input
+  // It stays a field for text of many lines, so it does not become a combobox.
+  const { onKeyDown: _own, role: _role, 'aria-expanded': _open, ...input } = list.input
   return { items, list, look, onKeyDown, input: items?.length ? input : {} }
 }
 

@@ -43,6 +43,13 @@ test('older chats are shown on request, and one that is archived leaves the list
   expect(rows()).toEqual(['Chat new', 'Chat old', 'Chat older'])
 })
 
+test('the sidebar can be brought back on the page of all chats', async () => {
+  const user = await window.visit('/chats')
+  await user.click(button('Hide sidebar'))
+  await user.click(button('Show sidebar'))
+  expect(button('Hide sidebar')).toBeTruthy()
+})
+
 test('a chat that was moved back from the archive offers the archive again', async () => {
   let archived = true
   const now = () => chat('c1', { leaf_id: 'q1', archived_at: archived ? '2026-12-24T10:00:00Z' : null })

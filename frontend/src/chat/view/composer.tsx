@@ -1,7 +1,7 @@
 import { useLayoutEffect, useRef, type KeyboardEvent } from 'react'
 import { keysFor, command } from '../../core/commands'
 import { isComposing, matches } from '../../core/keys'
-import { openPanel } from '../../core/layout'
+import { isTouch, openPanel } from '../../core/layout'
 import type { Composer } from '../../core/module'
 import { useSlot } from '../../core/registry'
 import { useUi } from '../../core/settings'
@@ -15,8 +15,6 @@ import type { LiveChat } from '../live-chat'
 import { shownPairs } from '../tree'
 import { takeIn, useStrayTyping } from './intake'
 import { Slash, useSlash } from './slash'
-
-const isTouch = () => matchMedia('(pointer: coarse)').matches
 
 /** The message box, with everything that modules put above and beside the text. */
 export function ComposerView({ chat }: { chat: LiveChat }) {

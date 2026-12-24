@@ -7,6 +7,7 @@ import { ago, many } from '../../core/format'
 import { useStaying } from '../../core/leaving'
 import { Link } from '../../core/router'
 import { toast } from '../../core/toasts'
+import { SidebarButton } from '../../shell/sidebar'
 import { Button } from '../../ui/button'
 import { Segments } from '../../ui/fields'
 import { MenuButton } from '../../ui/menu'
@@ -19,12 +20,17 @@ type Which = 'open' | 'archived'
 export function AllChats() {
   const [which, setWhich] = useState<Which>('open')
   return (
-    <Page
-      title="Chats"
-      action={<Segments<Which> label="Which chats" value={which} onChange={setWhich} options={[{ value: 'open', name: 'Open' }, { value: 'archived', name: 'Archived' }]} />}
-    >
-      <List key={which} archived={which === 'archived'} />
-    </Page>
+    <>
+      <header className="bar">
+        <SidebarButton />
+      </header>
+      <Page
+        title="Chats"
+        action={<Segments<Which> label="Which chats" value={which} onChange={setWhich} options={[{ value: 'open', name: 'Open' }, { value: 'archived', name: 'Archived' }]} />}
+      >
+        <List key={which} archived={which === 'archived'} />
+      </Page>
+    </>
   )
 }
 

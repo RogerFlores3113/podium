@@ -1,5 +1,6 @@
 import { useEffect } from 'react'
 import { startShortcuts } from '../core/commands'
+import { drawer, useNarrow } from '../core/layout'
 import { useSlot } from '../core/registry'
 import { Link, match, usePath } from '../core/router'
 import { session } from '../core/session'
@@ -13,7 +14,7 @@ import { Nothing, Page, Problem } from '../ui/page'
 import { Tips } from '../ui/tips'
 import { Toasts } from '../ui/toasts'
 import { Door } from './door'
-import { Panel } from './panel'
+import { Panel, useShownPanel } from './panel'
 import { Sidebar, SidebarButton } from './sidebar'
 
 export function App() {
@@ -31,6 +32,9 @@ export function App() {
 
 function Window() {
   const overlays = useSlot('overlay')
+  const beside = useShownPanel()
+  const isDrawn = useStore(drawer)
+  const isCovered = useNarrow() && (isDrawn || beside !== null)
   useEffect(() => {
     const stop = [startShortcuts(), startTheme(), refuseStrayFiles()]
     window.addEventListener('pagehide', endToasts)
@@ -42,10 +46,10 @@ function Window() {
   return (
     <div className="app">
       <Sidebar />
-      <main className="main">
+      <main className="main" inert={isCovered}>
         <CurrentPage />
       </main>
-      <Panel />
+      {beside && <Panel {...beside} />}
       {overlays.map(({ id, view: Overlay }) => (
         <Guard key={id}>
           <Overlay />

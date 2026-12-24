@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import type { Decision, ToolPart } from '../../api/types'
 import { command, keysFor } from '../../core/commands'
 import { shown } from '../../core/keys'
+import { isTouch } from '../../core/layout'
 import type { ChatState, Composer, OpenChat } from '../../core/module'
 import { useSlot } from '../../core/registry'
 import { useStore } from '../../core/store'
@@ -49,6 +50,7 @@ function Card({ chat, wanted }: { chat: OpenChat; wanted: string }) {
   if (!part) return null
   const answer = async (decision: Decision) => {
     setBusy(true)
+    if (!isTouch()) chat.composer.focus() // the button goes away
     await decide(chat, decision, wanted)
     setBusy(false)
   }

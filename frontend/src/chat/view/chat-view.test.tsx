@@ -118,6 +118,16 @@ test('a tool that asks shows exactly what it would send, and plain Enter never a
   expect(window.server.to('POST /runs/{run_id}/answer')[0]!.body).toEqual({ message_id: talk.reply, index: 0, decision: 'allow' })
 })
 
+test('after a tool was answered with its button, the keyboard is back in the message', async () => {
+  window.server.on('POST /runs/{run_id}/answer', null)
+  const user = await window.visit('/')
+  await user.type(box(), 'Water bed 2{Enter}')
+  await talk.says(tool())
+  button('Decline').focus()
+  await user.keyboard('{Enter}')
+  expect(document.activeElement).toBe(box())
+})
+
 test('a tool that is allowed says why it asks this time', async () => {
   const user = await window.visit('/')
   await user.type(box(), 'Look it up{Enter}')

@@ -8,6 +8,9 @@ export const NARROW = '(max-width: 760px)'
 
 export const isNarrow = (): boolean => matchMedia(NARROW).matches
 
+/** A finger, not a mouse. There a field that has the focus opens the keyboard. */
+export const isTouch = (): boolean => matchMedia('(pointer: coarse)').matches
+
 export const useNarrow = (): boolean => useSyncExternalStore(onWidth, isNarrow)
 
 function onWidth(listener: () => void): () => void {
@@ -35,9 +38,16 @@ export interface PanelContent {
 /** What stands beside the chat. */
 export const panel = createOwn<PanelContent | null>(null)
 export const panelWidth = createKept('panel.width', 480)
+let opener: Element | null = null
 
 export function openPanel(id: string, value: unknown): void {
+  if (!panel.get()) opener = document.activeElement
   panel.set({ id, value })
+}
+
+/** Where the keyboard goes on once the panel is closed: to what opened it, if that is still there. */
+export function leavePanel(): void {
+  if (opener instanceof HTMLElement && opener.isConnected) opener.focus()
 }
 
 export function closePanel(): void {

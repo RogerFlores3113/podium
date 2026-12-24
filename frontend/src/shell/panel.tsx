@@ -1,8 +1,10 @@
-import type { KeyboardEvent, PointerEvent, ReactNode } from 'react'
-import { closePanel, panel, panelWidth } from '../core/layout'
+import { useLayoutEffect, useRef, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react'
+import { closePanel, leavePanel, panel, panelWidth, useNarrow, type PanelContent } from '../core/layout'
+import type { Slots } from '../core/module'
 import { useSlot } from '../core/registry'
 import { useStore } from '../core/store'
 import { IconButton } from '../ui/button'
+import { useFocusAfter } from '../ui/focus'
 import { Guard } from '../ui/guard'
 import { Problem } from '../ui/page'
 
@@ -10,12 +12,27 @@ const [NARROWEST, WIDEST] = [320, 1000]
 const TITLE = 'panel-title'
 const within = (width: number) => Math.round(Math.max(NARROWEST, Math.min(WIDEST, width)))
 
+interface Shown {
+  fill: Slots['panel']
+  content: PanelContent
+}
+
+/** What belongs into the panel now. Nothing when the module that shows it is gone. */
+export function useShownPanel(): Shown | null {
+  const content = useStore(panel)
+  const fill = useSlot('panel').find(item => item.id === content?.id)
+  return content && fill ? { fill, content } : null
+}
+
 /** What a module shows beside the chat, for example a page a model has written. */
-export function Panel() {
-  const shown = useStore(panel)
+export function Panel({ fill, content }: Shown) {
+  const box = useRef<HTMLElement>(null)
   const width = useStore(panelWidth)
-  const fill = useSlot('panel').find(item => item.id === shown?.id)
-  if (!shown || !fill) return null
+  const narrow = useNarrow()
+  useFocusAfter(box, leavePanel)
+  useLayoutEffect(() => {
+    if (narrow) box.current!.focus() // it covers the page
+  }, [narrow])
   const drag = (event: PointerEvent<HTMLElement>) => {
     if (event.currentTarget.hasPointerCapture(event.pointerId)) panelWidth.set(within(innerWidth - event.clientX))
   }
@@ -24,7 +41,7 @@ export function Panel() {
     if (step) panelWidth.set(now => within(now + step))
   }
   return (
-    <aside className="panel" style={{ width }} aria-labelledby={TITLE}>
+    <aside ref={box} className="panel" style={{ width }} tabIndex={-1} aria-labelledby={TITLE}>
       <div
         className="panel-edge"
         role="separator"
@@ -40,8 +57,8 @@ export function Panel() {
         onPointerMove={drag}
         onKeyDown={press}
       />
-      <Guard retry={shown} fallback={<Problem error="This could not be shown." again={closePanel} />}>
-        <fill.view value={shown.value} />
+      <Guard retry={content} fallback={<Problem error="This could not be shown." again={closePanel} />}>
+        <fill.view value={content.value} />
       </Guard>
     </aside>
   )
