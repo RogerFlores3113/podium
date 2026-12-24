@@ -1,5 +1,7 @@
 """Requests that did not come from Podium's own page are refused."""
 
+import os
+
 import httpx2
 import pytest
 
@@ -188,6 +190,16 @@ async def test_the_interface_is_packed_on_its_way_to_other_computers(served, cli
             assert answer.headers["vary"] == "Accept-Encoding"
         picture = await browser.get("/assets/icon.png", headers={"Accept-Encoding": offered})
         assert (picture.content, picture.headers.get("content-encoding")) == (b"PNG", None)
+
+
+async def test_a_new_build_is_sent_at_once_although_what_was_packed_is_kept(served, tmp_path):
+    transport = httpx2.ASGITransport(served, client=("192.168.1.7", 1234))
+    async with httpx2.AsyncClient(transport=transport, base_url="http://podium") as browser:
+        assert (await browser.get("/")).headers["content-encoding"] == "gzip"
+        index = tmp_path / "web" / "index.html"
+        index.write_text("<title>Newer</title>")
+        os.utime(index, (1, 1))
+        assert (await browser.get("/")).text == "<title>Newer</title>"
 
 
 @pytest.mark.parametrize("path", ["/..%2fsecret.txt", "/assets/..%2f..%2fsecret.txt", "/%2fetc%2fpasswd"])
