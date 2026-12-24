@@ -122,7 +122,7 @@ async function reach(url: string, request: RequestInit): Promise<Response> {
   }
 }
 
-const offline = () => new ApiError(0, 'offline', 'Podium does not answer. Check that it is still running.')
+export const offline = () => new ApiError(0, 'offline', 'Podium does not answer. Check that it is still running.')
 
 export async function problemIn(response: Response): Promise<ApiError> {
   try {

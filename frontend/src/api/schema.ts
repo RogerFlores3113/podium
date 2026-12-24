@@ -841,6 +841,8 @@ export interface Welcome {
   mode: "local" | "hosted"
   version: string
   takes_password: boolean
+  clerk_key: string
+  takes_guests: boolean
 }
 
 export interface WholeSkill {

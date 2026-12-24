@@ -1,4 +1,5 @@
 import type { Module } from '../core/module'
+import { accountModule } from './account'
 import { appearanceModule } from './appearance'
 import { chatsModule } from './chats'
 import { compareModule } from './compare'
@@ -54,4 +55,5 @@ export const builtIn: Module[] = [
   shortcutsModule,
   usageModule,
   dataModule,
+  accountModule,
 ]

@@ -94,3 +94,17 @@ test('when Podium does not run, the door says so and the session is kept', async
   expect(recall('session')).toBe('fresh')
   await expect(call('GET /me')).rejects.toThrow()
 })
+
+test('a window that stays open gets a new key for pictures when somebody looks at it again', async () => {
+  history.replaceState(null, '', '/#code=right')
+  const window = await opened()
+  await window.begin()
+  const look = () => document.dispatchEvent(new Event('visibilitychange'))
+  const asked = () => server.calls.filter(url => url === '/api/me').length
+  look()
+  await new Promise(done => setTimeout(done, 5))
+  expect(asked()).toBe(1)
+  vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 13 * 3600_000)
+  look()
+  await vi.waitFor(() => expect(asked()).toBe(2))
+})

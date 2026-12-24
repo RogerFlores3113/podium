@@ -13,6 +13,13 @@ export type Session =
 
 export const session = createStore<Session>({ phase: 'starting' })
 
+/** Somebody else keeps this sign-in and hands out what proves it. */
+export interface Account {
+  token(): Promise<string | null>
+  signOut(): Promise<unknown>
+}
+let account: Account | null = null
+
 let token = recall<string>('session') ?? null
 const keep = (value: string | null) => {
   token = value
@@ -21,7 +28,8 @@ const keep = (value: string | null) => {
 
 /** `podium` opens the browser with a code that works once. Otherwise the session of the last visit goes on. */
 export async function begin(): Promise<void> {
-  authorize(() => token, leave)
+  authorize(proof, leave)
+  document.addEventListener('visibilitychange', askAgain)
   const code = /^#code=(.+)$/.exec(location.hash)?.[1]
   let problem = ''
   if (code) {
@@ -58,16 +66,39 @@ export async function signInAsGuest(): Promise<string> {
   return failed ? failed.message : ''
 }
 
+export async function signInWith(made: Account): Promise<string> {
+  account = made
+  const failed = await enter()
+  if (failed) account = null
+  return failed ? failed.message : ''
+}
+
+async function proof(): Promise<string | null> {
+  if (token || !account) return token
+  const fresh = await account.token()
+  if (!fresh) leave() // signed out somewhere else
+  return fresh
+}
+
 export function signOut(): void {
   endToasts() // some of them still have something to do on the server
+  void account?.signOut()
   tellTabs({ signedOut: true })
   leave()
   forgetAll()
 }
 
+/** On a server, the key in the addresses of pictures ends after a week, and a window can be open for longer. */
+const OLD_MS = 12 * 3600_000
+let heardAt = 0
+function askAgain(): void {
+  if (document.visibilityState === 'visible' && session.get().phase === 'in' && Date.now() - heardAt > OLD_MS) void enter()
+}
+
 async function enter(): Promise<ApiError | null> {
   try {
     me.set(await call('GET /me'))
+    heardAt = Date.now()
     session.set({ phase: 'in' })
     return null
   } catch (error) {
@@ -78,6 +109,7 @@ async function enter(): Promise<ApiError | null> {
 /** The session ended. What is typed stays in this browser. */
 function leave(): void {
   if (!token && session.get().phase === 'out') return
+  account = null
   keep(null)
   forgetEverything()
   me.set(null)
