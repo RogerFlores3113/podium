@@ -340,6 +340,7 @@ select.input {
 .toasts {
   position: fixed;
   inset: auto var(--space-4) var(--space-4) auto;
+  bottom: anchor(--message-box top, var(--space-4)); /* or they lie on the button that sends */
   margin: 0;
   padding: 0;
   border: 0;
