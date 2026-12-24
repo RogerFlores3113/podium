@@ -21,6 +21,7 @@ import { shareModule } from './share'
 import { shortcutsModule } from './shortcuts'
 import { skillsModule } from './skills'
 import { toolsModule } from './tools'
+import { usageModule } from './usage'
 import { voiceModule } from './voice'
 import { webModule } from './web'
 import { windowModule } from './window'
@@ -51,5 +52,6 @@ export const builtIn: Module[] = [
   notifyModule,
   pythonModule,
   shortcutsModule,
+  usageModule,
   dataModule,
 ]
