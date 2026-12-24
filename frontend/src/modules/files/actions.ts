@@ -9,6 +9,7 @@ import { toast } from '../../core/toasts'
 import { askFor } from '../../ui/dialog'
 import type { MenuItem } from '../../ui/menu'
 import { save } from '../../ui/save'
+import { endingOf } from './kinds'
 
 /** False when it did not work. The person has been told then. */
 export async function changeFile(id: string, changes: FileChanges): Promise<boolean> {
@@ -23,8 +24,11 @@ export async function changeFile(id: string, changes: FileChanges): Promise<bool
 }
 
 async function rename(file: FileOut): Promise<void> {
-  const name = await askFor({ title: 'Rename file', label: 'Name', value: file.name, action: 'Save' })
-  if (name && name !== file.name) await changeFile(file.id, { name })
+  const given = await askFor({ title: 'Rename file', label: 'Name', value: file.name, action: 'Save' })
+  if (!given) return
+  const ending = /\.\w{1,8}$/.exec(file.name)?.[0] ?? ''
+  const name = endingOf(given) ? given : given + ending // other programs go by the ending
+  if (name !== file.name) await changeFile(file.id, { name })
 }
 
 async function keepForEveryChat(file: FileOut): Promise<void> {

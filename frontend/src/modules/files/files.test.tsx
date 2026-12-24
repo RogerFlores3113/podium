@@ -91,6 +91,16 @@ test('a file gets another name, moves to a project, and can be deleted with time
   expect(window.server.to('DELETE /files/{file_id}')).toHaveLength(1)
 })
 
+test('a new name without an ending keeps the one the file has, because programs go by it', async () => {
+  window.server.on('GET /files', [fileOut()]).on('PATCH /files/{file_id}', ({ body }) => fileOut(body))
+  const user = await window.visit('/files')
+  await user.click(screen.getByRole('button', { name: 'Menu of report.pdf' }))
+  await user.click(screen.getByRole('menuitem', { name: 'Rename' }))
+  await user.clear(screen.getByLabelText('Name'))
+  await user.type(screen.getByLabelText('Name'), 'Plan for May{Enter}')
+  expect(window.server.to('PATCH /files/{file_id}')[0]!.body).toEqual({ name: 'Plan for May.pdf' })
+})
+
 test('a project has files of its own', async () => {
   window.server.on('GET /projects', [project]).on('GET /files', ({ path }) => (path.includes('project_id=p1') ? [fileOut({ project_id: 'p1' })] : []))
   window.server.on('POST /files', fileOut()).on('PATCH /files/{file_id}', fileOut())
