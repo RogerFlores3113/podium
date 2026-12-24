@@ -41,6 +41,7 @@ async def clean_up(runtime: Runtime) -> None:
     await _drop_old_sign_ins(runtime)
     if settings.hosted:
         await _drop_old_guests(runtime)
+    await files.delete_lost_contents(runtime)
     await tidy(runtime.db)
 
 

@@ -1,5 +1,6 @@
 """Chats over HTTP: listing, changing, branching, deleting, searching."""
 
+import asyncio
 import time
 import uuid
 from datetime import timedelta
@@ -9,7 +10,7 @@ from sqlalchemy import insert, select, update
 
 from app.db import new_id, now
 from app.models import Chunk, Conversation, File, Message, Project
-from app.services import chats
+from app.services import chats, files
 
 
 @pytest.fixture
@@ -259,6 +260,25 @@ async def test_a_copy_holds_the_branch_up_to_the_message_and_its_own_files(clien
     async with runtime.db.read() as session:
         assert (await session.get(File, uuid.UUID(copied))).text == "flour"
         assert [chunk.content for chunk in await session.scalars(select(Chunk))] == ["flour"]
+
+
+async def test_a_file_that_is_deleted_while_its_chat_is_copied_stays_in_the_copy(write, runtime):
+    if runtime.db.is_sqlite:
+        pytest.skip("SQLite has one writer at a time")
+    chat = await write("Look at this")
+    path = await runtime.storage.put("local", b"x")
+    file = File(user_id="local", conversation_id=chat.id, name="x.txt", storage_path=path)
+    async with runtime.db.write() as session:
+        session.add(file)
+        await session.flush()
+        part = {"type": "file", "file_id": str(file.id), "name": "x.txt"}
+        await session.execute(update(Message).values(parts=[part]))
+    async with runtime.db.write() as session:
+        await chats.copy_branch(session, chat, await chats.branch(session, chat.id, chat.leaf_id))
+        deleting = asyncio.create_task(files.delete_with_contents(runtime, File.id == file.id))
+        await asyncio.wait([deleting], timeout=0.3)
+    await deleting
+    assert await runtime.storage.holds(path)
 
 
 async def test_copying_a_long_chat_does_not_hold_up_the_others(client, write, runtime):

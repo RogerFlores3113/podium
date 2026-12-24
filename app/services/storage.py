@@ -8,6 +8,7 @@ import asyncio
 import hashlib
 import os
 import secrets
+import time
 from pathlib import Path
 from typing import Protocol
 
@@ -26,6 +27,10 @@ class Storage(Protocol):
 
     async def delete(self, path: str) -> None:
         """Deleting something that is not there is fine."""
+        ...
+
+    async def older_than(self, seconds: float) -> list[str]:
+        """Everything that was stored so long ago, also what was left half written."""
         ...
 
 
@@ -50,6 +55,18 @@ class FolderStorage:
 
     async def delete(self, path: str) -> None:
         await asyncio.to_thread(self.locate(path).unlink, missing_ok=True)
+
+    async def older_than(self, seconds: float) -> list[str]:
+        return await asyncio.to_thread(self._older_than, time.time() - seconds)
+
+    def _older_than(self, moment: float) -> list[str]:
+        return [
+            f"{folder.name}/{file.name}"
+            for folder in os.scandir(self.folder)
+            if folder.is_dir()
+            for file in os.scandir(folder)
+            if file.stat().st_mtime < moment
+        ]
 
     def _write(self, data: bytes) -> str:
         digest = hashlib.sha256(data).hexdigest()
@@ -90,6 +107,9 @@ class S3Storage:
 
     async def delete(self, path: str) -> None:
         await asyncio.to_thread(self.client.delete_object, Bucket=self.bucket, Key=path)
+
+    async def older_than(self, seconds: float) -> list[str]:
+        return []  # looking through a whole bucket every hour costs more than a few lost files
 
     def _is_there(self, path: str) -> bool:
         try:

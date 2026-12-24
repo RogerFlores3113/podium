@@ -1,5 +1,6 @@
 """What is cleared away, and what is not."""
 
+import os
 import time
 import uuid
 from datetime import timedelta
@@ -44,6 +45,19 @@ async def test_temporary_chats_go_after_a_day_and_chats_that_never_began_after_a
     assert await names(runtime, File.name) == set()
     with pytest.raises(FileNotFoundError):
         await runtime.storage.get(path)
+
+
+async def test_contents_that_no_file_names_go_after_a_day(runtime):
+    """They are left behind when Podium is killed while it stores a file or brings an export in."""
+    named, lost, fresh = [await runtime.storage.put("local", text) for text in (b"named", b"lost", b"fresh")]
+    draft = f"{lost}.1a2b3c4d"
+    runtime.storage.locate(draft).write_bytes(b"lo")
+    await add(runtime, File(user_id="local", name="named.txt", storage_path=named))
+    yesterday = time.time() - 25 * 3600
+    for path in (named, lost, draft):
+        os.utime(runtime.storage.locate(path), (yesterday, yesterday))
+    await housekeeping.clean_up(runtime)
+    assert [await runtime.storage.holds(path) for path in (named, lost, draft, fresh)] == [True, False, False, True]
 
 
 async def test_a_chat_that_is_kept_at_the_last_moment_stays(runtime, monkeypatch):

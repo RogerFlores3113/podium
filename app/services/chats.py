@@ -110,7 +110,8 @@ async def copy_branch(session: AsyncSession, chat: Conversation, path: list[Mess
 async def _copy_files(session: AsyncSession, old_chat: uuid.UUID, new_chat: uuid.UUID, path: list[Message]) -> dict:
     """New rows for the chat's own files. The contents are shared, so this costs no room."""
     used = {id for message in path for id in file_ids(message.parts)}
-    rows = await session.scalars(select(File).where(File.conversation_id == old_chat))
+    # Held until the copies are saved, so that nobody deletes a file and its contents in between.
+    rows = await session.scalars(select(File).where(File.conversation_id == old_chat).with_for_update(read=True))
     copies = {}
     for file in list(rows):
         if file.id not in used:

@@ -30,6 +30,7 @@ from app.services import chunks, embeddings, extract
 logger = logging.getLogger(__name__)
 
 PAUSE = 60  # seconds between two looks for files that were not read to the end
+LOST = 24 * 3600  # seconds
 PATIENCE = 60  # seconds a message waits for a file that is still being read
 MOST_LOCAL, MOST_HOSTED = 100_000_000, 20_000_000  # bytes of one file
 PROJECT_FILES = 200
@@ -180,6 +181,18 @@ async def delete_with_contents(runtime: Runtime, which: ColumnElement[bool]) -> 
             if path is not None:
                 await _claim(session, path)
                 await session.execute(delete(File).where(File.id == file_id))
+                await _delete_if_unused(runtime, session, path)
+
+
+async def delete_lost_contents(runtime: Runtime) -> None:
+    """Contents that no file names, because Podium was killed between storing the one and saving the other. Those of
+    the last day are left alone: an import can still be at work."""
+    for paths in batched(await runtime.storage.older_than(LOST), 500, strict=False):
+        async with runtime.db.read() as session:
+            named = set(await session.scalars(select(File.storage_path).where(File.storage_path.in_(paths))))
+        for path in set(paths) - named:
+            async with runtime.db.write() as session:
+                await _claim(session, path)
                 await _delete_if_unused(runtime, session, path)
 
 

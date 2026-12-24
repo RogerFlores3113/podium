@@ -131,6 +131,14 @@ def test_a_chat_that_is_not_in_english_is_not_counted_many_times_over():
         assert tokens.of_turn(turn) < 3 * tokens.of_text(text)
 
 
+def test_a_long_text_is_counted_piece_by_piece_and_comes_to_the_same(monkeypatch):
+    text = "Seventeen loaves, 230 degrees.\n" * 500
+    whole = tokens.of_text(text)
+    monkeypatch.setattr(tokens, "AT_ONCE", 1_000)
+    tokens._counted.clear()
+    assert whole > 3_000 and abs(tokens.of_text(text) - whole) < whole / 100
+
+
 def test_what_was_told_before_the_cut_is_told_after_it_once():
     told = "<context>\nHas a dog\n</context>"
     chat = [UserTurn([Text(f"Hi\n\n{told}")]), *talk(10)[1:], UserTurn([Text("newest")])]

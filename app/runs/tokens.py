@@ -10,6 +10,7 @@ from app.providers.base import Block, Image, Pdf, ReplyTurn, Text, ToolSpec, Use
 
 IMAGE_TOKENS = 1_600
 PDF_PAGE_BYTES = 3_000  # of text on a page, to guess how many pages the model will see as pictures
+AT_ONCE = 50_000  # characters. Python does nothing else while it counts them, and a book would take a while
 _KINDS = re.compile(
     r"([A-Za-z]+)|(\d+)|([\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af])|([^\x00-\x7f])|(\s*\n\s*)|([^\w\s]|_)"
 )
@@ -28,8 +29,12 @@ def of_text(text: str) -> int:
 
 
 def _estimate(text: str) -> int:
-    """The weights were fitted to OpenAI's o200k_base. Other tokenizers differ from it by about a tenth."""
-    total = 1.0
+    return round(1 + sum(_weight(text[start : start + AT_ONCE]) for start in range(0, len(text), AT_ONCE)))
+
+
+def _weight(text: str) -> float:
+    """The numbers were fitted to OpenAI's o200k_base. Other tokenizers differ from it by about a tenth."""
+    total = 0.0
     for word, digits, east_asian, other, line, mark in _KINDS.findall(text):
         if word:
             total += 0.82 + 0.35 * max(0, len(word) - 6)
@@ -43,7 +48,7 @@ def _estimate(text: str) -> int:
             total += 1.46
         elif mark:
             total += 0.58
-    return round(total)
+    return total
 
 
 def of_block(block: Block) -> int:
