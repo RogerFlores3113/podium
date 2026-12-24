@@ -128,6 +128,10 @@ export interface ErrorOut {
   [other: string]: unknown
 }
 
+export interface ExportKey {
+  key: string
+}
+
 /** Only the fields that are sent are changed. */
 export interface FileChanges {
   name?: string | null
@@ -312,6 +316,20 @@ export interface ModelRef {
 
 export interface ModelToLoad {
   model_id: string
+}
+
+/** One model, over all the days that were asked for. */
+export interface ModelTotals {
+  connection_id: string
+  connection: string
+  model_id: string
+  model: string
+  replies: number
+  input: number
+  output: number
+  cached: number
+  cost: number
+  unpriced: number
 }
 
 /** Kept with the reply, so it stays labelled after the connection is gone. */
@@ -600,10 +618,19 @@ export interface ServerOut {
   enabled: boolean
   state: "off" | "starting" | "ready" | "needs_ok" | "sign_in" | "failed"
   message: string | null
-  tools: app__api__mcp__ToolOut[]
+  tools: ServerTool[]
   protocol: string | null
   version: string | null
   signed_in: boolean
+}
+
+export interface ServerTool {
+  name: string
+  title: string
+  description: string
+  rule: "ask" | "allow" | "off"
+  changed: boolean
+  read_only: boolean
 }
 
 export interface Session {
@@ -729,6 +756,15 @@ export interface TokenOut {
   last_used_at: string | null
 }
 
+export interface ToolOut {
+  name: string
+  title: string
+  description: string
+  rule: "allow" | "ask" | "off"
+  usual: "allow" | "ask"
+  missing: string | null
+}
+
 /** `output` is exactly what the model read. `data` is for the interface only. */
 export interface ToolPart {
   type: "tool"
@@ -807,24 +843,6 @@ export interface WholeSkill {
   files: Record<string, string>
 }
 
-export interface app__api__mcp__ToolOut {
-  name: string
-  title: string
-  description: string
-  rule: "ask" | "allow" | "off"
-  changed: boolean
-  read_only: boolean
-}
-
-export interface app__api__tools__ToolOut {
-  name: string
-  title: string
-  description: string
-  rule: "allow" | "ask" | "off"
-  usual: "allow" | "ask"
-  missing: string | null
-}
-
 export interface Routes {
   /** What the sign-in page needs to know. Open to everyone. */
   "GET /welcome": { args: object; answer: Welcome }
@@ -857,6 +875,8 @@ export interface Routes {
   "POST /runs/{run_id}/answer": { args: { run_id: string; body: Answer }; answer: void }
   /** Newest first. `before` is the updated_at of the last chat already shown. */
   "GET /chats": { args: { project_id?: string | null; archived?: boolean; before?: string | null; limit?: number }; answer: ChatPage }
+  /** Also those in projects and in the archive, and temporary ones. */
+  "DELETE /chats": { args: object; answer: void }
   "GET /chats/{chat_id}": { args: { chat_id: string }; answer: ChatWithMessages }
   "PATCH /chats/{chat_id}": { args: { chat_id: string; body: ChatChanges }; answer: ChatOut }
   /** The same change for many chats: into a project, out of it, into the archive or back. */
@@ -903,7 +923,7 @@ export interface Routes {
   "DELETE /memories": { args: object; answer: void }
   "PATCH /memories/{memory_id}": { args: { memory_id: string; body: MemoryChanges }; answer: MemoryOut }
   "DELETE /memories/{memory_id}": { args: { memory_id: string }; answer: void }
-  "GET /tools": { args: object; answer: app__api__tools__ToolOut[] }
+  "GET /tools": { args: object; answer: ToolOut[] }
   "GET /search-engines": { args: object; answer: EngineOut[] }
   /** The keys this person can use, with those from the environment. */
   "GET /secrets": { args: object; answer: SecretOut[] }
@@ -934,10 +954,15 @@ export interface Routes {
   "GET /imports/{import_id}": { args: { import_id: string }; answer: ImportOut }
   /** Also deletes the chats that came with it. */
   "DELETE /imports/{import_id}": { args: { import_id: string }; answer: void }
+  /** For the address of one download, which is a plain link and cannot carry a header. It opens everything a person
+   * has, so it is another one than the files_key of GET /me, and only lasts until the download has begun. */
+  "POST /export/key": { args: object; answer: ExportKey }
   /** The branch being shown, as a file. `thinking` is about the Markdown. The JSON always has all of it, so that
    * an import gives the same chat again. */
   "GET /chats/{chat_id}/export": { args: { chat_id: string; format?: "markdown" | "json"; thinking?: boolean; key?: string }; answer: void }
   /** All of a person's data as a zip: chats as JSON and as Markdown, files, projects, prompts, skills, memories
    * and settings. Never keys, tokens or sign-ins. */
   "GET /export": { args: { key?: string }; answer: void }
+  /** By model, from this day on. Also what deleted and temporary chats used. */
+  "GET /usage": { args: { since?: string | null }; answer: ModelTotals[] }
 }

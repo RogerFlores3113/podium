@@ -1,4 +1,4 @@
-import type { app__api__mcp__ToolOut as ServerTool } from '../../api/schema'
+import type { ServerTool } from '../../api/schema'
 import type { Server } from './servers'
 
 /** A server that is a program, with nothing wrong, for tests. */

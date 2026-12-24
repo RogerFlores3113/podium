@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { useData } from '../../api/data'
-import type { app__api__mcp__ToolOut as ServerTool } from '../../api/schema'
+import type { ServerTool } from '../../api/schema'
 import { useStaying } from '../../core/leaving'
 import { Link, navigate } from '../../core/router'
 import { Button } from '../../ui/button'

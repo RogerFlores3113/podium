@@ -23,7 +23,7 @@ Address = Annotated[Line, Field(max_length=2_000)]
 Args = Annotated[list[Text], Field(max_length=200)]
 
 
-class ToolOut(BaseModel):
+class ServerTool(BaseModel):
     name: str
     title: str
     description: str
@@ -48,7 +48,7 @@ class ServerOut(BaseModel):
     enabled: bool
     state: Literal["off", "starting", "ready", "needs_ok", "sign_in", "failed"]
     message: str | None  # why it is in this state, and what to do
-    tools: list[ToolOut]
+    tools: list[ServerTool]
     protocol: str | None
     version: str | None
     signed_in: bool
@@ -222,9 +222,9 @@ def _out(hub: Hub, server: McpServer) -> ServerOut:
     )
 
 
-def _tool_out(rules: dict, tool: dict) -> ToolOut:
+def _tool_out(rules: dict, tool: dict) -> ServerTool:
     rule, changed = tools.rule_of(rules, tool)
-    return ToolOut(
+    return ServerTool(
         name=tool["name"],
         title=tool["title"],
         description=tool["description"],

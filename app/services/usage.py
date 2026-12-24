@@ -14,7 +14,7 @@ from app.providers.base import ModelInfo, Target, Usage
 SUMS = ("replies", "input", "output", "cached", "cost", "unpriced")
 
 
-class UsageOut(BaseModel):
+class ModelTotals(BaseModel):
     """One model, over all the days that were asked for."""
 
     connection_id: str
@@ -64,7 +64,7 @@ async def add(db: Database, user_id: str, target: Target, model: ModelInfo, used
         )
 
 
-async def totals(session: AsyncSession, user_id: str, since: date | None = None) -> list[UsageOut]:
+async def totals(session: AsyncSession, user_id: str, since: date | None = None) -> list[ModelTotals]:
     """The most expensive model first, then whatever read and wrote most."""
     key = UsageDay.connection_id, UsageDay.model_id
     sums = [func.sum(getattr(UsageDay, name)).label(name) for name in SUMS]
@@ -72,5 +72,5 @@ async def totals(session: AsyncSession, user_id: str, since: date | None = None)
     query = select(*key, *names, *sums).where(UsageDay.user_id == user_id).group_by(*key)
     if since:
         query = query.where(UsageDay.day >= since)
-    rows = [UsageOut(**row._mapping) for row in await session.execute(query)]
+    rows = [ModelTotals(**row._mapping) for row in await session.execute(query)]
     return sorted(rows, key=lambda row: (row.cost, row.input + row.output), reverse=True)
