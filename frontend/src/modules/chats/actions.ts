@@ -49,6 +49,7 @@ export async function archive(chats: Chat[], archived: boolean): Promise<void> {
 async function changeMany(chats: Chat[], archived: boolean): Promise<void> {
   try {
     await call('POST /chats/change', { body: { ids: chats.map(({ id }) => id), archived } })
+    for (const { id } of chats) openChat(id)?.refresh()
   } catch (error) {
     toast(sentence(error), { bad: true })
   }

@@ -1,5 +1,5 @@
 // Answers of the server, kept while the window is open. Shown at once, then asked for again when they may be old.
-import { useEffect } from 'react'
+import { useEffect, useMemo, useSyncExternalStore } from 'react'
 import { createStore, useStore, type Store } from '../core/store'
 import { onNews, tellTabs } from '../core/tabs'
 import { ApiError, call, type Answer, type Args, type Route } from './client'
@@ -35,6 +35,27 @@ export function useData<R extends Readable>(route: R, ...[args]: Given<R>): Load
   }, [entry])
   const loaded = useStore(entry.store) as Loaded<Answer<R>>
   return { ...loaded, again: () => void load(entry) }
+}
+
+/** Several answers of one route at once, for example the pages of a list. */
+export function useEach<R extends Readable>(route: R, all: Values<R>[]): Loaded<Answer<R>>[] {
+  const { get, subscribe } = useMemo(() => together(all.map(args => entryFor(route, args))), [route, all])
+  return useSyncExternalStore(subscribe, get) as Loaded<Answer<R>>[]
+}
+
+function together(some: Entry[]) {
+  let last: Loaded<unknown>[] = []
+  return {
+    get() {
+      const now = some.map(entry => entry.store.get())
+      if (now.some((loaded, index) => loaded !== last[index])) last = now
+      return last
+    },
+    subscribe(listener: () => void) {
+      const ends = some.flatMap(entry => [entry.store.subscribe(listener), use(entry)])
+      return () => ends.forEach(end => end())
+    },
+  }
 }
 
 /** Someone shows this answer from now on, until the returned function is called. */

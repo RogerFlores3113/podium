@@ -1,7 +1,6 @@
 import { useMemo, useState } from 'react'
-import { call, sentence } from '../../api/client'
-import { useData } from '../../api/data'
-import type { Chat } from '../../api/types'
+import { sentence } from '../../api/client'
+import { dataOf, useData, useEach } from '../../api/data'
 import { chatItems } from '../../chat/menu'
 import { addressOf } from '../../chat/open'
 import { ago, many } from '../../core/format'
@@ -31,23 +30,25 @@ export function AllChats() {
 
 function List({ archived }: { archived: boolean }) {
   const { data, error, again } = useData('GET /chats', { archived })
-  const [older, setOlder] = useState<{ chats: Chat[]; more: boolean } | null>(null)
+  const [pages, setPages] = useState<{ archived: boolean; before: string }[]>([])
+  const older = useEach('GET /chats', pages)
   const [selected, setSelected] = useState<ReadonlySet<string>>(new Set())
   const [busy, setBusy] = useState(false)
 
   const all = useMemo(() => {
     const known = new Set<string>()
     // A chat can have moved to the first page while older pages were open.
-    return [...(data?.pinned ?? []), ...(data?.chats ?? []), ...(older?.chats ?? [])].filter(({ id }) => !known.has(id) && known.add(id))
+    return [...(data?.pinned ?? []), ...(data?.chats ?? []), ...older.flatMap(page => page.data?.chats ?? [])].filter(({ id }) => !known.has(id) && known.add(id))
   }, [data, older])
   const chats = useStaying(all)!
 
-  const more = older ? older.more : data?.more
+  const last = older.at(-1)?.data ?? data
   const loadMore = async () => {
     setBusy(true)
     try {
-      const page = await call('GET /chats', { archived, before: (older?.chats ?? data!.chats).at(-1)!.updated_at })
-      setOlder(now => ({ chats: [...(now?.chats ?? []), ...page.chats], more: page.more }))
+      const page = { archived, before: last!.chats.at(-1)!.updated_at }
+      await dataOf('GET /chats', page)
+      setPages(now => [...now, page])
     } catch (failed) {
       toast(sentence(failed), { bad: true })
     }
@@ -95,7 +96,7 @@ function List({ archived }: { archived: boolean }) {
           </div>
         ))}
       </Rows>
-      {more && (
+      {last?.more && (
         <Button className="more" busy={busy} onClick={loadMore}>
           Show older chats
         </Button>

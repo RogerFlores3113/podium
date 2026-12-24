@@ -5,7 +5,7 @@ import { Pieces } from '../../chat/view/composer'
 import { parts } from '../../chat/view/parts'
 import { WaitingList } from '../../chat/view/waiting'
 import type { Message } from '../../api/types'
-import type { Module } from '../../core/module'
+import type { Module, OpenChat } from '../../core/module'
 import { AllChats } from './all'
 import { archive, branch, changeChat, copyLast, copyMessage, remove, rename, startNew } from './actions'
 import { Temporary } from './header'
@@ -20,6 +20,8 @@ const canDecide = () => {
 }
 /** One that failed has the same button next to the reason. */
 const isWhole = ({ status }: Message) => status !== 'error' && status !== 'interrupted'
+/** Imported chats can begin with a reply, or have two in a row. Only a question can be answered again. */
+const isAnswer = ({ parent_id }: Message, chat: OpenChat) => chat.state.get().messages.get(parent_id ?? '')?.role === 'user'
 const isReplying = () => Boolean(current.get()?.state.get().run)
 
 export const chatsModule: Module = {
@@ -58,7 +60,7 @@ export const chatsModule: Module = {
     messageAction: [
       { id: 'copy', name: 'Copy', icon: 'copy', on: 'both', order: 10, run: copyMessage },
       { id: 'edit', name: 'Edit', icon: 'edit', on: 'question', order: 20, run: (message, chat) => chat.startEditing(message.id) },
-      { id: 'again', name: 'Try again', icon: 'retry', on: 'reply', order: 20, when: isWhole, run: (message, chat) => chat.again(message.id) },
+      { id: 'again', name: 'Try again', icon: 'retry', on: 'reply', order: 20, when: (message, chat) => isWhole(message) && isAnswer(message, chat), run: (message, chat) => chat.again(message.id) },
       { id: 'branch', name: 'Continue from here in a new chat', on: 'both', order: 90, run: branch },
     ],
     messageNote: [{ id: 'model', view: ReplyNote, order: 10 }],

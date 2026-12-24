@@ -1,6 +1,6 @@
 import { act, render, renderHook, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
-import { changed, dataOf, forgetEverything, knownData, setData, useData } from './data'
+import { changed, dataOf, forgetEverything, knownData, setData, useData, useEach } from './data'
 
 const answers = vi.fn<(path: string) => unknown>()
 beforeEach(() => {
@@ -93,4 +93,17 @@ test('a late answer to an earlier question is dropped', async () => {
   await waitFor(() => expect(result.current.data).toEqual(['new']))
   await act(async () => late.resolve(new Response('["old"]')))
   expect(result.current.data).toEqual(['new'])
+})
+
+test('several pages of a list are shown together, and a change asks for all of them again', async () => {
+  answers.mockImplementation(path => ({ path }))
+  const pages = [{ before: '1' }, { before: '2' }]
+  const { result, rerender } = renderHook(({ some }) => useEach('GET /chats', some), { initialProps: { some: pages } })
+  await waitFor(() => expect(result.current.every(page => page.data)).toBe(true))
+  expect(result.current).toHaveLength(2)
+  answers.mockImplementation(path => ({ path, again: true }))
+  act(() => changed('/chats'))
+  await waitFor(() => expect(result.current).toMatchObject([{ data: { again: true } }, { data: { again: true } }]))
+  rerender({ some: [] })
+  expect(result.current).toEqual([])
 })
