@@ -80,13 +80,14 @@ export function Sent({ input }: { input: Record<string, unknown> }) {
 
 const LONG = 4000
 
-function Plain({ name, text }: { name: string; text: string }) {
+/** Text exactly as it came, cut when it is very long. */
+export function Plain({ name, text }: { name?: string; text: string }) {
   const [isWhole, setWhole] = useState(false)
   if (!text.trim()) return null
   const isCut = text.length > LONG && !isWhole
   return (
     <div>
-      <div className="tool-name">{name}</div>
+      {name && <div className="tool-name">{name}</div>}
       <div className="tool-text">
         <Lines code={{ text: isCut ? text.slice(0, LONG) : text, language: '', open: false }} />
       </div>

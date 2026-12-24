@@ -1,0 +1,64 @@
+.command,
+.log {
+  margin: var(--space-2) 0;
+  padding: 10px 12px;
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+  font: 400 var(--fs-xs) / 1.6 var(--mono);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.log {
+  max-height: 320px;
+  overflow-y: auto;
+}
+.as-written {
+  white-space: pre-wrap;
+}
+.card {
+  padding: var(--space-4);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+}
+.cut-lines {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+.news {
+  color: var(--accent);
+}
+.copy-line {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  overflow-wrap: anywhere;
+}
+.found {
+  display: grid;
+  gap: var(--space-5);
+}
+.found > .form + .form {
+  padding-top: var(--space-5);
+  border-top: 1px solid var(--line);
+}
+.chat-tools {
+  width: min(300px, calc(100vw - 16px));
+  padding: 6px;
+}
+.chat-tools .rows {
+  margin-bottom: 6px;
+  padding-bottom: 6px;
+  border-top: 0;
+  border-bottom: 1px solid var(--line);
+}
+.chat-tools .row {
+  min-height: var(--control-h);
+  padding: 6px 10px;
+  border: 0;
+}
+.chat-tools .row-title {
+  font-weight: 400;
+}

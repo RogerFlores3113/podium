@@ -27,7 +27,7 @@ test('a message is found by its words, which are marked, and opens at its place'
   held.server.on('GET /search', found({ messages: [hit] }))
   held.server.on('GET /chats/{chat_id}', { chat: chat('7'), messages: [], run_id: null })
   const user = await held.visit('/')
-  await user.click(screen.getByRole('button', { name: /^Search/ }))
+  await user.click(screen.getByRole('button', { name: /^Search( ?(Ctrl|⌘).*)?$/ }))
   await user.keyboard('dough')
   expect((await screen.findByText('dough')).tagName).toBe('MARK')
   await user.keyboard('{Enter}')
@@ -69,7 +69,7 @@ test('nothing found is said in a sentence', async () => {
 
 test('while search is switched off, neither its button nor its keys are there', async () => {
   const user = await held.visit('/', someone({ ui: { off: ['search'] } }))
-  expect(screen.queryByRole('button', { name: /^Search/ })).toBeNull()
+  expect(screen.queryByRole('button', { name: /^Search( ?(Ctrl|⌘).*)?$/ })).toBeNull()
   await user.keyboard('{Control>}k{/Control}')
   expect(screen.queryByRole('dialog')).toBeNull()
 })

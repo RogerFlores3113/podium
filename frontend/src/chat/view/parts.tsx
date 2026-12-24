@@ -56,7 +56,7 @@ export function Links({ items }: { items: { url: string; title: string }[] }) {
   )
 }
 
-function hostOf(url: string): string {
+export function hostOf(url: string): string {
   try {
     return new URL(url).hostname.replace(/^www\./, '')
   } catch {

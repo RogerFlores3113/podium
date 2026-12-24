@@ -12,6 +12,7 @@ import { searchModule } from './search'
 import { settingsModule } from './settings'
 import { shortcutsModule } from './shortcuts'
 import { skillsModule } from './skills'
+import { toolsModule } from './tools'
 import { windowModule } from './window'
 
 /** Everything that ships with Podium. The order is the order in Settings. */
@@ -22,6 +23,7 @@ export const builtIn: Module[] = [
   settingsModule,
   personalModule,
   appearanceModule,
+  toolsModule,
   modulesModule,
   searchModule,
   projectsModule,
