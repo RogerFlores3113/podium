@@ -49,8 +49,9 @@ const row = () => screen.getByRole('list', { name: 'Imports' }).textContent
 test('an export is sent, read, and then listed with what came along', async () => {
   window.server.on('POST /imports', imported({ state: 'working', chats: 0 })).on('GET /imports/{import_id}', imported({ state: 'working', chats: 1 }))
   const user = await window.visit('/settings/data')
+  const button = await screen.findByRole('button', { name: 'Choose a file' })
   window.server.on('GET /imports', [imported({ state: 'working', chats: 0 })])
-  await user.click(screen.getByRole('button', { name: 'Choose a file' }))
+  await user.click(button)
   await chooseFiles(user, file)
   await act(settled)
   expect(row()).toContain('ChatGPT · Reading, 0 chats so far')
@@ -65,6 +66,7 @@ test('an export is sent, read, and then listed with what came along', async () =
 test('elsewhere in Podium a message says when an import is over', async () => {
   window.server.on('GET /imports', [imported({ state: 'working' })]).on('GET /imports/{import_id}', imported())
   await window.visit('/settings/data')
+  await screen.findByRole('list', { name: 'Imports' })
   act(() => navigate('/settings/general'))
   expect(await screen.findByText('Import done: 2 chats.')).toBeTruthy()
 })
@@ -174,4 +176,33 @@ test('when the chats could not be deleted, it says why and forgets nothing', asy
   await user.click(await screen.findByRole('button', { name: 'Delete all chats' }))
   expect(await screen.findByText('Something went wrong inside Podium.')).toBeTruthy()
   expect(localStorage.getItem('podium.draft.c1')).not.toBeNull()
+})
+
+test('an export that is stopped when all of it was sent already does not come in after all', async () => {
+  let answer = (_import: ImportOut) => {}
+  window.server.on('POST /imports', () => new Promise(resolve => (answer = resolve as typeof answer))).on('DELETE /imports/{import_id}', null)
+  const user = await window.visit('/settings/data')
+  await user.click(screen.getByRole('button', { name: 'Choose a file' }))
+  await chooseFiles(user, file)
+  await act(settled)
+  await user.click(screen.getByRole('button', { name: 'Stop sending chatgpt.zip' }))
+  expect(screen.queryByRole('list', { name: 'Imports' })).toBeNull()
+  await act(async () => {
+    answer(imported({ state: 'working' }))
+    await settled()
+  })
+  expect(window.server.to('DELETE /imports/{import_id}').map(({ path }) => path)).toEqual(['/api/imports/i1'])
+})
+
+test('what belongs to a deleted project is not said to be in use', async () => {
+  const offers = [
+    { kind: 'project' as const, id: 'gone', name: 'Garden', change: { instructions: 'No peat.' } },
+    { kind: 'settings' as const, id: null, name: 'about', change: { about: 'I garden.' } },
+  ]
+  window.server.on('GET /imports', [imported({ offers })])
+  const user = await window.visit('/settings/data')
+  await user.click(screen.getByRole('button', { name: 'Review settings' }))
+  const list = within(screen.getByRole('list', { name: 'Settings in this file' }))
+  expect(list.getAllByRole('listitem')).toHaveLength(1)
+  expect(list.queryByText('In use')).toBeNull()
 })

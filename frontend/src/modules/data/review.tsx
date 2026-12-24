@@ -2,7 +2,7 @@ import type { Offer } from '../../api/schema'
 import { Button } from '../../ui/button'
 import { Dialog } from '../../ui/dialog'
 import { Row, Rows } from '../../ui/page'
-import { apply, isOpen, nameOf, replaces, textOf, type Here } from './offers'
+import { apply, hasPlace, isOpen, nameOf, replaces, textOf, type Here } from './offers'
 
 /** What came along and would change how models answer. The person decides on each. */
 export function Review({ offers, here, onClose }: { offers: Offer[]; here: Here; onClose(): void }) {
@@ -19,7 +19,7 @@ export function Review({ offers, here, onClose }: { offers: Offer[]; here: Here;
     >
       <p>These change what models are told or how Podium works, so nothing is used before you say so.</p>
       <Rows label="Settings in this file">
-        {offers.map((offer, index) => {
+        {offers.filter(offer => hasPlace(offer, here)).map((offer, index) => {
           const open = isOpen(offer, here)
           return (
             <Row

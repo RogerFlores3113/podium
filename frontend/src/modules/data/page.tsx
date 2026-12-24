@@ -73,7 +73,7 @@ async function deleteChats(): Promise<void> {
   } catch (error) {
     toast(sentence(error), { bad: true })
   }
-  changed('/chats')
+  changed('/chats', '/projects')
 }
 
 function Imports() {
@@ -114,7 +114,7 @@ function Imports() {
         <Rows label="Imports">
           {coming && <OnItsWay file={coming} />}
           {data?.map(one => (
-            <Row key={one.id} item title={<span className="cut">{one.file_name}</span>} note={<Note of={one} />}>
+            <Row key={one.id} item title={<span className="cut-block">{one.file_name}</span>} note={<Note of={one} />}>
               {one.offers.some(offer => here && isOpen(offer, here)) && (
                 <Button small onClick={() => setReviewed(one.id)}>
                   Review settings
@@ -141,7 +141,7 @@ function useHere(): Here | null {
 function OnItsWay({ file: { name, progress, problem, stop } }: { file: Sending }) {
   const way = progress < 1 ? `Sending ${Math.round(progress * 100)}%` : 'Podium is looking at it…'
   return (
-    <Row item title={<span className="cut">{name}</span>} note={problem ? <span className="bad">{problem}</span> : way}>
+    <Row item title={<span className="cut-block">{name}</span>} note={problem ? <span className="bad">{problem}</span> : way}>
       <IconButton small icon="close" label={problem ? `Remove ${name}` : `Stop sending ${name}`} onClick={stop} />
     </Row>
   )

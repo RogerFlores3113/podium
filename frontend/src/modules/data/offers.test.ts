@@ -4,7 +4,7 @@ import type { Project, Skill, UserSettings } from '../../api/types'
 import { settings } from '../../core/settings'
 import { signInAs, someone } from '../../testing/people'
 import { withServer } from '../../testing/server'
-import { apply, isOpen, nameOf, replaces, textOf, type Here } from './offers'
+import { apply, hasPlace, isOpen, nameOf, replaces, textOf, type Here } from './offers'
 
 const held = withServer()
 beforeEach(() => signInAs(someone({ about: '', instructions: 'Be brief.', memory: false, ui: { theme: 'dark' } })))
@@ -59,4 +59,10 @@ test('an offer goes to where it belongs', async () => {
   expect(settings()!.instructions).toBe('Be long.')
   expect(held.server.to('PATCH /projects/{project_id}')[0]).toMatchObject({ path: '/api/projects/p1', body: { instructions: 'Think of snails.' } })
   expect(held.server.to('PATCH /skills/{skill_id}')[0]).toMatchObject({ path: '/api/skills/s1', body: { enabled: true } })
+})
+
+test('an offer for something that was deleted since has no place any more', () => {
+  expect(hasPlace(offer('settings', 'about', { about: 'x' }), here())).toBe(true)
+  expect(hasPlace(offer('skill', 'plans', { enabled: true }, 's2'), here())).toBe(true)
+  expect(hasPlace(offer('project', 'Deleted since', { instructions: 'x' }, 'p9'), here())).toBe(false)
 })

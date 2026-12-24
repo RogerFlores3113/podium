@@ -20,8 +20,11 @@ export const sending = createOwn<Sending | null>(null)
 
 export async function bringIn(file: File): Promise<void> {
   const line = new AbortController()
+  let isOut = false
+  let isWanted = true
   const stop = () => {
-    line.abort()
+    isWanted = false
+    if (!isOut) line.abort()
     sending.set(null)
   }
   const change = (changes: Partial<Sending>) => sending.set(now => now && { ...now, ...changes })
@@ -29,13 +32,30 @@ export async function bringIn(file: File): Promise<void> {
   const form = new FormData()
   form.append('file', file)
   try {
-    const begun = await upload('POST /imports', form, { signal: line.signal, onProgress: progress => change({ progress }) })
+    const begun = await upload('POST /imports', form, {
+      signal: line.signal,
+      onProgress(progress) {
+        isOut = progress === 1
+        change({ progress })
+      },
+    })
+    // Podium had all of it before it was stopped, and would go on reading.
+    if (!isWanted) return void (await takeBack(begun.id))
     sending.set(null)
     changed('/imports')
     void follow(begun.id)
   } catch (error) {
-    if (!line.signal.aborted) change({ problem: sentence(error) })
+    if (isWanted) change({ problem: sentence(error) })
   }
+}
+
+async function takeBack(id: string): Promise<void> {
+  try {
+    await call('DELETE /imports/{import_id}', { import_id: id })
+  } catch (error) {
+    toast(sentence(error), { bad: true })
+  }
+  changed('/imports', '/chats', '/files', '/projects')
 }
 
 const followed = new Set<string>()

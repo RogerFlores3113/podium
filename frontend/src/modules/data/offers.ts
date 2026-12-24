@@ -37,6 +37,11 @@ export function textOf({ kind, change }: Offer): string {
   return typeof value === 'string' ? value : ''
 }
 
+/** The project or the skill it is for can have been deleted since. */
+export function hasPlace({ kind, id }: Offer, { projects, skills }: Here): boolean {
+  return kind === 'settings' || (kind === 'project' ? projects : skills).some(one => one.id === id)
+}
+
 /** Whether it still would change something here. */
 export function isOpen({ kind, id, change }: Offer, { settings, projects, skills }: Here): boolean {
   if (kind === 'skill') return skills.some(skill => skill.id === id && !skill.enabled)
