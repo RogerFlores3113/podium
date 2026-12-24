@@ -219,6 +219,23 @@ async def test_deleting_takes_messages_and_files_along_but_not_shared_contents(c
         await runtime.storage.get(alone)
 
 
+async def test_a_file_that_comes_while_its_chat_is_deleted_leaves_nothing_behind(client, write, runtime, monkeypatch):
+    chat = await write("a")
+    await files.add(runtime, "local", "b.txt", b"first", chat_id=chat.id)
+    delete, late = files.delete_with_contents, []
+
+    async def and_then_one_more(runtime, which):
+        await delete(runtime, which)
+        if not late:
+            late.append(await files.add(runtime, "local", "a.txt", b"private", chat_id=chat.id))
+
+    monkeypatch.setattr(files, "delete_with_contents", and_then_one_more)
+    assert (await client.post("/api/chats/delete", json={"ids": [str(chat.id)]})).status_code == 204
+    async with runtime.db.read() as session:
+        assert await session.get(Conversation, chat.id) is None
+    assert not await runtime.storage.holds(late[0].storage_path)
+
+
 async def test_all_chats_can_go_at_once_but_only_ones_own(client, write, runtime):
     await write("in a project", project_id=None)
     await write("archived", archived_at=now())

@@ -5,7 +5,7 @@ from datetime import datetime
 
 from fastapi import APIRouter, Query
 from pydantic import BaseModel, Field
-from sqlalchemy import ColumnElement, and_, delete, select, true, update
+from sqlalchemy import ColumnElement, and_, select, true, update
 
 from app.api.deps import App, Me
 from app.db import now
@@ -13,7 +13,7 @@ from app.errors import invalid, not_found
 from app.models import Conversation, File, Message, Project
 from app.runs.parts import MessageOut, settled, storable
 from app.search import find_messages
-from app.services import chats, files, guests
+from app.services import chats, guests
 from app.services.chats import ChatOut
 
 router = APIRouter(tags=["chats"])
@@ -188,9 +188,7 @@ async def delete_all_chats(app: App, me: Me) -> None:
 async def _delete(app: App, me: Me, which: ColumnElement[bool], ids: set[uuid.UUID] | None = None) -> None:
     theirs = and_(Conversation.user_id == me.user_id, which)
     _stop_runs(app, me, ids)
-    await files.delete_with_contents(app, File.conversation_id.in_(select(Conversation.id).where(theirs)))
-    async with app.db.write() as session:
-        await session.execute(delete(Conversation).where(theirs))
+    await chats.delete_with_files(app, theirs)
     _stop_runs(app, me, ids)  # also one that was just beginning
 
 

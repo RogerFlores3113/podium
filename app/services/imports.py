@@ -444,9 +444,7 @@ async def remove(runtime: Runtime, me: Identity, import_id: uuid.UUID) -> None:
         for run in runtime.runs.active(me):
             if run.chat.id in ids:
                 run.stop()
-        await files.delete_with_contents(runtime, File.conversation_id.in_(ids))
-        async with runtime.db.write() as session:
-            await session.execute(delete(Conversation).where(Conversation.id.in_(ids)))
+        await chats.delete_with_files(runtime, Conversation.id.in_(ids))
     async with runtime.db.write() as session:
         await session.execute(delete(Import).where(Import.id == import_id))
 

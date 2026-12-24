@@ -5,7 +5,7 @@ import uuid
 from datetime import datetime
 
 from pydantic import BaseModel, ConfigDict
-from sqlalchemy import Select, bindparam, insert, select
+from sqlalchemy import ColumnElement, Select, bindparam, delete, insert, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 
@@ -13,6 +13,7 @@ from app.db import new_id
 from app.errors import not_found
 from app.models import Conversation, File, Message
 from app.runs.parts import file_ids, settled
+from app.runtime import Runtime
 from app.services import files
 
 LOOKED_AT = 2_000  # characters at the start of a message, for a title
@@ -69,6 +70,19 @@ async def branch(session: AsyncSession, chat_id: uuid.UUID, last: uuid.UUID | No
     if last is None:
         return []
     return list(await session.scalars(BRANCH, {"last": last, "chat": chat_id}))
+
+
+async def delete_with_files(runtime: Runtime, which: ColumnElement[bool]) -> None:
+    """Delete the chats that match and the files in them. A file can come at any moment, and the database would only
+    drop its row and leave its contents behind."""
+    their_files = File.conversation_id.in_(select(Conversation.id).where(which))
+    while True:
+        await files.delete_with_contents(runtime, their_files)
+        async with runtime.db.write() as session:
+            await session.execute(select(Conversation.id).where(which).with_for_update())  # no file comes from here on
+            if await session.scalar(select(File.id).where(their_files).limit(1)) is None:
+                await session.execute(delete(Conversation).where(which))
+                return
 
 
 MARKED = re.compile(r"(\*\*|`)(?=\S)(.+?)(?<=\S)\1")  # bold text and code in Markdown

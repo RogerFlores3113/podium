@@ -24,7 +24,7 @@ from app.models import (
 )
 from app.runtime import Runtime
 from app.search import tidy
-from app.services import files
+from app.services import chats, files
 
 HOUR = 3600
 A_DAY = timedelta(days=1)
@@ -52,10 +52,7 @@ async def _drop_chats_nobody_sees(runtime: Runtime) -> None:
         and_(Conversation.temporary, Conversation.updated_at < now() - A_DAY),
         and_(Conversation.leaf_id.is_(None), Conversation.updated_at < now() - A_MONTH),
     )
-    # Looked up again for the second step: the person can keep a chat, or write in it, at this very moment.
-    await files.delete_with_contents(runtime, File.conversation_id.in_(select(Conversation.id).where(unseen)))
-    async with runtime.db.write() as session:
-        await session.execute(delete(Conversation).where(unseen))
+    await chats.delete_with_files(runtime, unseen)
 
 
 async def _drop_old_sign_ins(runtime: Runtime) -> None:
