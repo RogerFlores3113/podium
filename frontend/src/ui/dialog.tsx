@@ -1,4 +1,4 @@
-import { useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { useId, useLayoutEffect, useRef, useState, type MouseEvent, type ReactNode } from 'react'
 import { createOwn } from '../core/me'
 import { useStore } from '../core/store'
 import { Button } from './button'
@@ -19,6 +19,7 @@ interface DialogProps {
 /** A question that has to be dealt with first. The browser keeps the focus inside and gives it back afterwards. */
 export function Dialog({ title, onClose, children, actions, wide, bare, className = '' }: DialogProps) {
   const box = useRef<HTMLDialogElement>(null)
+  const isWritten = useRef(false)
   const name = useId()
   useLayoutEffect(() => {
     const element = box.current!
@@ -29,6 +30,10 @@ export function Dialog({ title, onClose, children, actions, wide, bare, classNam
       if (before === document.activeElement) focusAgain(before)
     }
   }, [])
+  const pressed = (event: MouseEvent) => {
+    // What somebody wrote is not thrown away by a click that went wrong.
+    if (event.target === box.current && isBeside(box.current, event) && !isWritten.current) onClose()
+  }
   return (
     // A click beside the box closes it. The keyboard has Esc.
     // oxlint-disable-next-line jsx-a11y/no-noninteractive-element-interactions
@@ -41,7 +46,8 @@ export function Dialog({ title, onClose, children, actions, wide, bare, classNam
         event.preventDefault()
         onClose()
       }}
-      onMouseDown={event => event.target === box.current && onClose()}
+      onInput={() => (isWritten.current = !bare)}
+      onMouseDown={pressed}
     >
       {bare ? (
         children
@@ -63,6 +69,12 @@ function focusAgain(element: Element | null): void {
   if (!(element instanceof HTMLElement)) return
   element.blur()
   element.focus({ preventScroll: true })
+}
+
+/** The dark around a dialog counts as the dialog itself, and so does its scrollbar. */
+function isBeside(box: HTMLElement, { clientX: x, clientY: y }: MouseEvent): boolean {
+  const { left, right, top, bottom } = box.getBoundingClientRect()
+  return x < left || x > right || y < top || y > bottom
 }
 
 // ---- questions that are asked from code ----
@@ -113,6 +125,11 @@ export function Questions() {
 function Ask({ question }: { question: Question }) {
   const [value, setValue] = useState(question.field?.value ?? '')
   const ready = !question.field || value.trim() !== ''
+  const action = useRef<HTMLButtonElement>(null)
+  // The browser starts at the first button, which is Cancel. That is right where something would be lost.
+  useLayoutEffect(() => {
+    if (!question.field && !question.danger) action.current!.focus()
+  }, [question])
   return (
     <Dialog title={question.title} onClose={() => question.answer(null)}>
       <form
@@ -127,7 +144,7 @@ function Ask({ question }: { question: Question }) {
         {question.field && <TextField label={question.field.label} value={value} onChange={setValue} autoFocus selected />}
         <div className="dialog-actions">
           <Button onClick={() => question.answer(null)}>Cancel</Button>
-          <Button kind={question.danger ? 'danger' : 'primary'} submit disabled={!ready} autoFocus={!question.field}>
+          <Button ref={action} kind={question.danger ? 'danger' : 'primary'} submit disabled={!ready}>
             {question.action}
           </Button>
         </div>

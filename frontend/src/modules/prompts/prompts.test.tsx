@@ -1,4 +1,4 @@
-import { act, fireEvent, screen, within } from '@testing-library/react'
+import { act, screen, within } from '@testing-library/react'
 import { afterEach, expect, test } from 'vitest'
 import type { Prompt } from '../../api/types'
 import { command } from '../../core/commands'
@@ -104,7 +104,7 @@ test('a prompt with text in it is not closed by accident', async () => {
   await user.keyboard('{Escape}')
   await user.click(within(await screen.findByRole('dialog', { name: 'Close without saving?' })).getByRole('button', { name: 'Cancel' }))
   expect(screen.getByLabelText<HTMLTextAreaElement>('Prompt').value).toBe('A long text')
-  fireEvent.mouseDown(dialog()!)
+  await user.click(within(dialog()!).getByRole('button', { name: 'Cancel' }))
   await user.click(await screen.findByRole('button', { name: 'Close without saving' }))
   expect(dialog()).toBeNull()
 })

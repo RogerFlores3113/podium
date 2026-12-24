@@ -35,6 +35,16 @@ test('a message with an action stays longer and runs it once', () => {
   expect(screen.queryByText('Deleted')).toBeNull()
 })
 
+test('the focus goes back to where it was when a message leaves with it', () => {
+  render(<><Button>Rename</Button><Toasts /></>)
+  act(() => void toast('Deleted', { action: { name: 'Undo', run: () => {} } }))
+  const before = screen.getByRole('button', { name: 'Rename' })
+  act(() => before.focus())
+  act(() => screen.getByRole('button', { name: 'Undo' }).focus())
+  fireEvent.click(screen.getByRole('button', { name: 'Undo' }))
+  expect(document.activeElement).toBe(before)
+})
+
 test('an icon says what it does, after a moment', () => {
   render(<><IconButton icon="copy" label="Copy" onClick={() => {}} /><Tips /></>)
   const button = screen.getByRole('button', { name: 'Copy' })

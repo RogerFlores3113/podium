@@ -41,3 +41,19 @@ test('the same keys for two commands are pointed out, and everything can be rese
   await user.click(screen.getByRole('button', { name: 'Reset all' }))
   expect(saved()).toBeNull()
 })
+
+test('the focus stays on the line whose keys were changed, taken away or reset', async () => {
+  const user = await held.visit('/settings/shortcuts')
+  const button = () => screen.getByRole('button', { name: /^Keys for New chat/ })
+  const press = async (keys: string) => {
+    await user.click(button())
+    await user.keyboard(keys)
+    expect(document.activeElement).toBe(button())
+  }
+  await screen.findByRole('list', { name: 'Shortcuts' })
+  await press('{Alt>}n{/Alt}')
+  await press('{Escape}')
+  await press('{Backspace}')
+  await user.click(within(row('New chat')).getByRole('button', { name: 'Reset' }))
+  expect(document.activeElement).toBe(button())
+})

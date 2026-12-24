@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type FocusEvent } from 'react'
 import { useStore } from '../core/store'
 import { dismiss, toasts, type Toast } from '../core/toasts'
 import { Button, IconButton } from './button'
@@ -26,15 +26,28 @@ export function Toasts() {
 }
 
 function Item({ item }: { item: Toast }) {
+  const box = useRef<HTMLDivElement>(null)
+  const before = useRef<EventTarget>(null)
   const [held, setHeld] = useState(false)
+  // It leaves with the button that was pressed. The focus goes back to where it came from.
+  useLayoutEffect(() => {
+    const element = box.current!
+    return () => {
+      if (element.contains(document.activeElement) && before.current instanceof HTMLElement) before.current.focus()
+    }
+  }, [])
   useEffect(() => {
     if (held || item.stays) return
     const timer = setTimeout(() => dismiss(item.id), item.bad || item.action ? LONG_MS : SHORT_MS)
     return () => clearTimeout(timer)
   }, [held, item])
-  const hold = { onPointerEnter: () => setHeld(true), onPointerLeave: () => setHeld(false), onFocus: () => setHeld(true), onBlur: () => setHeld(false) }
+  const entered = ({ currentTarget, relatedTarget }: FocusEvent<HTMLDivElement>) => {
+    setHeld(true)
+    if (!currentTarget.contains(relatedTarget)) before.current = relatedTarget
+  }
+  const hold = { onPointerEnter: () => setHeld(true), onPointerLeave: () => setHeld(false), onFocus: entered, onBlur: () => setHeld(false) }
   return (
-    <div className={`toast ${item.bad ? 'bad' : ''}`} {...hold}>
+    <div ref={box} className={`toast ${item.bad ? 'bad' : ''}`} {...hold}>
       <p>{item.text}</p>
       {item.action && (
         <Button small onClick={() => dismiss(item.id, true)}>

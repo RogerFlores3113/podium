@@ -51,3 +51,36 @@ test('two questions are asked one after the other', async () => {
   expect(screen.getByRole('dialog', { name: 'Second?' })).toBeTruthy()
   await userEvent.click(screen.getByRole('button', { name: 'Cancel' }))
 })
+
+function pressAt(dialog: HTMLElement, x: number, y: number) {
+  dialog.getBoundingClientRect = () => new DOMRect(100, 100, 400, 200)
+  fireEvent.mouseDown(dialog, { clientX: x, clientY: y })
+}
+
+test('a click beside a dialog closes it, one on its own scrollbar does not', () => {
+  const onClose = vi.fn()
+  render(<Dialog title="Skill" onClose={onClose}>Text</Dialog>)
+  pressAt(screen.getByRole('dialog'), 495, 200)
+  expect(onClose).not.toHaveBeenCalled()
+  pressAt(screen.getByRole('dialog'), 20, 200)
+  expect(onClose).toHaveBeenCalledOnce()
+})
+
+test('a click beside a dialog does not throw away what was written in it', async () => {
+  const onClose = vi.fn()
+  render(<Dialog title="New skill" onClose={onClose}><textarea aria-label="Text" /></Dialog>)
+  await userEvent.type(screen.getByLabelText('Text'), 'Long')
+  pressAt(screen.getByRole('dialog'), 20, 200)
+  expect(onClose).not.toHaveBeenCalled()
+})
+
+test('Enter does what was asked for, but nothing is deleted by it', async () => {
+  render(<Questions />)
+  act(() => void confirm({ title: 'Restart?', action: 'Restart' }))
+  expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Restart' }))
+  await userEvent.keyboard('{Enter}')
+  act(() => void confirm({ title: 'Delete?', action: 'Delete', danger: true }))
+  expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Cancel' }))
+  await userEvent.keyboard('{Enter}')
+  expect(screen.queryByRole('dialog')).toBeNull()
+})
