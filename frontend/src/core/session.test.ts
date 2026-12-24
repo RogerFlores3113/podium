@@ -108,3 +108,33 @@ test('a window that stays open gets a new key for pictures when somebody looks a
   look()
   await vi.waitFor(() => expect(asked()).toBe(2))
 })
+
+test('a window with an old session does not end the newer one of another window', async () => {
+  history.replaceState(null, '', '/#code=right')
+  const window = await opened()
+  await window.begin()
+  localStorage.setItem('podium.session', '"newer"')
+  server.token = 'newer'
+  await expect(window.call('GET /chats')).rejects.toThrow()
+  expect(window.session.get().phase).toBe('out')
+  expect(recall('session')).toBe('newer')
+  server.token = 'fresh'
+})
+
+test('signing out in one window clears what the others have, but not for someone who signed in since', async () => {
+  history.replaceState(null, '', '/#code=right')
+  const window = await opened()
+  await window.begin()
+  const other = new BroadcastChannel('podium')
+  localStorage.setItem('podium.draft.1', '"typed a moment ago"')
+  other.postMessage({ signedOut: true })
+  await vi.waitFor(() => expect(window.session.get().phase).toBe('out'))
+  expect(Object.keys(localStorage)).toEqual([])
+  await window.signIn({ code: 'right' })
+  localStorage.setItem('podium.session', '"of the next person"')
+  localStorage.setItem('podium.draft.2', '"theirs"')
+  other.postMessage({ signedOut: true })
+  await vi.waitFor(() => expect(window.session.get().phase).toBe('out'))
+  expect(recall('draft.2')).toBe('theirs')
+  other.close()
+})

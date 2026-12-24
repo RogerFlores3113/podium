@@ -21,9 +21,9 @@ export interface Account {
 let account: Account | null = null
 
 let token = recall<string>('session') ?? null
-const keep = (value: string | null) => {
+const keep = (value: string) => {
   token = value
-  remember('session', value ?? undefined)
+  remember('session', value)
 }
 
 /** `podium` opens the browser with a code that works once. Otherwise the session of the last visit goes on. */
@@ -110,7 +110,9 @@ async function enter(): Promise<ApiError | null> {
 function leave(): void {
   if (!token && session.get().phase === 'out') return
   account = null
-  keep(null)
+  // Another window may have a newer session by now.
+  if (recall('session') === token) remember('session', undefined)
+  token = null
   forgetEverything()
   me.set(null)
   void showDoor('')
@@ -126,4 +128,8 @@ async function showDoor(problem: string): Promise<void> {
   }
 }
 
-onNews(news => 'signedOut' in news && leave())
+onNews(news => {
+  if (!('signedOut' in news)) return
+  leave()
+  if (recall('session') === undefined) forgetAll() // unless someone else has signed in since
+})
