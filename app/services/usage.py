@@ -41,6 +41,17 @@ def cost_of(model: ModelInfo, usage: Usage) -> float | None:
     return dollars / 1_000_000
 
 
+def _addition(insert):
+    row = insert(UsageDay)
+    sums = {name: getattr(UsageDay, name) + row.excluded[name] for name in SUMS}
+    names = {name: row.excluded[name] for name in ("connection", "model")}
+    return row.on_conflict_do_update(index_elements=list(UsageDay.__table__.primary_key), set_=sums | names)
+
+
+# Once, because putting it together takes longer than running it.
+ADD = {"sqlite": _addition(sqlite.insert), "postgresql": _addition(postgresql.insert)}
+
+
 async def add(
     db: Database,
     user_id: str,
@@ -54,25 +65,22 @@ async def add(
 
     `day` is the date where the person is. Without it, the calendar of the computer Podium runs on counts.
     """
-    names = {"connection": target.name[:100], "model": (model.name or model.id)[:200]}
-    insert = (sqlite.insert if db.is_sqlite else postgresql.insert)(UsageDay).values(
-        user_id=user_id,
-        day=day or date.today(),
-        connection_id=target.id,
-        model_id=model.id[:200],
-        **names,
-        replies=replies,
-        input=used["input"],
-        output=used["output"],
-        cached=used["cached"],
-        cost=used["cost"] or 0,
-        unpriced=replies if used["cost"] is None else 0,
-    )
-    sums = {name: getattr(UsageDay, name) + insert.excluded[name] for name in SUMS}
+    row = {
+        "user_id": user_id,
+        "day": day or date.today(),
+        "connection_id": target.id,
+        "model_id": model.id[:200],
+        "connection": target.name[:100],
+        "model": (model.name or model.id)[:200],
+        "replies": replies,
+        "input": used["input"],
+        "output": used["output"],
+        "cached": used["cached"],
+        "cost": used["cost"] or 0,
+        "unpriced": replies if used["cost"] is None else 0,
+    }
     async with db.write() as session:
-        await session.execute(
-            insert.on_conflict_do_update(index_elements=list(UsageDay.__table__.primary_key), set_=sums | names)
-        )
+        await session.execute(ADD["sqlite" if db.is_sqlite else "postgresql"], row)
 
 
 async def totals(session: AsyncSession, user_id: str, since: date | None = None) -> list[ModelTotals]:

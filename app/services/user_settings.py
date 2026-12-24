@@ -4,7 +4,7 @@ import uuid
 from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict
-from sqlalchemy import select, update
+from sqlalchemy import bindparam, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models import User
@@ -42,9 +42,12 @@ class UserSettings(BaseModel):
     ui: dict[str, Any] = {}  # the interface's own: theme, text size, shortcuts, switched-off modules
 
 
+STORED = select(User.settings).where(User.clerk_id == bindparam("user"))
+
+
 async def load(session: AsyncSession, user_id: str) -> UserSettings:
     """Values an older or newer Podium stored and this one cannot read fall back to the default."""
-    stored = await session.scalar(select(User.settings).where(User.clerk_id == user_id)) or {}
+    stored = await session.scalar(STORED, {"user": user_id}) or {}
     known = {name: value for name, value in stored.items() if name in UserSettings.model_fields}
     if isinstance(rules := known.get("tool_rules"), dict):  # a tool that is off stays off, whatever another one says
         known["tool_rules"] = {tool: rule for tool, rule in rules.items() if _is_valid("tool_rules", {tool: rule})}

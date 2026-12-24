@@ -5,7 +5,7 @@ from dataclasses import dataclass
 from typing import Literal
 
 import httpx2
-from sqlalchemy import delete, select
+from sqlalchemy import bindparam, delete, select
 from sqlalchemy.dialects import postgresql, sqlite
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -46,13 +46,16 @@ class Key:
     hint: str
 
 
+SAVED = select(Secret.name, Secret.hint).where(Secret.user_id == bindparam("user"))
+
+
 async def available(session: AsyncSession, me: Identity) -> dict[str, Key]:
     """The keys this person can use, by name."""
     lent = {name: _from_environment(service) for name, service in SERVICES.items()}
     keys = {
         name: Key(name, "environment", "" if settings.hosted else hint(value)) for name, value in lent.items() if value
     }
-    own = await session.execute(select(Secret.name, Secret.hint).where(Secret.user_id == me.user_id))
+    own = await session.execute(SAVED, {"user": me.user_id})
     return keys | {name: Key(name, "saved", shown) for name, shown in own if name in SERVICES}
 
 

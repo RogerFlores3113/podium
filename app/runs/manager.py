@@ -11,6 +11,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from pydantic import BaseModel, Field
 from sqlalchemy import select, update
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth import Identity
@@ -520,10 +521,12 @@ class RunManager:
         )
 
     async def _add_new(self, session, messages: list[Message]) -> None:
-        if await session.scalar(select(Message.id).where(Message.id.in_([message.id for message in messages]))):
-            raise Problem(409, "already_sent", "This message was sent already. Reload the chat to see the reply.")
         session.add_all(messages)
-        await session.flush()
+        try:
+            await session.flush()
+        except IntegrityError as error:  # the browser makes the ids, and these are taken
+            message = "This message was sent already. Reload the chat to see the reply."
+            raise Problem(409, "already_sent", message) from error
 
 
 def _yes_for(tool: Tool) -> str:

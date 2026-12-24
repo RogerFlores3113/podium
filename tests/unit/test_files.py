@@ -436,7 +436,9 @@ async def test_a_file_that_is_refused_leaves_no_contents_behind(runtime):
 
 async def in_reach(runtime, chat) -> list[str]:
     async with runtime.db.read() as session:
-        return [file.name for file in await files.files_in_reach(session, "local", chat)]
+        found = await files.readable(session, "local", chat)
+        assert await files.is_any_readable(session, "local", chat) == bool(found)
+    return [file.name for file in found]
 
 
 @pytest.fixture
@@ -462,9 +464,17 @@ async def test_a_chat_reaches_its_own_files_then_its_projects_then_the_library(r
     assert await in_reach(runtime, chat) == ["chat.txt", "project.txt", "library.txt"]
 
 
-async def test_without_a_chat_only_the_library_is_in_reach(runtime, chat):
-    assert await in_reach(runtime, None) == ["library.txt"]
+async def test_a_chat_without_files_and_without_a_project_only_reaches_the_library(runtime, chat):
     assert await in_reach(runtime, Conversation(id=new_id(), user_id="local")) == ["library.txt"]
+
+
+async def test_a_file_without_a_text_is_not_in_reach_unless_it_is_still_being_read(runtime):
+    chat = Conversation(id=new_id(), user_id="local")
+    assert await in_reach(runtime, chat) == []
+    await save(runtime, a_file("photo.jpg", kind="image", text=None), a_file("stranger.txt", user_id="other"))
+    assert await in_reach(runtime, chat) == []
+    await save(runtime, a_file("report.pdf", kind="pdf", text=None, status="processing"))
+    assert await in_reach(runtime, chat) == ["report.pdf"]
 
 
 async def test_files_of_others_cannot_be_had(runtime):

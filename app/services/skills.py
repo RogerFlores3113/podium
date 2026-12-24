@@ -15,7 +15,7 @@ import zlib
 from dataclasses import asdict, dataclass
 from pathlib import PurePosixPath, PureWindowsPath
 
-from sqlalchemy import select
+from sqlalchemy import bindparam, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import defer
 
@@ -59,9 +59,11 @@ async def listed(session: AsyncSession, user_id: str) -> list[Skill]:
     )
 
 
+ENABLED = select(Skill.name).where(Skill.user_id == bindparam("user"), Skill.enabled).order_by(Skill.name)
+
+
 async def enabled_names(session: AsyncSession, user_id: str) -> list[str]:
-    names = select(Skill.name).where(Skill.user_id == user_id, Skill.enabled).order_by(Skill.name)
-    return list(await session.scalars(names))
+    return list(await session.scalars(ENABLED, {"user": user_id}))
 
 
 async def get_skill(session: AsyncSession, user_id: str, skill_id: uuid.UUID) -> Skill:

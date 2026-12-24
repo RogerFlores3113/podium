@@ -13,7 +13,7 @@ from contextlib import nullcontext, suppress
 from itertools import batched
 from weakref import WeakKeyDictionary
 
-from sqlalchemy import ColumnElement, delete, func, insert, or_, select, text
+from sqlalchemy import ColumnElement, bindparam, delete, func, insert, or_, select, text
 from sqlalchemy.dialects import postgresql, sqlite
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import defer
@@ -100,30 +100,44 @@ async def get_files(session: AsyncSession, user_id: str, file_ids: list[uuid.UUI
 async def bring_along(session: AsyncSession, chat: Conversation, attached: Iterable[File]) -> None:
     """Files that came into another chat which never got a message belong to the chat they are sent in."""
     elsewhere = {file.conversation_id for file in attached} - {None, chat.id}
+    if not elsewhere:
+        return
     begun = select(Conversation.id).where(Conversation.id.in_(elsewhere), Conversation.leaf_id.is_not(None))
-    waiting = elsewhere - set(await session.scalars(begun)) if elsewhere else set()
+    waiting = elsewhere - set(await session.scalars(begun))
     for file in attached:
         if file.conversation_id in waiting:
             file.conversation_id = chat.id
 
 
-async def files_in_reach(
-    session: AsyncSession, user_id: str, chat: Conversation | None, *which: ColumnElement[bool]
-) -> list[File]:
-    """The chat's own files, then its project's, then the library's, each with the newest first.
+_READABLE = (
+    File.user_id == bindparam("user"),
+    or_(
+        File.conversation_id == bindparam("chat"),
+        File.project_id == bindparam("project"),
+        File.conversation_id.is_(None) & File.project_id.is_(None),
+    ),
+    File.text.is_not(None) | (File.status == "processing"),
+)
+ONE_READABLE = select(File.id).where(*_READABLE).limit(1)
+ALL_READABLE = select(File).where(*_READABLE).order_by(File.created_at.desc()).options(defer(File.text, raiseload=True))
+
+
+async def readable(session: AsyncSession, user_id: str, chat: Conversation) -> list[File]:
+    """What a model can search and read in this chat: the chat's own files, then its project's, then the library's,
+    each with the newest first. Files that are still being read count, for they may turn out to have a text.
 
     They come without their texts, which can be many megabytes. Get one with get_file to read it."""
-    in_chat = File.conversation_id == chat.id if chat else None
-    in_project = File.project_id == chat.project_id if chat and chat.project_id else None
-    in_library = File.conversation_id.is_(None) & File.project_id.is_(None)
-    places = [place for place in (in_chat, in_project, in_library) if place is not None]
-    rows = await session.scalars(
-        select(File)
-        .where(File.user_id == user_id, or_(*places), *which)
-        .order_by(File.created_at.desc())
-        .options(defer(File.text, raiseload=True))
-    )
+    rows = await session.scalars(ALL_READABLE, _where(user_id, chat))
     return sorted(rows, key=lambda file: (file.conversation_id is None, file.project_id is None))
+
+
+async def is_any_readable(session: AsyncSession, user_id: str, chat: Conversation) -> bool:
+    """The same question for every message of every chat, so it does not look at a whole library."""
+    return await session.scalar(ONE_READABLE, _where(user_id, chat)) is not None
+
+
+def _where(user_id: str, chat: Conversation) -> dict:
+    return {"user": user_id, "chat": chat.id, "project": chat.project_id}
 
 
 # ---- adding and changing ----

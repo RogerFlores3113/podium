@@ -7,7 +7,7 @@ import uuid
 from itertools import accumulate
 from typing import Literal, get_args
 
-from sqlalchemy import Select, case, or_, select, update
+from sqlalchemy import Select, bindparam, case, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth import Identity
@@ -33,17 +33,17 @@ VECTORS_AT_ONCE = 200
 _WORD = re.compile(r"\w+[+#]*")  # C, C++ and C# are three different things to like
 _ARTICLES = {"a", "an", "the"}
 
+TOLD = (
+    select(Memory.content)
+    .where(Memory.user_id == bindparam("user"), Memory.is_active)
+    .order_by(case((Memory.category == "context", 1), else_=0), Memory.updated_at.desc())
+    .limit(ALWAYS_TOLD)
+)
+
 
 async def always_told(session: AsyncSession, user_id: str) -> list[str]:
     """The memories every chat starts with: facts and preferences before passing context, newest first."""
-    lasting_first = case((Memory.category == "context", 1), else_=0)
-    query = (
-        select(Memory.content)
-        .where(Memory.user_id == user_id, Memory.is_active)
-        .order_by(lasting_first, Memory.updated_at.desc())
-        .limit(ALWAYS_TOLD)
-    )
-    newest = list(await session.scalars(query))
+    newest = list(await session.scalars(TOLD, {"user": user_id}))
     lengths = accumulate(map(len, newest))
     return newest[: sum(length <= TOLD_TOGETHER for length in lengths)]
 
