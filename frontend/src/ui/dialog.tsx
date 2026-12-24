@@ -22,8 +22,12 @@ export function Dialog({ title, onClose, children, actions, wide, bare, classNam
   const name = useId()
   useLayoutEffect(() => {
     const element = box.current!
+    const before = document.activeElement
     element.showModal()
-    return () => element.close()
+    return () => {
+      element.close()
+      if (before === document.activeElement) focusAgain(before)
+    }
   }, [])
   return (
     // A click beside the box closes it. The keyboard has Esc.
@@ -52,6 +56,13 @@ export function Dialog({ title, onClose, children, actions, wide, bare, classNam
       )}
     </dialog>
   )
+}
+
+/** Chrome gives the focus back, but what is typed goes nowhere until the field has got it once more. */
+function focusAgain(element: Element | null): void {
+  if (!(element instanceof HTMLElement)) return
+  element.blur()
+  element.focus({ preventScroll: true })
 }
 
 // ---- questions that are asked from code ----
