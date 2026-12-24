@@ -240,6 +240,7 @@ def main() -> None:
     parser.add_argument("--port", type=int, default=8199)
     parser.add_argument("--delay", type=float, default=4, help="milliseconds between two tokens")
     wanted = parser.parse_args()
+    print(f"Settings, Models, Add provider, any other address: http://127.0.0.1:{wanted.port}/v1", flush=True)
     uvicorn.run(create_app(wanted.delay / 1000), host="127.0.0.1", port=wanted.port, log_level="warning")
 
 

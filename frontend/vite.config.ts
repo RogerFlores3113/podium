@@ -1,6 +1,9 @@
 import react from '@vitejs/plugin-react'
 import { defineConfig } from 'vitest/config'
 
+/** It answers only to the address that the browser shows, so that stays as it is. */
+const podium = { target: 'http://127.0.0.1:7635', changeOrigin: false }
+
 export default defineConfig({
   plugins: [react()],
   // FastAPI serves this folder, and the Python package carries it.
@@ -11,7 +14,7 @@ export default defineConfig({
     assetsInlineLimit: 0, // fonts as data: addresses are not allowed by the content policy
   },
   // `npm run dev` next to a running `podium`.
-  server: { proxy: { '/api': 'http://127.0.0.1:7635' } },
+  server: { host: '127.0.0.1', proxy: { '/api': podium, '/preview': podium } },
   test: {
     environment: 'jsdom',
     include: ['src/**/*.test.{ts,tsx}', 'scripts/**/*.test.mjs'],
