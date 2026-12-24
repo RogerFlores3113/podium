@@ -146,6 +146,16 @@ async def test_a_file_that_is_too_large_is_refused(client, monkeypatch):
     assert answer.status_code == 413 and answer.json()["error"]["message"] == imports.TOO_LARGE
 
 
+async def test_an_upload_that_fills_the_disk_is_told_in_a_sentence(client, monkeypatch):
+    class FullDisk(io.BytesIO):
+        def write(self, data):
+            raise OSError(28, "No space left on device")
+
+    monkeypatch.setattr(transfer, "TemporaryFile", lambda dir: FullDisk())
+    answer = await upload(client, CLAUDE)
+    assert (answer.status_code, answer.json()["error"]["message"]) == (507, imports.FULL)
+
+
 async def test_an_upload_waits_in_the_data_folder_and_leaves_nothing_there(client, runtime, monkeypatch):
     folders = []
     make = transfer.TemporaryFile

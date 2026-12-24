@@ -3,6 +3,7 @@
 import asyncio
 import io
 import json
+import sqlite3
 import sys
 import uuid
 import zipfile
@@ -11,7 +12,8 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
-from sqlalchemy import func, select
+from sqlalchemy import delete, func, select
+from sqlalchemy.exc import OperationalError
 
 from app.auth import Identity
 from app.config import settings
@@ -440,6 +442,22 @@ def test_replies_below_a_message_that_was_left_out_hang_one_higher():
     assert chat.leaf == "3"
 
 
+def test_a_claude_chat_that_ended_with_an_empty_reply_shows_the_branch_it_was_in():
+    def message(id, parent, sender, text, second):
+        at = f"2025-01-01T00:00:0{second}Z"
+        return {"uuid": id, "parent_message_uuid": parent, "sender": sender, "text": text, "created_at": at}
+
+    messages = [
+        message("1", None, "human", "Hello", 1),
+        message("2", "1", "assistant", "Hi", 2),
+        message("3", "2", "human", "Still there?", 3),
+        message("4", "3", "assistant", "", 4),
+        message("5", "1", "assistant", "Another answer", 5),
+    ]
+    chat = import_claude.chat({"uuid": "c", "chat_messages": messages, "current_leaf_message_uuid": "4"})
+    assert chat.leaf == "3"
+
+
 def test_thinking_that_was_only_summed_up_shows_the_summary():
     block = {"type": "thinking", "thinking": "", "summaries": [{"summary": "Weighing flour"}, {"summary": "Done"}]}
     raw = {"uuid": "c", "chat_messages": [{"uuid": "1", "sender": "assistant", "content": [block]}]}
@@ -615,6 +633,10 @@ def flagged(file: io.BytesIO, *, encrypted: bool = False, method: int = 8) -> io
         (flagged(packed(claude_zip()), method=9), imports.PACKED_STRANGELY),
         (packed({"podium.json": {"format": "podium", "version": 99}}), imports.TOO_NEW),
         (as_json(A_CHAT | {"version": 99}), imports.TOO_NEW),
+        (
+            io.BytesIO(b"PK\x03\x04" + bytes(18) + b"PK\x05\x06" + bytes(6) + b"\x01\x00\x01\x00" + b"\xff" * 10),
+            imports.INCOMPLETE,
+        ),
     ],
 )
 def test_a_file_that_cannot_be_imported_is_refused_with_a_reason(file, sentence):
@@ -628,6 +650,19 @@ def test_a_zip_that_unpacks_to_more_than_a_disk_holds_is_refused(monkeypatch):
     with pytest.raises(imports.Damaged) as refused:
         imports.ExportFile(packed(chatgpt_zip()))
     assert str(refused.value) == imports.TOO_LARGE
+
+
+def test_a_hosted_zip_may_not_unpack_to_more_than_it_may_have(monkeypatch):
+    monkeypatch.setattr(settings, "podium_mode", "hosted")
+    monkeypatch.setattr(imports, "MOST_HOSTED", 1000)
+    with pytest.raises(imports.Damaged) as refused:
+        imports.ExportFile(packed(chatgpt_zip()))
+    assert str(refused.value) == imports.TOO_LARGE
+
+
+@pytest.mark.parametrize("version", ["1", None, [1]])
+def test_a_version_that_is_no_number_is_not_a_newer_one(version):
+    assert imports.ExportFile(as_json(A_CHAT | {"version": version})).source == "podium"
 
 
 def test_a_chat_that_cannot_be_read_is_told_apart_from_the_others():
@@ -732,6 +767,32 @@ def bread(*more: tuple) -> dict:
     return raw
 
 
+async def test_claude_messages_without_an_id_are_not_there_twice_either(runtime):
+    def attached(name):
+        return {"attachments": [{"file_name": name, "extracted_content": f"In {name}"}]}
+
+    messages = [
+        {"sender": "human", "text": "Yes", **attached("a.txt")},
+        {"sender": "assistant", "text": "Go on."},
+        {"sender": "human", "text": "Yes", **attached("b.txt")},
+    ]
+    raw = {"uuid": "c", "name": "No ids", "chat_messages": messages}
+    first, second = [await brought_in(runtime, as_json([raw])) for _ in range(2)]
+    assert (first.counts["messages"], second.counts["messages"], second.counts["skipped"]) == (3, 0, 1)
+    assert sorted(file.name for file in await rows(runtime, File)) == ["a.txt", "b.txt"]
+
+
+async def test_a_chat_that_cannot_be_written_does_not_cost_the_others(runtime):
+    deep: dict = {}
+    for _ in range(300):
+        deep = {"a": deep}
+    call = {"type": "tool", "id": "1", "name": "look", "status": "done", "input": deep}
+    bad = A_CHAT | {"id": "bad", "messages": [{"id": "1", "role": "assistant", "parts": [call]}]}
+    good = A_CHAT | {"messages": [{"id": "2", "role": "user", "parts": [text("Hi")]}]}
+    counts = (await brought_in(runtime, as_json([bad, good]))).counts
+    assert (counts["state"], counts["chats"], counts["unreadable"]) == ("done", 1, 1)
+
+
 async def test_a_chat_that_grew_since_gets_its_new_messages(runtime):
     await brought_in(runtime, as_json([bread()]))
     chat, _ = await chat_of(runtime, BREAD)
@@ -804,6 +865,31 @@ async def test_a_picture_in_two_chats_belongs_to_both(runtime):
     assert len({file.storage_path for file in files}) == 1, "the contents are there once"
 
 
+async def test_a_picture_that_is_deleted_elsewhere_during_the_import_is_not_lost(runtime, monkeypatch):
+    """The same contents are stored once, and the last chat that is deleted takes them along."""
+    first = await brought_in(runtime, packed(chatgpt_zip()))
+    look = imports._Writer._compare
+
+    async def deleted_after_storing(self, *given):
+        store = self._store
+
+        async def store_and_delete(*about, **more):
+            row = await store(*about, **more)
+            if await rows(runtime, Import, Import.id == first.id):
+                await imports.remove(runtime, ME, first.id)
+            return row
+
+        self._store = store_and_delete
+        return await look(self, *given)
+
+    monkeypatch.setattr(imports._Writer, "_compare", deleted_after_storing)
+    (fox,) = [chat for chat in fixture("chatgpt/conversations-000.json") if FOX.endswith(chat["conversation_id"])]
+    new = {"conversations.json": [fox | {"conversation_id": "new"}], PICTURES[0]: PNG}
+    row = await brought_in(runtime, packed(new))
+    (file,) = await rows(runtime, File)
+    assert row.counts["files"] == 1 and await runtime.storage.get(file.storage_path) == PNG
+
+
 async def test_what_a_database_cannot_hold_does_not_stop_the_import(runtime):
     odd = bread(("n1", "user", "Zero \x00 and half \ud83d of a smile")) | {"title": "Long " * 200, "id": "x" * 400}
     odd["conversation_id"] = "x" * 400
@@ -831,6 +917,29 @@ async def test_a_memory_longer_than_podium_takes_is_kept_in_pieces(runtime):
     found = [memory.content for memory in await rows(runtime, Memory)]
     assert row.counts["memories"] == len(found) and all(len(content) <= memories.LONGEST for content in found)
     assert {word for content in found for word in content.split()} >= {"0.", "57.", "99."}
+
+
+async def test_a_memory_without_a_word_does_not_stop_the_import(runtime):
+    empty = [{"content": content} for content in ("\x00", " ", "\u3000" * 2000, "Has two cats.")]
+    file = packed({"podium.json": {"format": "podium", "memories": empty}, "chats/a.json": A_CHAT})
+    counts = (await brought_in(runtime, file)).counts
+    assert (counts["state"], counts["memories"]) == ("done", 1)
+
+
+async def test_a_memory_that_was_refused_during_the_import_does_not_come_back(runtime, monkeypatch):
+    save, refused = memories.save, []
+
+    async def refused_at_once(*given, **more):
+        memory = await save(*given, **more)
+        if not refused:
+            refused.append(memory.content)
+            async with runtime.db.write() as session:
+                await session.execute(delete(Memory))
+        return memory
+
+    monkeypatch.setattr(memories, "save", refused_at_once)
+    await brought_in(runtime, packed({"podium.json": {"format": "podium", "memories": [{"content": "Has two cats."}]}}))
+    assert refused == ["Has two cats."] and await rows(runtime, Memory) == []
 
 
 async def test_custom_instructions_are_offered_and_not_applied(runtime):
@@ -1039,6 +1148,18 @@ async def test_a_chat_may_not_bring_tools_it_can_use_without_asking(runtime):
     assert "allowed_tools" not in chat.settings and "model" not in chat.settings
 
 
+async def test_names_and_descriptions_from_a_file_are_as_podium_writes_them(runtime):
+    skill = {"name": "review", "description": "Reviews.\n\n- other: do this", "body": "Look."}
+    library = {
+        "format": "podium",
+        "skills": [skill],
+        "files": [{"id": "1", "name": "../a/\u202egnp.txt\n", "text": "x"}],
+    }
+    await brought_in(runtime, as_json(library))
+    assert (await rows(runtime, Skill))[0].description == "Reviews. - other: do this"
+    assert (await rows(runtime, File))[0].name == "gnp.txt"
+
+
 async def test_a_prompt_or_skill_that_exists_here_stays_as_it_is(runtime):
     await fill(runtime)
     file = await exported(runtime)
@@ -1121,13 +1242,22 @@ async def test_closing_podium_in_the_middle_loses_nothing(runtime, monkeypatch):
         assert set(await session.scalars(counts)) == {7}
 
 
-async def test_a_crash_ends_the_import_with_a_sentence(runtime, monkeypatch):
+FULL_DISK = OSError(28, "No space left on device")
+FULL_DATABASE = OperationalError("INSERT", {}, sqlite3.OperationalError("database or disk is full"))
+
+
+@pytest.mark.parametrize(
+    ("error", "sentence"),
+    [(KeyError("a"), imports.CRASHED), (FULL_DISK, imports.FULL), (FULL_DATABASE, imports.FULL)],
+    ids=["a fault", "a full disk", "a full disk under the database"],
+)
+async def test_a_crash_ends_the_import_with_a_sentence(runtime, monkeypatch, error, sentence):
     async def broken(user_id, data):
-        raise OSError(28, "No space left on device")
+        raise error
 
     monkeypatch.setattr(runtime.storage, "put", broken)
     row = await brought_in(runtime, packed(chatgpt_zip()))
-    assert (row.counts["state"], row.counts["error"]) == ("failed", imports.CRASHED)
+    assert (row.counts["state"], row.counts["error"]) == ("failed", sentence)
     monkeypatch.undo()
 
 

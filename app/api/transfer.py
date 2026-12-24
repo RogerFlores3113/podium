@@ -124,6 +124,10 @@ async def _upload(request: Request, folder: Path) -> UploadFile:
         form = await _FormOnDisk(request.headers, _pieces(request), folder).parse()
     except (MultiPartException, KeyError) as error:
         raise invalid("Podium did not understand that upload.", str(error)) from error
+    except OSError as error:
+        if imports.is_full_disk(error):
+            raise Problem(507, "disk_full", imports.FULL) from error
+        raise
     upload = form.get("file")
     if not isinstance(upload, UploadFile):
         await form.close()

@@ -44,20 +44,22 @@ def chat(raw: dict) -> ChatRecord:
     id = as_text(raw.get("uuid")) or made_up_id(raw)
     files: list[FileRecord] = []
     messages = []
-    for said in as_dicts(raw.get("chat_messages")):
+    for number, said in enumerate(as_dicts(raw.get("chat_messages"))):
+        said = said | {"uuid": as_text(said.get("uuid")) or _id(id, number)}
         if said.get("sender") == "human":
             messages.append(_question(said, files))
         elif said.get("sender") == "assistant":
             messages.append(_reply(said, as_text(raw.get("model"))))
+    messages, leaf = _connected(messages, as_text(raw.get("current_leaf_message_uuid")))
     return ChatRecord(
         id=id,
         origin=f"claude:{id}",
         title=as_text(raw.get("name")) or None,
         project=as_text(as_dict(raw.get("project")).get("uuid")) or None,
-        leaf=as_text(raw.get("current_leaf_message_uuid")) or None,
+        leaf=leaf,
         created_at=raw.get("created_at"),
         updated_at=raw.get("updated_at"),
-        messages=_connected(messages),
+        messages=messages,
         files=files,
     )
 
@@ -91,7 +93,7 @@ def _reply(said: dict, model: str) -> MessageRecord:
 
 def _message(said: dict, role: str, parts: list) -> MessageRecord:
     return MessageRecord(
-        id=as_text(said.get("uuid")) or str(uuid.uuid4()),
+        id=said["uuid"],
         parent=as_text(said.get("parent_message_uuid")) or None,
         role=role,
         parts=parts,
@@ -100,21 +102,25 @@ def _message(said: dict, role: str, parts: list) -> MessageRecord:
     )
 
 
-def _connected(messages: list[MessageRecord]) -> list[MessageRecord]:
-    """The messages with something in them, each below the last one of its branch."""
+def _connected(messages: list[MessageRecord], leaf: str) -> tuple[list[MessageRecord], str | None]:
+    """The messages with something in them, each below the last one of its branch, and which of them was shown last."""
     if not any(message.parent for message in messages):
         _connect_in_line(messages)
     parents = {message.id: message.parent for message in messages}
     kept = [message for message in messages if message.parts]
     ids = {message.id for message in kept}
-    for message in kept:
+
+    def nearest(id: str | None) -> str | None:
+        """This message, or else the first one above it that was kept."""
         passed = set()
-        while message.parent and message.parent not in ids and message.parent not in passed:
-            passed.add(message.parent)
-            message.parent = parents.get(message.parent)
-        if message.parent not in ids:
-            message.parent = None
-    return kept
+        while id and id not in ids and id not in passed:
+            passed.add(id)
+            id = parents.get(id)
+        return id if id in ids else None
+
+    for message in kept:
+        message.parent = nearest(message.parent)
+    return kept, nearest(leaf)
 
 
 def _connect_in_line(messages: list[MessageRecord]) -> None:

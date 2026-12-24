@@ -10,6 +10,7 @@ settings are offered in the answer.
 
 import asyncio
 import codecs
+import errno
 import json
 import logging
 import lzma
@@ -80,6 +81,7 @@ CRASHED = (
     "This import stopped because something went wrong inside Podium. The log has the details. "
     "Import the same file again to go on. Nothing will be there twice."
 )
+FULL = "The disk is full. Make room, then import the same file again. Nothing will be there twice."
 BUSY = "Another import is still running. Wait until it is done, then import this file."
 NO_GUESTS = "Guests cannot import chats. Sign in with an account first."
 
@@ -207,7 +209,8 @@ class ExportFile:
     def _recognise(self) -> str:
         first = self._first_of(["podium.json", *self._lists] if self._zip else [""])
         if first.get("format") == FORMAT:
-            if first.get("version", VERSION) > VERSION:
+            version = first.get("version")
+            if isinstance(version, int) and version > VERSION:
                 raise Damaged(TOO_NEW)
             return FORMAT
         if "mapping" in first:
@@ -239,9 +242,11 @@ class ExportFile:
 
 
 def _tried(convert: Callable[[dict], Any], item: Any) -> Any:
-    """One chat in a shape nobody has seen must not cost the others."""
+    """One chat in a shape nobody has seen must not cost the others, also not later when it is written."""
     try:
-        return convert(item)
+        record = convert(item)
+        record.model_dump(mode="json")  # refuses what is nested too deeply
+        return record
     except Exception as error:
         logger.warning("A chat in an import could not be read: %s", type(error).__name__)
         return None
@@ -260,7 +265,7 @@ def _in_words() -> Iterator[None]:
         raise Damaged(PACKED_STRANGELY) from None
     except RuntimeError:  # how Python says that a password is needed
         raise Damaged(LOCKED) from None
-    except (zipfile.BadZipFile, zlib.error, lzma.LZMAError, EOFError, ValueError):
+    except (zipfile.BadZipFile, zlib.error, lzma.LZMAError, EOFError, ValueError, OSError):
         raise Damaged(INCOMPLETE) from None
 
 
@@ -277,7 +282,7 @@ def _as_zip(file: BinaryIO) -> zipfile.ZipFile | None:
 def _names_in(package: zipfile.ZipFile) -> dict[str, zipfile.ZipInfo]:
     """The files by their place next to the main one: a Mac puts a zip it made again into a folder."""
     infos = [info for info in package.infolist() if not info.is_dir() and not info.filename.startswith("__MACOSX/")]
-    if sum(info.file_size for info in infos) > MOST_UNPACKED:
+    if sum(info.file_size for info in infos) > largest():
         raise Damaged(TOO_LARGE)
     names = [info.filename for info in infos]
     main = [name for name in names if name.endswith("podium.json") or _LIST.fullmatch(name.rpartition("/")[2])]
@@ -332,8 +337,13 @@ _at_work: WeakKeyDictionary[Runtime, dict[str, _Work]] = WeakKeyDictionary()  # 
 
 
 def largest() -> int:
-    """Bytes an export may have."""
+    """Bytes an export may have, also when it is unpacked."""
     return MOST_HOSTED if settings.hosted else MOST_UNPACKED
+
+
+def is_full_disk(error: Exception) -> bool:
+    cause = getattr(error, "orig", None)  # what the database said
+    return getattr(error, "errno", None) in (errno.ENOSPC, errno.EDQUOT) or "disk is full" in str(cause)
 
 
 def check_may_begin(runtime: Runtime, me: Identity) -> None:
@@ -377,9 +387,9 @@ async def _work_through(runtime: Runtime, me: Identity, export: ExportFile, work
         await writer.finish()
     except Damaged as damage:
         await writer.finish(str(damage))
-    except Exception:
+    except Exception as error:
         logger.exception("An import failed")
-        await writer.finish(CRASHED)
+        await writer.finish(FULL if is_full_disk(error) else CRASHED)
     finally:
         export.close()
         del _at_work[runtime][me.user_id]
@@ -512,7 +522,6 @@ class _Writer:
     async def write(self, batch: LibraryRecord | list[ChatRecord | None]) -> None:
         if isinstance(batch, LibraryRecord):
             await self._write_library(batch)
-            await self._write_memories(batch.memories)
         else:
             await self._write_chats(batch)
 
@@ -531,8 +540,9 @@ class _Writer:
         arrivals = await self._compare([record for record in batch if record and record.messages])
         news = [arrival for arrival in arrivals if arrival.new]
         new_files = [(chat, file) for chat in news for file in chat.new_files]
-        found = [await self._store(file, chat.files[file.id], chat_id=chat.id) for chat, file in new_files]
-        file_rows = {row["id"]: row for row in found if row}
+        found = [(file, await self._store(file, chat.files[file.id], chat_id=chat.id)) for chat, file in new_files]
+        stored = [(file, row) for file, row in found if row]
+        file_rows = {row["id"]: row for _, row in stored}
         chat_rows, message_rows = await asyncio.to_thread(self._rows, news, file_rows)
 
         self._counts.unreadable += batch.count(None)
@@ -542,7 +552,7 @@ class _Writer:
         self._counts.files += len(file_rows)
         async with self._runtime.db.write() as session:
             await _insert(session, Conversation, chat_rows)
-            await _insert(session, File, list(file_rows.values()))
+            await self._insert_files(session, stored)
             await _insert(session, Message, message_rows)
             for arrival in news:
                 if arrival.here:
@@ -612,7 +622,7 @@ class _Writer:
             "user_id": self._me.user_id,
             "conversation_id": chat_id,
             "project_id": project_id,
-            "name": file.name[:500],
+            "name": files.tidy_name(file.name) or "File",
             "mime": mime[:200],
             "kind": kind,
             "size": len(data),
@@ -621,6 +631,14 @@ class _Writer:
             "created_at": file.created_at or now(),
         }
         return clean(row)
+
+    async def _insert_files(self, session: AsyncSession, stored: list[tuple[FileRecord, dict]]) -> None:
+        for file, row in sorted(stored, key=lambda pair: pair[1]["storage_path"]):  # two imports never wait in a circle
+            await files._claim(session, row["storage_path"])
+            if not await self._runtime.storage.holds(row["storage_path"]):  # the last file with it was just deleted
+                data, *_ = await asyncio.to_thread(self._look_at, file)
+                await self._runtime.storage.put(self._me.user_id, data)
+        await _insert(session, File, [row for _, row in stored])
 
     def _look_at(self, file: FileRecord) -> tuple[bytes, str, str] | None:
         """Its contents and what they are, because a name can say anything."""
@@ -715,7 +733,12 @@ class _Writer:
         """Switched off, because the model would load them by itself."""
         rows = []
         for skill in await self._with_free_names(Skill, skills):
-            about = {"description": skill.description[:1024], "body": skill.body, "files": skill.files}
+            # On one line, because descriptions stand in a list when a model gets them.
+            about = {
+                "description": " ".join(skill.description.split())[:1024],
+                "body": skill.body,
+                "files": skill.files,
+            }
             rows.append(self._row(skill, **about, enabled=False))
             if skill.enabled:
                 change = {"enabled": True}
@@ -762,19 +785,19 @@ class _Writer:
         me, ids = self._me.user_id, _Ids(self._me.user_id)
         async with self._runtime.db.read() as session:
             await ids.look_up(session, File.id, File.user_id, [("files", file.id) for file, _ in found])
-        rows = []
+        stored = []
         for file, project_id in found:
             id = ids.here("files", file.id, me)
             if id is None:
                 row = await self._store(file, ids.new("files", file.id, me), project_id=project_id)
                 if row is None:
                     continue
-                rows.append(row)
+                stored.append((file, row))
                 id = row["id"]
             self._library_files[file.id] = id
-        self._counts.files += len(rows)
+        self._counts.files += len(stored)
         async with self._runtime.db.write() as session:
-            await _insert(session, File, rows)
+            await self._insert_files(session, stored)
 
     async def _write_memories(self, records: list[MemoryRecord]) -> None:
         waiting = set()
@@ -867,7 +890,7 @@ def _changes(chosen: UserSettings, name: str, value: Any) -> bool:
 def _short_enough(text: str) -> list[str]:
     """Claude remembers in whole paragraphs, and a memory here is a sentence or two."""
     pieces: list[str] = []
-    for sentence in re.split(r"(?<=[.!?])\s+", text.strip()):
+    for sentence in re.split(r"(?<=[.!?])\s+", " ".join(clean(text).split())):
         for part in textwrap.wrap(sentence, memories.LONGEST):
             if pieces and len(pieces[-1]) + len(part) < memories.LONGEST:
                 pieces[-1] += f" {part}"
