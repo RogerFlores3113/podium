@@ -17,6 +17,7 @@ export type {
   NewReply,
   NewRun,
   NoticePart,
+  OwnModule,
   PresetOut as Preset,
   ProjectOut as Project,
   PromptOut as Prompt,

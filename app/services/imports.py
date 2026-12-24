@@ -718,6 +718,8 @@ class _Writer:
     async def _offer_settings(self, read: dict) -> None:
         async with self._runtime.db.read() as session:
             chosen = await user_settings.load(session, self._me.user_id)
+        if isinstance(ui := read.get("ui"), dict):  # "own" switches on programs in the person's folder
+            read = read | {"ui": {name: value for name, value in ui.items() if name != "own"}}
         for name in OFFERED_SETTINGS:
             if read.get(name) not in (None, "", {}) and _changes(chosen, name, read[name]):
                 self._offers.append(Offer(kind="settings", name=name, change={name: read[name]}))

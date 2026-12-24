@@ -3,7 +3,7 @@ import './appearance.css'
 import type { Theme } from '../../core/module'
 import { useSlot } from '../../core/registry'
 import { useUi } from '../../core/settings'
-import { USUAL, useThemeChoice } from '../../core/theme'
+import { inCss, shownTheme, USUAL, useThemeChoice } from '../../core/theme'
 import { Segments, Switch } from '../../ui/fields'
 import { Page, Row, Rows, Section } from '../../ui/page'
 import { SettingsParts } from '../settings/parts'
@@ -19,7 +19,7 @@ export function AppearancePage() {
   const follow = (follows: boolean) => {
     const isLight = light.some(({ id }) => id === choice.light)
     // Nothing changes at that moment: what is shown stays, on or off.
-    choose(follows ? { ...choice, follows, light: isLight ? choice.light : USUAL.light } : { ...choice, follows, light: document.documentElement.dataset.theme ?? choice.light })
+    choose(follows ? { ...choice, follows, light: isLight ? choice.light : USUAL.light } : { ...choice, follows, light: shownTheme.get() })
   }
   return (
     <Page title="Appearance">
@@ -78,7 +78,7 @@ function Themes({ title, themes, value, onChange }: { title: string; themes: The
           <label key={theme.id} className="theme">
             <input type="radio" name={name} className="unseen" checked={theme.id === value} onChange={() => onChange(theme.id)} />
             {/* A small window in the colours of the theme. */}
-            <span className="theme-look" data-theme={theme.id} style={theme.tokens as CSSProperties} aria-hidden="true">
+            <span className="theme-look" data-theme={inCss(theme)} style={theme.tokens as CSSProperties} aria-hidden="true">
               <span className="theme-side" />
               <span className="theme-page">
                 <i />

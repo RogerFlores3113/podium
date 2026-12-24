@@ -26,6 +26,9 @@ export function useSlot<Place extends keyof Slots>(place: Place): Slots[Place][]
   return useStore(active, fills => fills[place] ?? NONE) as Slots[Place][]
 }
 
+/** Calls back when modules came or went. */
+export const onFills = (listener: () => void): (() => void) => active.subscribe(listener)
+
 export function isOn(module: Module): boolean {
   const now = me.get()
   if (!now || (module.works && !module.works(now))) return false

@@ -1104,6 +1104,15 @@ async def test_nothing_of_an_export_reaches_a_model_before_the_person_agrees(run
     assert not skill.enabled and project.instructions == ""
 
 
+async def test_a_file_cannot_switch_on_modules_in_the_folder_of_the_person(runtime):
+    async with runtime.db.write() as session:
+        await user_settings.change(session, "local", {"ui": {"own": ["notes"], "theme": "dusk"}})
+    file = await exported(runtime)
+    await wipe(runtime)
+    [offer] = (await brought_in(runtime, file)).counts["offers"]
+    assert offer["change"] == {"ui": {"theme": "dusk"}}
+
+
 async def test_an_export_that_comes_back_to_its_podium_adds_nothing(runtime):
     await fill(runtime)
     row = await brought_in(runtime, await exported(runtime))

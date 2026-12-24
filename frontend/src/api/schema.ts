@@ -450,6 +450,16 @@ export interface OtherApp {
   ways: Way[]
 }
 
+export interface OwnModule {
+  name: string
+  version: string
+}
+
+export interface OwnModules {
+  folder: string
+  modules: OwnModule[]
+}
+
 /** A new part, or a new version of one. */
 export interface PartFrame {
   type: "part"
@@ -966,4 +976,7 @@ export interface Routes {
   "GET /export": { args: { key?: string }; answer: void }
   /** By model, from this day on. Also what deleted and temporary chats used. */
   "GET /usage": { args: { since?: string | null }; answer: ModelTotals[] }
+  "GET /modules": { args: object; answer: OwnModules }
+  /** The file. A browser loads scripts without a header, so `key` is the files_key of GET /me. */
+  "GET /modules/{name}.js": { args: { name: string; key?: string }; answer: void }
 }
