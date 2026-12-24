@@ -1,10 +1,11 @@
 """Takes everything of one account out of a Postgres database of Podium, as a file that every Podium can import.
 
     uv run --extra hosted python -m scripts.take_out postgresql+asyncpg://user:password@host:5432/name
-    uv run --extra hosted python -m scripts.take_out postgresql+asyncpg://user:password@host:5432/name me@example.com
+    uv run --extra hosted python -m scripts.take_out postgresql+asyncpg://user:password@host:5432/name user_2abc
 
-The first line lists the accounts. The second writes "Podium export.zip", for Settings, Your data. Nobody has to sign
-in for it, so it brings chats of a hosted Podium that no longer runs into one on your own computer.
+The first line lists the accounts and how many chats each has. The second writes "Podium export.zip", for Settings,
+Your data. Nobody has to sign in for it, so it brings chats of a hosted Podium that no longer runs into one on your
+own computer.
 
 A database that the Podium before this one still uses is moved to the new layout first, and the old one cannot read
 that. Give it a copy then. Uploaded files come along when S3_BUCKET_NAME says which bucket they are in.

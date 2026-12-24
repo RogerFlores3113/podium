@@ -67,18 +67,25 @@ the snapshot.
    ```
    Let only your own address in, on port 5432, in the security group it gets.
 
-2. **Take your account out.** The name and the password of the database are in
-   `infra/terraform.tfvars`, its address is on its page in RDS. Without an email
-   address the command lists the accounts. `S3_BUCKET_NAME` brings the uploaded
-   documents along and needs your AWS sign-in.
+2. **Find your account.** The name and the password of the database are in
+   `infra/terraform.tfvars`, its address is on its page in RDS. This lists the
+   accounts and how many chats each has. The old Podium knew people only by the
+   id that Clerk gave them, `user_...`.
    ```bash
-   S3_BUCKET_NAME=rflores-podium-uploads uv run --extra hosted python -m scripts.take_out \
-     postgresql+asyncpg://<user>:<password>@<address>:5432/assistant <your email address>
+   uv run --extra hosted python -m scripts.take_out \
+     postgresql+asyncpg://<user>:<password>@<address>:5432/assistant
    ```
 
-3. **Import the file** in Podium, in Settings, Your data. API keys are not in it.
+3. **Take it out.** `S3_BUCKET_NAME` brings the uploaded documents along and
+   needs your AWS sign-in.
+   ```bash
+   S3_BUCKET_NAME=rflores-podium-uploads uv run --extra hosted python -m scripts.take_out \
+     postgresql+asyncpg://<user>:<password>@<address>:5432/assistant <your id>
+   ```
 
-4. **Delete the instance** `podium-export` again. The snapshot stays.
+4. **Import the file** in Podium, in Settings, Your data. API keys are not in it.
+
+5. **Delete the instance** `podium-export` again. The snapshot stays.
 
 ## How to restart
 

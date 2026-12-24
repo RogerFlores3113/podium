@@ -41,7 +41,8 @@ export function DataPage() {
               title="A backup of this Podium"
               note={
                 <>
-                  Run <code>podium backup</code> in a terminal. With <code>podium restore</code> all of it is there again, also on another computer.
+                  Run <code>podium backup</code> in a terminal, and <code>podium restore</code> to go back to it, also on another computer. API keys only
+                  come along with <code>--with-key</code>, and modules of your own do not.
                 </>
               }
             >
