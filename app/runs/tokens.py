@@ -5,15 +5,14 @@ They decide what fits, not what is shown: the provider's own count is saved with
 
 import json
 import re
+from typing import Any
 
 from app.providers.base import Block, Image, Pdf, ReplyTurn, Text, ToolSpec, UserTurn
 
 IMAGE_TOKENS = 1_600
 PDF_PAGE_BYTES = 3_000  # of text on a page, to guess how many pages the model will see as pictures
 AT_ONCE = 50_000  # characters. Python does nothing else while it counts them, and a book would take a while
-_KINDS = re.compile(
-    r"([A-Za-z]+)|(\d+)|([\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af])|([^\x00-\x7f])|(\s*\n\s*)|([^\w\s]|_)"
-)
+_KINDS = re.compile(r"([A-Za-z]+)|(\d+)|([\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af])|([^\x00-\x7f])|(\n\s*)|([^\w\s]|_)")
 _ESCAPED = re.compile(r"\\+u[0-9a-f]{4}")  # how JSON can write a letter outside of ASCII
 _counted: dict[int, int] = {}  # by the text's hash: a long chat is counted again with every message
 
@@ -69,8 +68,20 @@ def of_turn(turn: UserTurn | ReplyTurn) -> int:
         total += of_text(step.text)
         total += sum(of_text(json.dumps(call.input, ensure_ascii=False)) + 10 for call in step.calls)
         total += sum(of_block(block) for outcome in step.outcomes for block in outcome.blocks)
-        total += of_text(_ESCAPED.sub("é", json.dumps(step.replay))) // 2 if step.replay else 0
+        total += _of_kept(step.replay) // 2  # it repeats the text and the calls
     return total
+
+
+def _of_kept(value: Any) -> int:
+    """The words in what goes back to the same model, wherever they stand in it."""
+    match value:
+        case str():
+            return of_text(_ESCAPED.sub("é", value) if "\\u" in value else value)
+        case dict():
+            return sum(map(_of_kept, value.values()))
+        case list():
+            return sum(map(_of_kept, value))
+    return 0
 
 
 def of_tools(tools: list[ToolSpec]) -> int:

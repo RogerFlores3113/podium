@@ -1,6 +1,7 @@
 """What a model is given to read."""
 
 import json
+import time
 import uuid
 from datetime import datetime
 
@@ -188,6 +189,22 @@ def test_a_long_text_is_counted_piece_by_piece_and_comes_to_the_same(monkeypatch
     monkeypatch.setattr(tokens, "AT_ONCE", 1_000)
     tokens._counted.clear()
     assert whole > 3_000 and abs(tokens.of_text(text) - whole) < whole / 100
+
+
+def test_a_text_of_nothing_but_spaces_does_not_stop_everything_else():
+    began = time.perf_counter()
+    assert tokens.of_text("word" + " " * 300_000 + "word") < 10
+    assert time.perf_counter() - began < 2  # it took 15 seconds when each space looked for the next line on its own
+
+
+def test_spaces_around_a_line_break_make_no_difference():
+    assert tokens.of_text("one\ntwo") == tokens.of_text("one  \r\n\n   two")
+
+
+def test_what_goes_back_to_the_same_model_is_counted_by_its_words_and_not_by_its_form():
+    step = Step("A reply.", replay={"items": [{"type": "reasoning", "encrypted_content": "gAAA" * 200, "id": None}]})
+    kept = tokens.of_text("reasoning") + tokens.of_text("gAAA" * 200)
+    assert tokens.of_turn(ReplyTurn([step])) == tokens.of_text("A reply.") + kept // 2
 
 
 def test_what_was_told_before_the_cut_is_told_after_it_once():
