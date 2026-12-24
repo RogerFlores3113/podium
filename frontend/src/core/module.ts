@@ -119,8 +119,8 @@ export interface Slots {
   composerButton: Ordered & { side: 'left' | 'right'; view: ComponentType<{ composer: Composer }> }
   /** Above the text: attachments, messages that wait, a tool that asks. */
   composerPart: Ordered & { view: ComponentType<{ composer: Composer }> }
-  /** A line in the menu behind the plus. */
-  addMenu: Ordered & { name: string; icon?: IconName; run(composer: Composer): void }
+  /** A line in the menu behind the plus. With `when`, only as long as it answers true. */
+  addMenu: Ordered & { name: string; icon?: IconName; when?(): boolean; run(composer: Composer): void }
   /** A switch in the menu of what this chat may use. */
   chatSwitch: Ordered & { view: ComponentType<{ composer: Composer }> }
   /** Takes what is pasted or dropped. The first that answers true keeps it. */

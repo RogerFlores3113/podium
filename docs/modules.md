@@ -64,7 +64,8 @@ keep to. `view` is always a React component.
 | `chatSwitch` | A switch in the menu of what a chat may use |
 | `intake` | Takes what is pasted or dropped |
 | `slash` | More things that `/` offers |
-| `turn`, `firstRun`, `projectPart`, `fileAction` | Another way to show replies, the first screen, a project's page, a file's menu |
+| `turn`, `firstRun`, `projectPart` | Another way to show replies, the first screen, a project's page |
+| `fileAction`, `pictureAction` | A line in the menu of a file, or a button on a picture |
 
 A theme names the colours it changes and takes the others from Podium's light or dark one. The names are in
 [`frontend/src/ui/themes.css`](../frontend/src/ui/themes.css).

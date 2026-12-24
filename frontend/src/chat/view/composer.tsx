@@ -81,7 +81,7 @@ export function ComposerView({ chat }: { chat: LiveChat }) {
       <Slash {...slash} />
       <div className="composer-bar">
         {adds.length > 0 && (
-          <MenuButton icon="plus" label="Add" side="above" items={() => adds.map(({ name, icon, run }) => ({ name, icon, run: () => run(composer) }))} />
+          <MenuButton icon="plus" label="Add" side="above" items={() => adds.filter(({ when }) => when?.() ?? true).map(({ name, icon, run }) => ({ name, icon, run: () => run(composer) }))} />
         )}
         <Buttons side="left" composer={composer} />
         <div className="grow" />
