@@ -114,7 +114,9 @@ async def test_nothing_is_asked_for_no_texts():
     assert await answering("not used")([]) == []
 
 
-@pytest.mark.parametrize("answer", [[], [[1.0]], [[1.0, 2.0], [3.0]], [["a"], ["b"]], [[1.0], [float("nan")]], [[], []]])
+@pytest.mark.parametrize(
+    "answer", [[], [[1.0]], [[1.0, 2.0], [3.0]], [["a"], ["b"]], [[1.0], [float("nan")]], [[], []]]
+)
 async def test_an_answer_without_one_vector_for_each_text_is_refused(answer):
     with pytest.raises(ProviderError) as refused:
         await answering(answer)(["one", "two"])
@@ -125,7 +127,9 @@ async def test_an_answer_without_one_vector_for_each_text_is_refused(answer):
 
 
 async def test_what_points_the_same_way_is_similar():
-    question, same, opposite, unrelated = await answering([[1.0, 0.0], [5.0, 0.0], [-1.0, 0.0], [0.0, 1.0]])(list("abcd"))
+    question, same, opposite, unrelated = await answering([[1.0, 0.0], [5.0, 0.0], [-1.0, 0.0], [0.0, 1.0]])(
+        list("abcd")
+    )
     assert similarities(question, [same, opposite, unrelated]).tolist() == [1, -1, 0]
 
 
@@ -157,7 +161,9 @@ async def test_a_connection_that_cannot_be_used_gives_no_embedder(runtime, conne
         where = Connection.id == connection.id
         session.add(User(clerk_id="someone-else"))
         await session.flush()
-        await session.execute(update(Connection).where(where).values(change) if change else delete(Connection).where(where))
+        await session.execute(
+            update(Connection).where(where).values(change) if change else delete(Connection).where(where)
+        )
     assert await embedder_for(runtime, ME) is None
 
 

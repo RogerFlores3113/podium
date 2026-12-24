@@ -129,7 +129,9 @@ def _normalised(vectors: list[list[float]], count: int) -> list[bytes]:
     except (TypeError, ValueError):
         matrix = numpy.empty(0)
     if matrix.ndim != 2 or len(matrix) != count or not matrix.size or not numpy.isfinite(matrix).all():
-        message = "The embedding model did not answer with one vector for each text. Choose another one in the settings."
+        message = (
+            "The embedding model did not answer with one vector for each text. Choose another one in the settings."
+        )
         raise ProviderError("bad_response", message)
     lengths = numpy.linalg.norm(matrix, axis=1, keepdims=True)
     return [row.tobytes() for row in matrix / numpy.where(lengths == 0, 1, lengths)]

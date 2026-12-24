@@ -94,7 +94,9 @@ def fuse(*rankings: list[int]) -> dict[int, float]:
 
 
 async def _names(db: Database, user_id: str, file_ids: list[uuid.UUID] | None) -> dict[uuid.UUID, str]:
-    wanted = File.id.in_(file_ids) if file_ids is not None else File.conversation_id.is_(None) & File.project_id.is_(None)
+    wanted = (
+        File.id.in_(file_ids) if file_ids is not None else File.conversation_id.is_(None) & File.project_id.is_(None)
+    )
     query = select(File.id, File.name).where(File.user_id == user_id, File.status == "ready", wanted)
     async with db.read() as session:
         return {file.id: file.name for file in await session.execute(query)}

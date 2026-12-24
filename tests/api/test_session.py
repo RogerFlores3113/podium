@@ -3,8 +3,8 @@
 import pytest
 
 from app import appkey
-from app.launch import new_launch_code
 from app.config import settings
+from app.launch import new_launch_code
 
 
 async def test_a_launch_code_works_once(visitor):

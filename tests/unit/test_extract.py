@@ -77,7 +77,9 @@ def relations(**targets: str) -> str:
         f'<Relationship Id="{id}" Type="{OFFICE}/{id.split("_")[0]}" Target="{target}"/>'
         for id, target in targets.items()
     )
-    return f'<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">{links}</Relationships>'
+    return (
+        f'<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">{links}</Relationships>'
+    )
 
 
 def docx(body: str, notes: str = "") -> bytes:
@@ -122,7 +124,9 @@ def pptx(*slides: str, notes: str = "") -> bytes:
     ids = "".join(f'<p:sldId id="{index}" r:id="slide_{index}"/>' for index in range(count))
     parts = {
         "_rels/.rels": relations(officeDocument="ppt/presentation.xml"),
-        "ppt/presentation.xml": f'<p:presentation {SLIDE} xmlns:r="{OFFICE}"><p:sldIdLst>{ids}</p:sldIdLst></p:presentation>',
+        "ppt/presentation.xml": (
+            f'<p:presentation {SLIDE} xmlns:r="{OFFICE}"><p:sldIdLst>{ids}</p:sldIdLst></p:presentation>'
+        ),
         "ppt/_rels/presentation.xml.rels": relations(
             **{f"slide_{index}": f"slides/slide{count - index}.xml" for index in range(count)}
         ),
@@ -307,7 +311,8 @@ async def test_a_notebook_becomes_its_notes_code_and_results():
     notebook = {"nbformat": 4, "metadata": {"language_info": {"name": "python"}}, "cells": cells}
     found = await extract(json.dumps(notebook).encode(), "plan.ipynb")
     assert found.text == (
-        "# Plan\nAdd numbers.\n\n```python\n1 + 1\n```\n\nOutput:\nworking\n\nOutput:\n2\n\nOutput:\nValueError: too small"
+        "# Plan\nAdd numbers.\n\n```python\n1 + 1\n```\n\n"
+        "Output:\nworking\n\nOutput:\n2\n\nOutput:\nValueError: too small"
     )
 
 
@@ -389,13 +394,18 @@ async def test_deleted_words_and_second_copies_are_not_in_the_text():
 
 async def test_a_workbook_gives_each_sheet_as_a_table():
     rows = (
-        '<row r="1"><c r="A1" t="s"><v>0</v></c><c r="B1" t="s"><v>1</v></c><c r="D1" t="inlineStr"><is><t>Paid</t></is></c></row>'
-        '<row r="2"><c r="A2" s="1"><v>46053</v></c><c r="B2"><v>12.300000000000001</v></c><c r="D2" t="b"><v>1</v></c></row>'
-        '<row r="3"><c r="A3" s="1"><v>46053.75</v></c><c r="B3"><f>SUM(B1:B2)</f></c><c r="D3" t="e"><v>#N/A</v></c></row>'
-        '<row r="4"><c r="A4" s="2"><v>0.5</v></c><c r="B4" s="3"><v>1.5</v></c><c r="C4" t="str"><f>A1</f><v>two\nlines</v></c></row>'
+        '<row r="1"><c r="A1" t="s"><v>0</v></c><c r="B1" t="s"><v>1</v></c>'
+        '<c r="D1" t="inlineStr"><is><t>Paid</t></is></c></row>'
+        '<row r="2"><c r="A2" s="1"><v>46053</v></c><c r="B2"><v>12.300000000000001</v></c>'
+        '<c r="D2" t="b"><v>1</v></c></row>'
+        '<row r="3"><c r="A3" s="1"><v>46053.75</v></c><c r="B3"><f>SUM(B1:B2)</f></c>'
+        '<c r="D3" t="e"><v>#N/A</v></c></row>'
+        '<row r="4"><c r="A4" s="2"><v>0.5</v></c><c r="B4" s="3"><v>1.5</v></c>'
+        '<c r="C4" t="str"><f>A1</f><v>two\nlines</v></c></row>'
     )
     styles = (
-        '<numFmts><numFmt numFmtId="164" formatCode="hh:mm &quot;Uhr&quot;"/><numFmt numFmtId="165" formatCode="[h]:mm"/></numFmts>'
+        '<numFmts><numFmt numFmtId="164" formatCode="hh:mm &quot;Uhr&quot;"/>'
+        '<numFmt numFmtId="165" formatCode="[h]:mm"/></numFmts>'
         '<cellXfs><xf numFmtId="0"/><xf numFmtId="14"/><xf numFmtId="164"/><xf numFmtId="165"/></cellXfs>'
     )
     shared = ("<t>Day</t>", "<r><t>Amo</t></r><r><t>unt</t></r><rPh><t>sound</t></rPh>")
@@ -482,7 +492,9 @@ async def test_a_part_that_is_larger_than_it_claims_is_not_unpacked():
 
 
 async def test_an_office_file_that_defines_its_own_words_is_not_read():
-    bomb = '<!DOCTYPE x [<!ENTITY a "ha"><!ENTITY b "&a;&a;&a;&a;">]>' + f"<w:document {WORD}><w:t>&b;</w:t></w:document>"
+    bomb = (
+        '<!DOCTYPE x [<!ENTITY a "ha"><!ENTITY b "&a;&a;&a;&a;">]>' + f"<w:document {WORD}><w:t>&b;</w:t></w:document>"
+    )
     parts = {"_rels/.rels": relations(officeDocument="word/document.xml"), "word/document.xml": bomb}
     assert "damaged" in await refused(package(parts), "laughs.docx")
 
