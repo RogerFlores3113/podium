@@ -48,7 +48,10 @@ export async function asWav(recording: Blob): Promise<Blob> {
   // What a context decodes comes out at its own rate.
   const context = new OfflineAudioContext(1, 1, WAV_RATE)
   const sound = await context.decodeAudioData(await recording.arrayBuffer())
-  const samples = Int16Array.from(sound.getChannelData(0), sample => Math.max(-1, Math.min(1, sample)) * 0x7fff)
+  const heard = sound.getChannelData(0)
+  const samples = new Int16Array(heard.length)
+  // One by one: `Int16Array.from` would hold up the page for two seconds after ten minutes of speech.
+  for (let at = 0; at < heard.length; at++) samples[at] = Math.max(-1, Math.min(1, heard[at]!)) * 0x7fff
   return new Blob([headerFor(samples.byteLength), samples], { type: 'audio/wav' })
 }
 
