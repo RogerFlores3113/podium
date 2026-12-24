@@ -94,14 +94,27 @@ export function copyMessage({ parts }: Message): Promise<boolean> {
 }
 
 /** The newest reply of the chat on the page. */
-export async function copyLast(): Promise<void> {
+function lastReply(): Message | undefined {
   const now = current.get()?.state.get()
   for (let id = now?.leaf ?? null; id; ) {
-    const message = now!.messages.get(id)!
-    if (message.role === 'assistant') {
-      if (await copyMessage(message)) toast('Reply copied.')
-      return
-    }
+    const message: Message = now!.messages.get(id)!
+    if (message.role === 'assistant') return message
     id = message.parent_id
   }
 }
+
+export async function copyLast(): Promise<void> {
+  const reply = lastReply()
+  if (reply && (await copyMessage(reply))) toast('Reply copied.')
+}
+
+/** Imported chats can begin with a reply, or have two in a row. Only a question can be answered again. */
+export const isAnswer = ({ parent_id }: Message, chat: OpenChat): boolean => chat.state.get().messages.get(parent_id ?? '')?.role === 'user'
+
+export function canTryAgain(): boolean {
+  const chat = current.get()
+  const reply = lastReply()
+  return Boolean(reply && !chat!.state.get().run && isAnswer(reply, chat!))
+}
+
+export const tryAgain = (): void => current.get()!.again(lastReply()!.id)

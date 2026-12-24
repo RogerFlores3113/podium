@@ -1,4 +1,5 @@
 import type { Chat } from '../../api/types'
+import { onThisChat } from '../../chat/commands'
 import { lazily } from '../../core/lazily'
 import type { Module } from '../../core/module'
 import { download } from './download'
@@ -16,5 +17,6 @@ export const dataModule: Module = {
       { id: 'markdown', name: 'Download as text', order: 60, run: downloadAs('markdown') },
       { id: 'json', name: 'Download for another Podium', order: 61, run: downloadAs('json') },
     ],
+    command: [onThisChat('downloadChat', 'Download this chat as text', chat => downloadAs('markdown')([chat]))],
   },
 }

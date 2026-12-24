@@ -4,10 +4,11 @@ import { beforeEach, expect, test, vi } from 'vitest'
 import type { Chat, Message } from '../../api/types'
 import { unseen } from '../../chat/open'
 import { command } from '../../core/commands'
+import { navigate } from '../../core/router'
 import { endToasts } from '../../core/toasts'
 import { chat, message } from '../../testing/chats'
 import { refusal, settled } from '../../testing/server'
-import { words } from '../../testing/talk'
+import { Talk, words } from '../../testing/talk'
 import { withWindow } from '../../testing/window'
 
 const window = withWindow()
@@ -222,4 +223,67 @@ test('a temporary chat begins from any page, and the next new chat is an ordinar
   await runCommand('newChat')
   expect(screen.queryByRole('heading', { name: 'Temporary chat' })).toBeNull()
   expect(document.activeElement).toBe(await box())
+})
+
+test('what the menu of a chat offers can be done with the chat on the page from the search window', async () => {
+  window.server
+    .on('GET /search', { chats: [], messages: [] })
+    .on('PATCH /chats/{chat_id}', ({ body }) => (listed = [{ ...listed[0]!, ...body }, listed[1]!])[0]!)
+  const user = await window.visit('/c/c1')
+  await screen.findAllByRole('article')
+  await user.keyboard('{Control>}k{/Control}')
+  await user.keyboard('rename')
+  await user.click(await screen.findByRole('option', { name: 'Rename this chat' }))
+  await user.keyboard('{Control>}a{/Control}Beans{Enter}')
+  await act(settled)
+  expect(row('Beans')).toBeTruthy()
+  await runCommand('pinChat')
+  expect(window.server.to('PATCH /chats/{chat_id}').map(({ body }) => body)).toEqual([{ title: 'Beans' }, { pinned: true }])
+})
+
+test('the chat on the page is archived, deleted, moved or downloaded by a command of its own', async () => {
+  window.server.on('POST /chats/change', null).on('POST /export/key', { key: 'k' })
+  const saved = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {})
+  const user = await window.visit('/c/c1')
+  await screen.findAllByRole('article')
+  await runCommand('downloadChat')
+  expect(saved.mock.contexts.map(link => (link as HTMLAnchorElement).getAttribute('href'))).toEqual(['/api/chats/c1/export?format=markdown&key=k'])
+  await runCommand('moveChat')
+  expect(screen.getByRole('dialog', { name: 'Move to a project' })).toBeTruthy()
+  await user.click(button('Cancel'))
+  await runCommand('archiveChat')
+  expect(window.server.to('POST /chats/change').map(({ body }) => body)).toEqual([{ ids: ['c1'], archived: true }])
+  expect(location.pathname).toBe('/')
+  await user.click(row('Kitchen')!)
+  await screen.findAllByRole('article')
+  await runCommand('deleteChat')
+  expect([location.pathname, row('Kitchen')]).toEqual(['/', null])
+})
+
+test('the last reply is tried again from the keyboard, but not while there is none', async () => {
+  const talk = new Talk(window.server)
+  await window.visit('/c/c1')
+  await screen.findAllByRole('article')
+  await runCommand('tryAgain')
+  expect(talk.asked).toMatchObject({ chat_id: 'c1', parent_id: 'q1', message: null })
+  expect(command('tryAgain')!.when!()).toBe(false) // it is being written
+})
+
+test('commands for the chat on the page are not offered where there is none, or nothing was said yet', async () => {
+  const all = ['renameChat', 'pinChat', 'archiveChat', 'deleteChat', 'moveChat', 'downloadChat', 'tryAgain']
+  const offered = () => all.filter(id => command(id)!.when!())
+  const user = await window.visit('/')
+  expect(offered()).toEqual([])
+  await user.click(row('Garden')!)
+  await screen.findAllByRole('article')
+  expect(offered()).toEqual(all)
+  act(() => navigate('/files'))
+  expect(offered()).toEqual([])
+})
+
+test('an archived chat is not archived once more', async () => {
+  listed = [chat('c1', { leaf_id: 'a1', archived_at: '2026-12-24T10:00:00Z' })]
+  await window.visit('/c/c1')
+  await screen.findAllByRole('article')
+  expect([command('archiveChat')!.when!(), command('deleteChat')!.when!()]).toEqual([false, true])
 })

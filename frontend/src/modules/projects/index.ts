@@ -1,5 +1,6 @@
 import './projects.css'
 import { dataOf } from '../../api/data'
+import { onThisChat } from '../../chat/commands'
 import { lazily } from '../../core/lazily'
 import type { Module } from '../../core/module'
 import { navigate } from '../../core/router'
@@ -22,7 +23,10 @@ export const projectsModule: Module = {
     chatAction: [{ id: 'move', name: 'Move to a project', many: true, order: 40, run: offerProjects }],
     fileAction: [{ id: 'move', name: 'Move to a project', run: offerProjectsTo }],
     overlay: [{ id: 'projects', view: MoveDialog }],
-    command: [{ id: 'newProject', name: 'New project', run: () => void create() }],
+    command: [
+      { id: 'newProject', name: 'New project', run: () => void create() },
+      onThisChat('moveChat', 'Move this chat to a project', chat => offerProjects([chat])),
+    ],
     finder: [
       {
         id: 'projects',

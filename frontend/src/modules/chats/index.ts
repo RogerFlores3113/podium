@@ -1,13 +1,14 @@
 import './chats.css'
 import { addressOf, current, keepWatch } from '../../chat/open'
+import { onThisChat } from '../../chat/commands'
 import { asking, Asking, decide } from '../../chat/view/asking'
 import { Pieces } from '../../chat/view/composer'
 import { parts } from '../../chat/view/parts'
 import { WaitingList } from '../../chat/view/waiting'
 import type { Message } from '../../api/types'
 import { lazily } from '../../core/lazily'
-import type { Module, OpenChat } from '../../core/module'
-import { archive, branch, changeChat, copyLast, copyMessage, remove, rename, startNew } from './actions'
+import type { Module } from '../../core/module'
+import { archive, branch, canTryAgain, changeChat, copyLast, copyMessage, isAnswer, remove, rename, startNew, tryAgain } from './actions'
 import { Temporary } from './header'
 import { ChatList } from './list'
 import { ReplyNote } from './note'
@@ -20,8 +21,6 @@ const canDecide = () => {
 }
 /** One that failed has the same button next to the reason. */
 const isWhole = ({ status }: Message) => status !== 'error' && status !== 'interrupted'
-/** Imported chats can begin with a reply, or have two in a row. Only a question can be answered again. */
-const isAnswer = ({ parent_id }: Message, chat: OpenChat) => chat.state.get().messages.get(parent_id ?? '')?.role === 'user'
 const isReplying = () => Boolean(current.get()?.state.get().run)
 
 export const chatsModule: Module = {
@@ -42,6 +41,11 @@ export const chatsModule: Module = {
       { id: 'newChat', name: 'New chat', keys: ['mod+shift+o'], run: startNew },
       { id: 'temporaryChat', name: 'New temporary chat', run: () => startNew({ temporary: true }) },
       { id: 'copyLast', name: 'Copy the last reply', when: () => current.get() !== null, run: copyLast },
+      { id: 'tryAgain', name: 'Try the last reply again', when: canTryAgain, run: tryAgain },
+      onThisChat('renameChat', 'Rename this chat', chat => void rename(chat)),
+      onThisChat('pinChat', 'Pin or unpin this chat', chat => void changeChat(chat, { pinned: !chat.pinned_at })),
+      onThisChat('archiveChat', 'Archive this chat', chat => void archive([chat], true), chat => !chat.archived_at),
+      onThisChat('deleteChat', 'Delete this chat', chat => remove([chat])),
       { id: 'allowOnce', name: 'Allow a tool once', keys: 'mod+enter', hidden: true, when: canDecide, run: () => void decide(current.get()!, 'allow') },
       { id: 'decline', name: 'Decline a tool', keys: 'escape', hidden: true, when: canDecide, run: () => void decide(current.get()!, 'deny') },
       { id: 'stop', name: 'Stop the reply', keys: 'escape', when: isReplying, run: () => current.get()!.stop() },
