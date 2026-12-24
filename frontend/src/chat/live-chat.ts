@@ -19,9 +19,15 @@ const RETRY_MS = [300, 700, 1500, 3000, 5000]
 
 type Line = (signal: AbortSignal) => Promise<Response>
 
-/** Is told when a chat begins to answer, and when it is done. */
+/** Is told what happens to a chat, whether it is on the page or not. */
 export interface Watcher {
+  /** Its first message goes out, so from now on it has an address. */
+  first?(chat: LiveChat): void
+  /** The first message could not be sent. It is a new chat again. */
+  undone?(chat: LiveChat): void
+  /** It is being answered. */
   began?(chat: LiveChat): void
+  /** Every reply is there. */
   ended?(chat: LiveChat, replies: Message[]): void
 }
 
@@ -91,10 +97,12 @@ export class LiveChat implements OpenChat {
   /** A browser allows few open connections, so only the chat on the page keeps one. The reply goes on without it. */
   #leave(): void {
     const { run } = this.state.get()
-    if (this.#shown || !run?.id) return
+    if (this.#shown) return
+    if (!run) this.state.set(now => ({ ...now, asked: null }))
+    if (!run?.id) return
     this.#hangUp()
     this.#loadedAt = 0
-    this.state.set(now => ({ ...now, run: null }))
+    this.state.set(now => ({ ...now, run: null, asked: null }))
   }
 
   // ---- loading ----
@@ -151,11 +159,17 @@ export class LiveChat implements OpenChat {
   }
 
   again(reply: string, choices?: Choice[]): void {
-    const { messages, run } = this.state.get()
-    const message = messages.get(reply)
-    if (run || !message?.parent_id) return
+    const message = this.state.get().messages.get(reply)
+    if (!message?.parent_id || this.#isBusy()) return
     const same = choiceOf(message, knownOffers())
     void this.#ask(message.parent_id, null, choices ?? (same ? [same] : this.composer.state.get().models.slice(0, 1)))
+  }
+
+  /** Another branch cannot begin while this one is still being written. */
+  #isBusy(): boolean {
+    const isBusy = this.state.get().run !== null
+    if (isBusy) toast('Wait until the reply is done, or stop it first.')
+    return isBusy
   }
 
   startEditing(id: string | null): void {
@@ -165,9 +179,8 @@ export class LiveChat implements OpenChat {
   }
 
   edit(id: string, parts: UserPart[]): void {
-    const { messages, run } = this.state.get()
-    const message = messages.get(id)
-    if (run || !message) return
+    const message = this.state.get().messages.get(id)
+    if (!message || this.#isBusy()) return
     this.state.set(now => ({ ...now, editing: null }))
     void this.#ask(message.parent_id, parts, this.composer.state.get().models, id)
   }
@@ -176,6 +189,7 @@ export class LiveChat implements OpenChat {
   async #ask(parent: string | null, parts: UserPart[] | null, models: Choice[], edited?: string): Promise<void> {
     if (!models.length) return this.#refuse(parts, edited, 'Choose a model first.')
     const before = this.state.get()
+    if (before.phase === 'new') this.watcher.first?.(this)
     const { project_id, temporary } = before.start
     const question = parts && { id: newId(), parts }
     const replies = models.map(({ model, effort }): NewReply => ({ id: newId(), model, effort }))
@@ -225,6 +239,7 @@ export class LiveChat implements OpenChat {
     this.state.set(now => ({ ...now, ...withoutMessages(now, added.map(({ id }) => id)), chat, leaf, phase, asked, run: null }))
     this.#stopWanted = false
     changed('/chats')
+    if (phase === 'new') this.watcher.undone?.(this)
   }
 
   /** What was written goes back to where it was written. */

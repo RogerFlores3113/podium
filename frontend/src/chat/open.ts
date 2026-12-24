@@ -4,6 +4,7 @@ import { changed } from '../api/data'
 import type { Message } from '../api/types'
 import { newId } from '../core/ids'
 import type { ChatState } from '../core/module'
+import { navigate } from '../core/router'
 import { me } from '../core/settings'
 import { createKept, createStore } from '../core/store'
 import { onNews } from '../core/tabs'
@@ -34,6 +35,14 @@ export function preload(id: string): void {
   if (chat.state.get().phase === 'loading') void chat.load()
 }
 
+/** The chat with this id, if it was opened in this window. */
+export const openChat = (id: string): LiveChat | undefined => open.get(id)
+
+/** The chat that is on the page. */
+export const current = createStore<LiveChat | null>(null)
+
+export const addressOf = (id: string): string => `/c/${id}`
+
 function keep(chat: LiveChat): LiveChat {
   open.delete(chat.id)
   open.set(chat.id, chat)
@@ -61,6 +70,12 @@ export function onAnswered(listener: Listener): () => void {
 }
 
 const watcher = {
+  first({ id }: LiveChat) {
+    navigate(addressOf(id), { replace: location.pathname === '/' })
+  },
+  undone({ id }: LiveChat) {
+    if (location.pathname === addressOf(id)) navigate('/', { replace: true })
+  },
   began(chat: LiveChat) {
     answering.set(now => new Map(now).set(chat.id, false))
     lookAgain()

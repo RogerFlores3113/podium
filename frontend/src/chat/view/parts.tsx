@@ -1,0 +1,84 @@
+import type { Message, Part } from '../../api/types'
+import { bytes, many } from '../../core/format'
+import { openPanel } from '../../core/layout'
+import type { Slots } from '../../core/module'
+import { useSlot } from '../../core/registry'
+import { Markdown } from '../../markdown/render'
+import { Icon } from '../../ui/icon'
+import { fileAddress } from '../message-box'
+import { Fold } from './fold'
+
+/** Any piece of a message that is not a step on the way. */
+export function PartView({ part, message, isLive }: { part: Part; message: Message; isLive: boolean }) {
+  const fill = useSlot('part').find(item => item.type === part.type)
+  if (fill) return <fill.view part={part} message={message} />
+  return part.type === 'text' ? <Markdown text={part.text} live={isLive} /> : null
+}
+
+/** A picture that was sent or made, and a card for every other file. */
+export function FileView({ id, name, kind, size }: { id: string; name: string; kind: string; size?: number }) {
+  const open = () => openPanel('file', id)
+  if (kind === 'image') {
+    return (
+      <button type="button" className="picture" onClick={open}>
+        <img src={fileAddress(id)} alt={name || 'Picture'} loading="lazy" />
+      </button>
+    )
+  }
+  return (
+    <button type="button" className="chip" onClick={open}>
+      <span className="cut">{name}</span>
+      {size !== undefined && <span className="muted">{bytes(size)}</span>}
+    </button>
+  )
+}
+
+function Sources({ part }: { part: Part }) {
+  if (part.type !== 'sources' || !part.items.length) return null
+  return (
+    <Fold title={many(part.items.length, 'source')}>
+      <Links items={part.items} />
+    </Fold>
+  )
+}
+
+export function Links({ items }: { items: { url: string; title: string }[] }) {
+  return (
+    <ol className="links">
+      {items.map(({ url, title }, index) => (
+        <li key={index}>
+          <a href={/^https?:/i.test(url) ? url : undefined} target="_blank" rel="noreferrer" data-tip={url.slice(0, 160)}>
+            {title || url}
+          </a>{' '}
+          <span className="muted">{hostOf(url)}</span>
+        </li>
+      ))}
+    </ol>
+  )
+}
+
+function hostOf(url: string): string {
+  try {
+    return new URL(url).hostname.replace(/^www\./, '')
+  } catch {
+    return ''
+  }
+}
+
+/** How the pieces are drawn that every chat can have. */
+export const parts: Slots['part'][] = [
+  { type: 'file', view: ({ part }) => part.type === 'file' && <FileView id={part.file_id} name={part.name} kind={part.kind} size={part.size} /> },
+  { type: 'quote', view: ({ part }) => part.type === 'quote' && <blockquote className="quoted">{part.text}</blockquote> },
+  { type: 'skill', view: ({ part }) => part.type === 'skill' && <span className="chip">/{part.name}</span> },
+  { type: 'sources', view: Sources },
+  {
+    type: 'notice',
+    view: ({ part }) =>
+      part.type === 'notice' && (
+        <p className="notice">
+          <Icon name="end" size={14} />
+          {part.text}
+        </p>
+      ),
+  },
+]

@@ -16,12 +16,12 @@ export interface Offer {
 
 export const keyOf = ({ connection_id, model_id }: ModelRef): string => `${connection_id}/${model_id}`
 
-export function offersOf(connections: Connection[]): Offer[] {
+export function offersOf(connections: Connection[], kind: ModelInfo['kind'] = 'chat'): Offer[] {
   return connections
     .filter(connection => connection.enabled)
     .flatMap(connection =>
       connection.models
-        .filter(info => info.kind === 'chat')
+        .filter(info => info.kind === kind)
         .map(info => {
           const ref = { connection_id: connection.id, model_id: info.id }
           return { key: keyOf(ref), ref, info, connection }
