@@ -71,9 +71,16 @@ function query(values: Record<string, unknown>): string {
   return given.length ? `?${new URLSearchParams(given.map(([name, value]) => [name, String(value)]))}` : ''
 }
 
+/** A window that closes takes its requests with it, unless they say otherwise. */
+let isClosing = false
+if (typeof window !== 'undefined') {
+  window.addEventListener('pagehide', () => (isClosing = true))
+  window.addEventListener('pageshow', () => (isClosing = false))
+}
+
 async function reach(url: string, request: RequestInit): Promise<Response> {
   try {
-    return await fetch(url, request)
+    return await fetch(url, { ...request, keepalive: isClosing })
   } catch (error) {
     if (request.signal?.aborted) throw error
     throw new ApiError(0, 'offline', 'Podium does not answer. Check that it is still running.')

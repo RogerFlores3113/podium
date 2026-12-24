@@ -32,6 +32,9 @@ export function isOn(module: Module): boolean {
   return module.fixed || !((now.settings.ui.off as string[] | undefined) ?? NONE).includes(module.id)
 }
 
+/** For the few places where one built-in module makes room for another. */
+export const isOnById = (id: string): boolean => modules.get().some(module => module.id === id && isOn(module))
+
 /** What modules that are switched off take away from the model as well. */
 export function takenAway(): { off: string[]; web?: false; memory?: false } {
   const missing = modules.get().filter(module => !isOn(module))

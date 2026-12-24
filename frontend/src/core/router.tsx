@@ -20,7 +20,8 @@ export function useQueryValue(name: string): string | null {
   return useMemo(() => new URLSearchParams(search).get(name), [search, name])
 }
 
-function subscribe(listener: () => void): () => void {
+/** Called whenever another address is shown. */
+export function subscribe(listener: () => void): () => void {
   listeners.add(listener)
   return () => void listeners.delete(listener)
 }

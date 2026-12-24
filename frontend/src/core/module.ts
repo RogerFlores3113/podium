@@ -80,8 +80,9 @@ export interface Slots {
     /** With an icon it is a button in the row, without one a line in the menu. */
     icon?: IconName
     on: 'question' | 'reply' | 'both'
-    when?(message: Message): boolean
-    run(message: Message, chat: OpenChat, anchor: HTMLElement): void
+    when?(message: Message, chat: OpenChat): boolean
+    /** Gives back true when a tick should show for a moment that it worked. */
+    run(message: Message, chat: OpenChat, anchor: HTMLElement): unknown
   }
   /** Quiet words after the buttons of a reply. */
   messageNote: Ordered & { view: ComponentType<{ message: Message }> }
@@ -97,7 +98,7 @@ export interface Slots {
   /** Draws code of some languages, for example a diagram. When it fails, the code is shown. */
   code: { languages: string[]; view: ComponentType<{ code: Code }> }
   /** A button on a code block. */
-  codeAction: Ordered & { name: string; icon: IconName; when?(code: Code): boolean; run(code: Code): void }
+  codeAction: Ordered & { name: string; icon: IconName; when?(code: Code): boolean; run(code: Code): unknown }
 
   // ---- the message box ----
 
@@ -155,11 +156,11 @@ export interface Code {
   open: boolean
 }
 
-/** A message of the person with the replies that were made for it. */
+/** A message of the person with all the replies there are to it, by id. The messages are in the chat's state. */
 export interface Turn {
   chat: OpenChat
-  question: Message
-  replies: Message[]
+  question: string
+  replies: readonly string[]
 }
 
 /** A model together with how long it should think. Null leaves that to the model. */
@@ -274,6 +275,8 @@ export interface Composer {
   add(piece: Piece): void
   update(id: string, changes: Partial<Piece>): void
   remove(id: string): void
+  /** Puts a whole message back, to change it. False when something else is in the box. */
+  restore(parts: UserPart[]): boolean
   choose(models: Choice[]): void
   set(options: Partial<Options>): void
   send(how?: 'wait' | 'now'): void

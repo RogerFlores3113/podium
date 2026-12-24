@@ -1,0 +1,17 @@
+{
+  "name": "Podium",
+  "short_name": "Podium",
+  "description": "Your own chat app for any model.",
+  "id": "/",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#faf6ee",
+  "theme_color": "#f3ecdf",
+  "icons": [
+    { "src": "/icon.svg", "type": "image/svg+xml", "sizes": "any" },
+    { "src": "/icon-192.png", "type": "image/png", "sizes": "192x192" },
+    { "src": "/icon-512.png", "type": "image/png", "sizes": "512x512" }
+  ],
+  "shortcuts": [{ "name": "New chat", "url": "/" }]
+}
