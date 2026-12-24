@@ -263,9 +263,8 @@ Data lives in the usual place for each system (`~/.local/share/podium`,
 
 ## 4. Data
 
-Every row has an owner (`user_id`, `"local"` on a personal computer). Ids are UUIDv7, made by the
-browser for chats and messages, so a send can be shown before the server answers and repeated without
-harm.
+Every row has an owner (`user_id`, `"local"` on a personal computer). The browser makes the ids
+of chats and messages, so a send can be shown before the server answers and repeated without harm.
 
 | Table | Holds |
 |---|---|
