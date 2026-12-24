@@ -1,4 +1,4 @@
-import { me } from './settings'
+import { me } from './me'
 import type { Module, Slots } from './module'
 import { createStore, useStore } from './store'
 

@@ -1,7 +1,8 @@
 import { act, renderHook } from '@testing-library/react'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { signInAs, someone } from '../testing/people'
-import { changeSettings, me, settings, ui, useUi } from './settings'
+import { me } from './me'
+import { changeSettings, settings, ui, useUi } from './settings'
 import { toasts } from './toasts'
 
 const fetched = vi.fn<typeof fetch>()

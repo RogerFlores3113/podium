@@ -1,14 +1,14 @@
 import { call, sentence } from '../../api/client'
-import { changed, setData } from '../../api/data'
+import { changed } from '../../api/data'
 import type { ChatChanges } from '../../api/schema'
 import type { Chat, Message } from '../../api/types'
 import { addressOf, current, freshChat, openChat } from '../../chat/open'
 import { textOf } from '../../chat/view/question'
 import type { UserPart } from '../../api/types'
 import { many } from '../../core/format'
+import { takeAway } from '../../core/leaving'
 import type { OpenChat } from '../../core/module'
 import { navigate } from '../../core/router'
-import { createStore } from '../../core/store'
 import { toast } from '../../core/toasts'
 import { copyText } from '../../ui/copy'
 import { askFor } from '../../ui/dialog'
@@ -55,31 +55,19 @@ async function changeMany(chats: Chat[], archived: boolean): Promise<void> {
   changed('/chats')
 }
 
-/** Deleted chats that can still be brought back. No list shows them. */
-export const leaving = createStore<ReadonlySet<string>>(new Set())
-
-/** They are gone from every list at once, and from the server when nobody has pressed Undo. */
+/** They can be brought back for a moment. */
 export function remove(chats: Chat[]): void {
   const ids = chats.map(({ id }) => id)
-  leaving.set(now => new Set([...now, ...ids]))
   leaveIfOpen(chats, true)
-  const comeBack = () => leaving.set(now => new Set([...now].filter(id => !ids.includes(id))))
-  toast(`${many(chats.length, 'chat')} deleted.`, {
-    action: { name: 'Undo', run: comeBack },
-    async onEnd() {
-      try {
-        await call('POST /chats/delete', { body: { ids } })
-        setData('GET /chats', undefined, now => ({ ...now, pinned: without(now.pinned, ids), chats: without(now.chats, ids) }))
-        changed('/chats')
-      } catch (error) {
-        comeBack()
-        toast(sentence(error), { bad: true })
-      }
+  takeAway({
+    ids,
+    words: `${many(chats.length, 'chat')} deleted.`,
+    async remove() {
+      await call('POST /chats/delete', { body: { ids } })
+      changed('/chats')
     },
   })
 }
-
-const without = (chats: Chat[], ids: string[]) => chats.filter(({ id }) => !ids.includes(id))
 
 function leaveIfOpen(chats: Chat[], isLeaving: boolean): void {
   if (isLeaving && chats.some(({ id }) => id === current.get()?.id)) navigate('/')

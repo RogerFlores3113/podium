@@ -1,5 +1,6 @@
+import { createOwn } from './me'
 import { subscribe } from './router'
-import { createKept, createStore } from './store'
+import { createKept } from './store'
 
 /** Wide windows show the sidebar beside the page, narrow ones above it. */
 export const NARROW = '(max-width: 760px)'
@@ -9,7 +10,7 @@ export const isNarrow = (): boolean => matchMedia(NARROW).matches
 /** Whether the sidebar is there in a wide window. */
 export const sidebar = createKept('sidebar', true)
 /** Whether it lies above the page in a narrow one. Out of the way as soon as another page opens. */
-export const drawer = createStore(false)
+export const drawer = createOwn(false)
 subscribe(() => drawer.set(false))
 
 export function toggleSidebar(): void {
@@ -23,7 +24,7 @@ export interface PanelContent {
   value: unknown
 }
 /** What stands beside the chat. */
-export const panel = createStore<PanelContent | null>(null)
+export const panel = createOwn<PanelContent | null>(null)
 export const panelWidth = createKept('panel.width', 480)
 
 export function openPanel(id: string, value: unknown): void {

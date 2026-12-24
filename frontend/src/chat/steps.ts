@@ -29,7 +29,16 @@ export function lineOf(step: Step): Line {
   if (step.type === 'reasoning') return { title: step.ms === null ? 'Thinking' : `Thought for ${duration(step.ms)}` }
   if (step.type === 'search') return { title: step.status === 'running' ? 'Searching the web' : 'Searched the web', note: step.query }
   const view = slot('toolView').find(fill => fill.tools.includes(step.name))
-  return view?.line(step) ?? { title: step.title || step.name, note: step.server?.name }
+  const line = view?.line(step) ?? { title: step.title || step.name, note: step.server?.name }
+  const end = ENDS[step.status]
+  return end ? { ...line, note: line.note ? `${line.note} · ${end}` : end } : line
+}
+
+const ENDS: Partial<Record<ToolPart['status'], string>> = { error: 'did not work', denied: 'you declined', stopped: 'stopped' }
+
+/** For the line of a tool: one title while it runs, another one when it is done. */
+export function told(part: ToolPart, doing: string, done: string, note?: unknown): Line {
+  return { title: part.status === 'done' ? done : doing, note: typeof note === 'string' ? note : undefined }
 }
 
 /** The one line that stands for all of them. */

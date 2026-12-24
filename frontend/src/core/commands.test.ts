@@ -4,7 +4,7 @@ import { signInAs, someone } from '../testing/people'
 import { command, keysFor, run, startShortcuts } from './commands'
 import type { Command } from './module'
 import { modules, register } from './registry'
-import { me } from './settings'
+import { me } from './me'
 
 const opened = vi.fn()
 const search: Command = { id: 'search', name: 'Search', keys: 'mod+k', run: opened }

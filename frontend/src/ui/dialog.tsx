@@ -1,5 +1,6 @@
 import { useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
-import { createStore, useStore } from '../core/store'
+import { createOwn } from '../core/me'
+import { useStore } from '../core/store'
 import { Button } from './button'
 import { TextField } from './fields'
 
@@ -10,11 +11,13 @@ interface DialogProps {
   /** The buttons at the end, the most likely one last. */
   actions?: ReactNode
   wide?: boolean
+  /** Only the frame. The title is read aloud and not shown. */
+  bare?: boolean
   className?: string
 }
 
 /** A question that has to be dealt with first. The browser keeps the focus inside and gives it back afterwards. */
-export function Dialog({ title, onClose, children, actions, wide, className = '' }: DialogProps) {
+export function Dialog({ title, onClose, children, actions, wide, bare, className = '' }: DialogProps) {
   const box = useRef<HTMLDialogElement>(null)
   const name = useId()
   useLayoutEffect(() => {
@@ -28,20 +31,25 @@ export function Dialog({ title, onClose, children, actions, wide, className = ''
     <dialog
       ref={box}
       className={`dialog ${wide ? 'wide' : ''} ${className}`}
-      aria-labelledby={name}
+      aria-labelledby={bare ? undefined : name}
+      aria-label={bare ? title : undefined}
       onCancel={event => {
         event.preventDefault()
         onClose()
       }}
       onMouseDown={event => event.target === box.current && onClose()}
     >
-      <div className="dialog-box">
-        <h2 className="dialog-title" id={name}>
-          {title}
-        </h2>
-        {children}
-        {actions && <div className="dialog-actions">{actions}</div>}
-      </div>
+      {bare ? (
+        children
+      ) : (
+        <div className="dialog-box">
+          <h2 className="dialog-title" id={name}>
+            {title}
+          </h2>
+          {children}
+          {actions && <div className="dialog-actions">{actions}</div>}
+        </div>
+      )}
     </dialog>
   )
 }
@@ -59,7 +67,7 @@ interface Question {
   answer(value: string | null): void
 }
 
-const questions = createStore<Question[]>([])
+const questions = createOwn<Question[]>([])
 
 /** True when the person agreed. */
 export async function confirm(question: { title: string; text?: string; action: string; danger?: boolean }): Promise<boolean> {

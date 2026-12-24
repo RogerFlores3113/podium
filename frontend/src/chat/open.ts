@@ -3,10 +3,10 @@ import { call } from '../api/client'
 import { changed } from '../api/data'
 import type { Message } from '../api/types'
 import { newId } from '../core/ids'
+import { createOwn, me } from '../core/me'
 import type { ChatState } from '../core/module'
 import { navigate } from '../core/router'
-import { me } from '../core/settings'
-import { createKept, createStore } from '../core/store'
+import { createKept } from '../core/store'
 import { onNews } from '../core/tabs'
 import { LiveChat } from './live-chat'
 
@@ -39,7 +39,7 @@ export function preload(id: string): void {
 export const openChat = (id: string): LiveChat | undefined => open.get(id)
 
 /** The chat that is on the page. */
-export const current = createStore<LiveChat | null>(null)
+export const current = createOwn<LiveChat | null>(null)
 
 export const addressOf = (id: string): string => `/c/${id}`
 
@@ -56,7 +56,7 @@ function keep(chat: LiveChat): LiveChat {
 // ---- who is being answered ----
 
 /** Chats that are being answered. True when the answer waits for the person. */
-export const answering = createStore<ReadonlyMap<string, boolean>>(new Map())
+export const answering = createOwn<ReadonlyMap<string, boolean>>(new Map())
 /** Chats with a reply that nobody has seen yet. */
 export const unseen = createKept<string[]>('unseen', [])
 

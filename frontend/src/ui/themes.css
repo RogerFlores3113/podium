@@ -1,6 +1,7 @@
-/* A theme names all of these colours and nothing else. themes.test.ts checks that, and that every text can be read. */
+/* A theme names all of these colours and nothing else. themes.test.ts checks that, and that every text can be read.
+   It counts for whatever has its name, so Settings can show all of them side by side. */
 :root,
-:root[data-theme='podium'] {
+[data-theme='podium'] {
   color-scheme: light;
   --bg: #faf6ee;
   --side: #f3ecdf;
@@ -28,7 +29,7 @@
   --shadow-rgb: 74 46 20;
 }
 
-:root[data-theme='podium-dark'] {
+[data-theme='podium-dark'] {
   color-scheme: dark;
   --bg: #1b1712;
   --side: #16120e;
@@ -56,7 +57,7 @@
   --shadow-rgb: 0 0 0;
 }
 
-:root[data-theme='sunset'] {
+[data-theme='sunset'] {
   color-scheme: light;
   --bg: #fbf6ec;
   --side: #f5eddc;
@@ -84,7 +85,7 @@
   --shadow-rgb: 60 46 20;
 }
 
-:root[data-theme='forest'] {
+[data-theme='forest'] {
   color-scheme: dark;
   --bg: #121a12;
   --side: #0e150e;
@@ -112,7 +113,7 @@
   --shadow-rgb: 0 0 0;
 }
 
-:root[data-theme='ocean'] {
+[data-theme='ocean'] {
   color-scheme: light;
   --bg: #f3f7fa;
   --side: #e9f0f6;
@@ -140,7 +141,7 @@
   --shadow-rgb: 20 34 51;
 }
 
-:root[data-theme='midnight'] {
+[data-theme='midnight'] {
   color-scheme: dark;
   --bg: #0f1220;
   --side: #0b0e1a;
@@ -168,7 +169,7 @@
   --shadow-rgb: 0 0 0;
 }
 
-:root[data-theme='classic'] {
+[data-theme='classic'] {
   color-scheme: light;
   --bg: #f7f7f5;
   --side: #efefeb;
@@ -196,7 +197,7 @@
   --shadow-rgb: 28 28 26;
 }
 
-:root[data-theme='classic-dark'] {
+[data-theme='classic-dark'] {
   color-scheme: dark;
   --bg: #161615;
   --side: #11110f;

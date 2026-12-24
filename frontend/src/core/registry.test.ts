@@ -3,7 +3,7 @@ import { afterEach, expect, test, vi } from 'vitest'
 import { signInAs, someone } from '../testing/people'
 import type { Module } from './module'
 import { isOn, modules, register, slot, takenAway, useSlot } from './registry'
-import { me } from './settings'
+import { me } from './me'
 
 afterEach(() => {
   modules.set([])

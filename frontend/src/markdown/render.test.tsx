@@ -1,7 +1,7 @@
 import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, expect, test, vi } from 'vitest'
-import { me } from '../core/settings'
+import { me } from '../core/me'
 import { modules, register } from '../core/registry'
 import { someone } from '../testing/people'
 import { perBox, splitLines } from './code'

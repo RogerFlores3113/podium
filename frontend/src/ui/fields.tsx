@@ -53,7 +53,7 @@ export function TextField({ label, value, onChange, hint, problem, lines, code, 
 }
 
 interface KeptFieldProps extends Omit<TextFieldProps, 'onChange' | 'onBlur' | 'problem'> {
-  /** Called a moment after the last key, and when the field is left. */
+  /** Called a moment after the last key, and when the field is left. False means that it did not work. */
   onSave(value: string): unknown
 }
 
@@ -76,8 +76,7 @@ export function KeptField({ value, onSave, hint, ...rest }: KeptFieldProps) {
     clearTimeout(timer.current)
     if (text === value || text === sent) return
     setSent(text)
-    await onSave(text)
-    setNote('Saved.')
+    if ((await onSave(text)) !== false) setNote('Saved.')
   }
   const saveNow = useRef(save)
   useEffect(() => {

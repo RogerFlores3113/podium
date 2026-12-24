@@ -9,8 +9,7 @@ import { Guard } from '../../ui/guard'
 import { MenuButton } from '../../ui/menu'
 import { Nothing, Problem } from '../../ui/page'
 import type { LiveChat } from '../live-chat'
-import { useOffers } from '../models'
-import { current, seen } from '../open'
+import { useOnPage } from '../on-page'
 import { asking } from './asking'
 import { ComposerView } from './composer'
 import { Transcript } from './transcript'
@@ -20,25 +19,10 @@ export function ChatView({ chat }: { chat: LiveChat }) {
   const phase = useStore(chat.state, now => now.phase)
   const problem = useStore(chat.state, now => now.problem)
   const target = useQueryValue('m')
-  const { offers, loading } = useOffers()
+  const { offers, loading } = useOnPage(chat)
   const firstRun = useSlot('firstRun')
   const drop = useDrop(chat)
 
-  useEffect(() => {
-    current.set(chat)
-    const leave = chat.attach()
-    return () => {
-      current.set(null)
-      leave()
-    }
-  }, [chat])
-  useEffect(() => chat.composer.settle(offers), [chat, offers])
-  useEffect(() => {
-    const look = () => document.hidden || seen(chat.id)
-    look()
-    document.addEventListener('visibilitychange', look)
-    return () => document.removeEventListener('visibilitychange', look)
-  }, [chat])
   // A message that a search found can be on another branch than the one shown last.
   useEffect(() => {
     if (target && phase === 'ready') show(chat, target)

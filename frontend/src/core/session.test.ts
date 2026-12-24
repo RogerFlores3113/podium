@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { someone } from '../testing/people'
 import { call } from '../api/client'
-import { me } from './settings'
+import { me } from './me'
 import { recall } from './store'
 
 const server = { code: 'right', token: 'fresh', calls: [] as string[] }
@@ -26,7 +26,7 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllGlobals())
 
 /** A window that has just been opened. */
-const opened = async () => ({ ...(await import('./session')), ...(await import('./settings')), ...(await import('../api/client')) })
+const opened = async () => ({ ...(await import('./session')), ...(await import('./me')), ...(await import('../api/client')) })
 
 test('the code in the address signs in and does not stay in the address', async () => {
   history.replaceState(null, '', '/#code=right')
@@ -69,6 +69,20 @@ test('a session refused in the middle of the work leads to the door', async () =
   expect(window.session.get().phase).toBe('out')
   expect(window.me.get()).toBeNull()
   server.token = 'fresh'
+})
+
+test('someone who signs out leaves nothing in this browser, and what they deleted is deleted', async () => {
+  history.replaceState(null, '', '/#code=right')
+  const window = await opened()
+  const { toast } = await import('./toasts')
+  await window.begin()
+  localStorage.setItem('podium.draft.1', '"half a letter"')
+  localStorage.setItem('other', 'stays')
+  toast('Chat deleted.', { onEnd: () => void window.call('POST /chats/delete', { body: { ids: ['1'] } }) })
+  window.signOut()
+  await vi.waitFor(() => expect(server.calls).toContain('/api/chats/delete'))
+  expect(window.session.get().phase).toBe('out')
+  expect(Object.keys(localStorage)).toEqual(['other'])
 })
 
 test('when Podium does not run, the door says so and the session is kept', async () => {

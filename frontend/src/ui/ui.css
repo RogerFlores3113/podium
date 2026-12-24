@@ -481,3 +481,27 @@ select.input {
   border-color: currentcolor;
   color: inherit;
 }
+/* Fields under each other. */
+.form {
+  display: grid;
+  gap: var(--space-4);
+}
+.form + .rows {
+  margin-top: var(--space-5);
+}
+/* What somebody wrote, among the titles of a list. */
+.plain-words {
+  font-weight: 400;
+}
+.cut-block {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.row-words {
+  min-width: 0;
+}
+button.row-link {
+  font: inherit;
+}

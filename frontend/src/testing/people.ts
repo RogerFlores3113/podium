@@ -1,5 +1,5 @@
 import type { Me, UserSettings } from '../api/types'
-import { me } from '../core/settings'
+import { me } from '../core/me'
 
 const SETTINGS: UserSettings = {
   about: '',

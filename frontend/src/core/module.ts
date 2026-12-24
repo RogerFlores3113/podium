@@ -44,6 +44,8 @@ export interface Slots {
   page: { path: string; view: ComponentType<{ params: Record<string, string> }> }
   /** A page in Settings. `words` helps to find it by search. */
   settingsPage: Ordered & { name: string; words?: string; view: ComponentType }
+  /** Lines on a settings page of another module, where that page has room for them: `general`, `appearance`, `tools`. */
+  settingsPart: Ordered & { page: string; view: ComponentType }
   /** Always there, whatever page is open. For dialogs. */
   overlay: { id: string; view: ComponentType }
   /** What the panel beside the chat can show. Opened with openPanel(id, value). */

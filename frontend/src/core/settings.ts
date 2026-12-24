@@ -1,16 +1,8 @@
 import { call, sentence } from '../api/client'
-import type { Me, UserSettings } from '../api/types'
-import { createStore, useStore } from './store'
+import type { UserSettings } from '../api/types'
+import { me } from './me'
+import { useStore } from './store'
 import { toast } from './toasts'
-
-/** Who is here, with their settings. Null until someone is signed in. */
-export const me = createStore<Me | null>(null)
-
-export function useMe(): Me {
-  const now = useStore(me)
-  if (!now) throw new Error('Only shown to someone who is signed in')
-  return now
-}
 
 export const settings = (): UserSettings | undefined => me.get()?.settings
 
@@ -18,25 +10,27 @@ export function useSettings<T>(pick: (settings: UserSettings) => T): T {
   return useStore(me, now => pick(now!.settings))
 }
 
-let saving = Promise.resolve()
+let saving: Promise<unknown> = Promise.resolve()
 
-/** Shown at once and saved right after. When that fails, the old value comes back and a message says why. */
-export async function changeSettings(changes: Partial<UserSettings>): Promise<void> {
+/** Shown at once and saved right after. When that fails, the old value comes back, a message says why, and it answers false. */
+export async function changeSettings(changes: Partial<UserSettings>): Promise<boolean> {
   const before = settings()
-  if (!before) return
+  if (!before) return false
   apply({ ...before, ...changes, ui: { ...before.ui, ...changes.ui } })
   // One after the other, so an older answer never overwrites a newer choice.
   const save = saving.then(async () => {
     try {
       const saved = await call('PATCH /settings', { body: changes })
       if (saving === save) apply(saved)
+      return true
     } catch (error) {
       if (saving === save) apply(before)
       toast(sentence(error), { bad: true })
+      return false
     }
   })
   saving = save
-  await save
+  return save
 }
 
 function apply(changed: UserSettings): void {

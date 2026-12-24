@@ -1,9 +1,10 @@
 import { ApiError, authorize, call, sentence } from '../api/client'
 import { forgetEverything } from '../api/data'
 import type { Welcome } from '../api/types'
-import { me } from './settings'
-import { createStore, recall, remember } from './store'
+import { me } from './me'
+import { createStore, forgetAll, recall, remember } from './store'
 import { onNews, tellTabs } from './tabs'
+import { endToasts } from './toasts'
 
 export type Session =
   | { phase: 'starting' }
@@ -58,8 +59,10 @@ export async function signInAsGuest(): Promise<string> {
 }
 
 export function signOut(): void {
+  endToasts() // some of them still have something to do on the server
   tellTabs({ signedOut: true })
   leave()
+  forgetAll()
 }
 
 async function enter(): Promise<ApiError | null> {

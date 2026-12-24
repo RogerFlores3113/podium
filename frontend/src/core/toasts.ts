@@ -1,4 +1,4 @@
-import { createStore } from './store'
+import { createOwn } from './me'
 
 export interface Toast {
   id: number
@@ -9,7 +9,7 @@ export interface Toast {
   onEnd?(): void
 }
 
-export const toasts = createStore<Toast[]>([])
+export const toasts = createOwn<Toast[]>([])
 const AT_ONCE = 3
 let last = 0
 

@@ -52,6 +52,13 @@ export function recall<T>(name: string): T | undefined {
   }
 }
 
+/** Drafts, choices, the session: everything of Podium in this browser. */
+export function forgetAll(): void {
+  try {
+    for (const name of Object.keys(localStorage)) if (name.startsWith('podium.')) localStorage.removeItem(name)
+  } catch {}
+}
+
 /** `undefined` forgets it. A full or blocked storage is not worth stopping for. */
 export function remember(name: string, value: unknown): void {
   try {

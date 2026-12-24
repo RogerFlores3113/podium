@@ -5,7 +5,7 @@ const themes: Theme[] = [
   { id: 'podium', name: 'Podium', dark: false },
   { id: 'podium-dark', name: 'Podium dark', dark: true },
   { id: 'sunset', name: 'Sunset', dark: false },
-  { id: 'forest', name: 'Forest', dark: false },
+  { id: 'forest', name: 'Forest', dark: true },
   { id: 'ocean', name: 'Ocean', dark: false },
   { id: 'midnight', name: 'Midnight', dark: true },
   { id: 'classic', name: 'Classic', dark: false },

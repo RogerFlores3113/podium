@@ -9,17 +9,23 @@ if (typeof document !== 'undefined') {
     disconnect() {}
   }
   globalThis.PointerEvent ??= class extends MouseEvent {} as typeof PointerEvent
+  globalThis.matchMedia ??= (media: string) => Object.assign(new EventTarget(), { media, matches: false }) as MediaQueryList
   HTMLElement.prototype.showPopover ??= function (this: HTMLElement) {
     this.style.display = 'block'
   }
   HTMLElement.prototype.hidePopover ??= function (this: HTMLElement) {
     this.style.display = 'none'
   }
+  const focused = new WeakMap<HTMLDialogElement, Element | null>()
   HTMLDialogElement.prototype.showModal ??= function (this: HTMLDialogElement) {
+    focused.set(this, document.activeElement)
     this.open = true
+    this.querySelector<HTMLElement>('input, textarea, select, button, a[href]')?.focus()
   }
   HTMLDialogElement.prototype.close ??= function (this: HTMLDialogElement) {
     this.open = false
+    const before = focused.get(this)
+    if (before instanceof HTMLElement) before.focus()
   }
 
   beforeEach(() => {

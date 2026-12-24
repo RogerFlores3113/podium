@@ -5,14 +5,14 @@ import type { Chat } from '../../api/types'
 import { chatItems } from '../../chat/menu'
 import { addressOf } from '../../chat/open'
 import { ago, many } from '../../core/format'
+import { useStaying } from '../../core/leaving'
 import { Link } from '../../core/router'
-import { useStore } from '../../core/store'
 import { toast } from '../../core/toasts'
 import { Button } from '../../ui/button'
 import { Segments } from '../../ui/fields'
 import { MenuButton } from '../../ui/menu'
 import { Nothing, Page, Problem, Rows } from '../../ui/page'
-import { leaving, titleOf } from './actions'
+import { titleOf } from './actions'
 
 type Which = 'open' | 'archived'
 
@@ -33,15 +33,14 @@ function List({ archived }: { archived: boolean }) {
   const { data, error, again } = useData('GET /chats', { archived })
   const [older, setOlder] = useState<{ chats: Chat[]; more: boolean } | null>(null)
   const [selected, setSelected] = useState<ReadonlySet<string>>(new Set())
-  const gone = useStore(leaving)
   const [busy, setBusy] = useState(false)
 
-  const chats = useMemo(() => {
-    const all = [...(data?.pinned ?? []), ...(data?.chats ?? []), ...(older?.chats ?? [])]
+  const all = useMemo(() => {
     const known = new Set<string>()
     // A chat can have moved to the first page while older pages were open.
-    return all.filter(({ id }) => !gone.has(id) && !known.has(id) && known.add(id))
-  }, [data, older, gone])
+    return [...(data?.pinned ?? []), ...(data?.chats ?? []), ...(older?.chats ?? [])].filter(({ id }) => !known.has(id) && known.add(id))
+  }, [data, older])
+  const chats = useStaying(all)!
 
   const more = older ? older.more : data?.more
   const loadMore = async () => {

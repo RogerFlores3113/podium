@@ -7,7 +7,7 @@ export interface Asked {
   path: string
   body: Record<string, any>
 }
-type Reply = unknown | Response | ((asked: Asked) => unknown)
+type Reply = object | null | ((asked: Asked) => unknown)
 
 /** A server that answers what a test tells it to, and remembers what it was asked. */
 export class FakeServer {

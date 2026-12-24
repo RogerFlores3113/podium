@@ -25,7 +25,7 @@ const entries = new Map<string, Entry>()
 
 type Readable = Extract<Route, `GET ${string}`>
 type Values<R extends Route> = Omit<Args<R>, 'signal'>
-type Given<R extends Route> = object extends Values<R> ? [args?: Values<R>] : [args: Values<R> | null]
+type Given<R extends Route> = object extends Values<R> ? [args?: Values<R> | null] : [args: Values<R> | null]
 
 /** What the route answers. `null` instead of the values means: not yet. */
 export function useData<R extends Readable>(route: R, ...[args]: Given<R>): Loaded<Answer<R>> & { again: () => void } {

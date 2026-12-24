@@ -1,7 +1,8 @@
 // Which colours the window has. public/theme.js does the same for the moment before this is loaded.
 import type { Theme } from './module'
 import { slot } from './registry'
-import { me, ui, useUi } from './settings'
+import { me } from './me'
+import { ui, useUi } from './settings'
 import { remember } from './store'
 
 /** With `follows` the computer decides between the two. Otherwise `light` is used all the time, whatever it is. */

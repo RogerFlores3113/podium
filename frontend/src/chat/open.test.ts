@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
-import { me } from '../core/settings'
+import { me } from '../core/me'
 import { signInAs } from '../testing/people'
 import { settled, withServer } from '../testing/server'
 import { answering, chatOf, freshChat, keepWatch, look, onAnswered, preload, seen, unseen } from './open'
