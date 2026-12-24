@@ -113,8 +113,9 @@ PODIUM_PASSWORD='a long one' podium --host 0.0.0.0
 ```
 
 Then open `http://<the address of your computer>:7635` there. If you use a name instead of the address, add it to
-`PODIUM_ALLOWED_HOSTS`. The connection is not encrypted, so do this in a network you trust, for example Tailscale.
-Without https browsers allow neither dictation, nor screenshots, nor notifications.
+`PODIUM_ALLOWED_HOSTS`. Both can also stand in a file `.env` in the folder that `podium where` prints. The connection is
+not encrypted, so do this in a network you trust, for example Tailscale. Without https browsers allow neither dictation,
+nor screenshots, nor notifications.
 
 It also runs in a container, from a clone of this repository:
 
@@ -122,8 +123,8 @@ It also runs in a container, from a clone of this repository:
 PODIUM_PASSWORD='a long one' docker compose up
 ```
 
-Only your own computer reaches it, until you change `127.0.0.1:7635:7635` in `docker-compose.yml` to `7635:7635`. Models
-on the same computer are at `http://host.docker.internal:11434` then. On Linux, Ollama has to be started with
+Only your own computer reaches it, until you change `127.0.0.1:7635:7635` in `docker-compose.yml` to `7635:7635`. From
+inside, Ollama on the same computer is at `http://host.docker.internal:11434`, and on Linux it has to be started with
 `OLLAMA_HOST=0.0.0.0` for that. Tool servers that start with `npx`, `uvx` or `docker` do not run inside.
 
 The settings from the environment that most people need are in [.env.example](.env.example), and all of them in
