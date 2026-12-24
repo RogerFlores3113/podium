@@ -21,6 +21,18 @@ OLLAMA = {
     },
     "/v1/models": {"object": "list", "data": [{"id": "qwen3.8:27b", "object": "model", "owned_by": "library"}]},
 }
+OLLAMA_0_40 = {  # the first one that says here what a model can do
+    "/api/tags": {
+        "models": [
+            {"name": "embeddinggemma:latest", "details": {"family": "gemma3"}, "capabilities": ["embedding"]},
+            {
+                "name": "qwen3.8:27b",
+                "details": {"family": "qwen3"},
+                "capabilities": ["completion", "tools", "thinking"],
+            },
+        ]
+    },
+}
 EMPTY_OLLAMA = {"/api/tags": {"models": []}, "/v1/models": {"object": "list", "data": None}}
 LM_STUDIO = {
     "/api/v1/models": {
@@ -130,6 +142,7 @@ async def test_nothing_is_sent_to_a_provider_or_with_a_key(server, monkeypatch):
     ("answers", "preset", "path", "models"),
     [
         pytest.param(OLLAMA, "ollama", "", 1, id="Ollama"),
+        pytest.param(OLLAMA_0_40, "ollama", "", 1, id="Ollama, whose embedding model does not chat"),
         pytest.param(EMPTY_OLLAMA, "ollama", "", 0, id="Ollama without a model"),
         pytest.param(LM_STUDIO, "lmstudio", "/v1", 1, id="LM Studio, whose embedding model does not chat"),
         pytest.param(OLDER_LM_STUDIO, "lmstudio", "/v1", 1, id="LM Studio before 0.4"),
@@ -141,6 +154,11 @@ async def test_a_runtime_is_recognised_by_its_answer_on_any_port(server, http, a
     play(server, answers)
     expected = Found(preset, PRESETS[preset].name, server.url + path, models=models)
     assert await detect(http, []) == [expected]
+
+
+async def test_abilities_in_a_shape_nobody_knows_do_not_hide_a_runtime(server, http):
+    play(server, {"/api/tags": {"models": [{"name": "odd", "capabilities": 5}]}})
+    assert [found.models for found in await detect(http, [])] == [1]
 
 
 async def test_llama_cpp_is_recognised_while_it_still_loads_its_model(server, http):

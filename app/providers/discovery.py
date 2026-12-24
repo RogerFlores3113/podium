@@ -120,8 +120,14 @@ def _recognise(openai: Any, ollama: Any, lm_studio: Any, older_lm_studio: Any) -
     if models:
         return "lmstudio", sum(model.get("type") in ("llm", "vlm") for model in models)
     if isinstance(ollama, dict) and isinstance(ollama.get("models"), list):
-        return "ollama", len(ollama["models"])
+        return "ollama", sum(_can_chat(model) for model in _entries(ollama, "models"))
     return None
+
+
+def _can_chat(model: dict) -> bool:
+    """Older versions of Ollama do not say what a model can do."""
+    abilities = model.get("capabilities")
+    return "completion" in abilities if isinstance(abilities, list) else True
 
 
 def _entries(answer: Any, name: str) -> list[dict]:
