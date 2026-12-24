@@ -34,10 +34,18 @@ export function match(pattern: string, path: string): Record<string, string> | n
   const params: Record<string, string> = {}
   for (const [index, name] of wanted.entries()) {
     const value = given[index]!
-    if (name.startsWith(':') && value) params[name.slice(1)] = decodeURIComponent(value)
+    if (name.startsWith(':') && value) params[name.slice(1)] = plain(value)
     else if (name !== value) return null
   }
   return params
+}
+
+function plain(value: string): string {
+  try {
+    return decodeURIComponent(value)
+  } catch {
+    return value // someone cut the address in the middle of a letter
+  }
 }
 
 /** A real link: it can be opened in a new tab, copied, and reached with the keyboard. */

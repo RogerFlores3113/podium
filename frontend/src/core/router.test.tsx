@@ -41,3 +41,7 @@ test('a plain click stays in the window, a click with a key held is left to the 
   expect(fireEvent.click(link)).toBe(false)
   expect(location.pathname).toBe('/files')
 })
+
+test('an address that was cut in the middle of a letter is shown as it is, not as an empty window', () => {
+  expect(match('/c/:id', '/c/%E0%A4%A')).toEqual({ id: '%E0%A4%A' })
+})
