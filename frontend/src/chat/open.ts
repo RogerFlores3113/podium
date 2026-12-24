@@ -14,6 +14,7 @@ const KEPT = 12
 const LOOK_MS = 2500
 
 const open = new Map<string, LiveChat>()
+me.subscribe(() => me.get() ?? open.clear()) // the next person must not find them
 
 export function chatOf(id: string): LiveChat {
   const chat = open.get(id) ?? new LiveChat(id, undefined, watcher)
@@ -138,7 +139,6 @@ export function keepWatch(): () => void {
       open.get(news.chat)?.refresh()
       void look()
     }),
-    me.subscribe(() => me.get() ?? open.clear()),
   ]
   return () => stop.forEach(end => end())
 }

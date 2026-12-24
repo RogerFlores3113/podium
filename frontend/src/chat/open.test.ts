@@ -33,6 +33,16 @@ test('there is one new chat for each place, until it has a message', () => {
   expect(freshChat({ project_id: 'p', temporary: false })).toBe(inProject)
 })
 
+test('the next person does not find what the last one had open', () => {
+  const draft = freshChat()
+  draft.composer.write('For my eyes only')
+  const chat = chatOf('a')
+  me.set(null)
+  signInAs()
+  expect(freshChat()).not.toBe(draft)
+  expect(chatOf('a')).not.toBe(chat)
+})
+
 test('only the chats used last are kept, but never one that is on the page', async () => {
   const shown = chatOf('shown')
   shown.attach()
