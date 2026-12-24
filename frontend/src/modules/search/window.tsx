@@ -1,4 +1,4 @@
-import { useState, type KeyboardEvent } from 'react'
+import { useEffect, useRef, useState, type KeyboardEvent } from 'react'
 import { createOwn } from '../../core/me'
 import { useStore } from '../../core/store'
 import { Dialog } from '../../ui/dialog'
@@ -13,14 +13,24 @@ export function SearchWindow() {
 
 function Search({ onClose }: { onClose(): void }) {
   const [text, setText] = useState('')
-  const { groups, searching } = useGroups(text)
+  const { groups, problem, searching } = useGroups(text)
+  /** Enter was pressed for this text before there was an answer to it. */
+  const early = useRef<{ text: string; event: KeyboardEvent } | null>(null)
   const choose = (line: Line, event: KeyboardEvent | null) => {
+    // The lines still belong to an earlier text, so what stands first is not what is meant.
+    if (event && searching) return void (early.current = { text, event })
     onClose()
     if (line.to && (event?.metaKey || event?.ctrlKey)) window.open(line.to, '_blank', 'noopener')
-    else line.run()
+    else setTimeout(line.run) // once the window is gone: until then it keeps the focus, and gets what is written into a message
   }
   const list = useList(groups.flatMap(group => group.lines), choose)
-  const isNothing = !searching && text.trim().length > 1 && groups.length === 1
+  useEffect(() => {
+    if (searching || early.current?.text !== text || !list.active) return
+    const { event } = early.current
+    early.current = null
+    choose(list.active, event)
+  })
+  const isNothing = !searching && !problem && text.trim().length > 1 && groups.length === 1
   return (
     <Dialog title="Search" bare className="search" onClose={onClose}>
       <input
@@ -33,6 +43,7 @@ function Search({ onClose }: { onClose(): void }) {
         {...list.input}
       />
       <div {...list.list} aria-label="Found" className="search-list" aria-busy={searching}>
+        {problem && <p className="menu-title">Chats could not be searched. {problem}</p>}
         {isNothing && <p className="menu-title">No chat has these words.</p>}
         {groups.map(group => (
           <div key={group.name} role="group" aria-label={group.name}>

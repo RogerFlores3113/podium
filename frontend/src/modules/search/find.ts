@@ -1,6 +1,6 @@
 // What the search window shows for a text: chats, messages, what modules find, and what can be done.
 import { useEffect, useState } from 'react'
-import { call } from '../../api/client'
+import { call, sentence } from '../../api/client'
 import { useData } from '../../api/data'
 import type { Chat } from '../../api/types'
 import type { MessageFound } from '../../api/schema'
@@ -33,12 +33,18 @@ const WAIT_MS = 80
 const RECENT = 6
 const PER_GROUP = 6
 
-export function useGroups(text: string): { groups: Group[]; searching: boolean } {
+interface Findings {
+  groups: Group[]
+  /** Why chats could not be searched. */
+  problem: string
+}
+
+export function useGroups(text: string): Findings & { searching: boolean } {
   const wanted = text.trim()
   const { data } = useData('GET /chats')
-  const { found, searching } = useFound(wanted)
-  if (!wanted) return { groups: filled([{ name: 'Recent', lines: (data?.chats ?? []).slice(0, RECENT).map(chatLine) }, { name: 'Actions', lines: actions('') }]), searching: false }
-  return { groups: filled([...found, { name: 'Actions', lines: [...actions(wanted), about(wanted)] }]), searching }
+  const { found, problem, searching } = useFound(wanted)
+  if (!wanted) return { groups: filled([{ name: 'Recent', lines: (data?.chats ?? []).slice(0, RECENT).map(chatLine) }, { name: 'Actions', lines: actions('') }]), problem: '', searching: false }
+  return { groups: filled([...found, { name: 'Actions', lines: [...actions(wanted), about(wanted)] }]), problem, searching }
 }
 
 const filled = (groups: Group[]) => groups.filter(group => group.lines.length)
@@ -94,42 +100,45 @@ function about(text: string): Line {
     run() {
       navigate('/')
       const { composer } = freshChat()
-      composer.write(text, 'all')
+      const written = composer.text() // not sent yet, and nobody said that it may go
+      composer.write(written.trim() ? `${written}\n\n${text}` : text, 'all')
       composer.focus()
     },
   }
 }
 
 /** Asks the server and the modules. What was found before stays until there is something newer. */
-function useFound(text: string): { found: Group[]; searching: boolean } {
-  const [state, setState] = useState<{ text: string; found: Group[] }>({ text: '', found: [] })
+function useFound(text: string): { found: Group[]; problem: string; searching: boolean } {
+  const [state, setState] = useState<Findings & { text: string }>({ text: '', groups: [], problem: '' })
   const isWanted = text.length >= LEAST
   useEffect(() => {
     if (!isWanted) return
     const stop = new AbortController()
     const timer = setTimeout(async () => {
-      const found = await find(text, stop.signal)
-      if (!stop.signal.aborted) setState({ text, found })
+      const findings = await find(text, stop.signal)
+      if (!stop.signal.aborted) setState({ text, ...findings })
     }, WAIT_MS)
     return () => {
       clearTimeout(timer)
       stop.abort()
     }
   }, [text, isWanted])
-  return { found: isWanted ? state.found : [], searching: isWanted && state.text !== text }
+  const searching = isWanted && state.text !== text
+  return { found: isWanted ? state.groups : [], problem: isWanted && !searching ? state.problem : '', searching }
 }
 
-async function find(text: string, signal: AbortSignal): Promise<Group[]> {
+async function find(text: string, signal: AbortSignal): Promise<Findings> {
   const finders = slot('finder').map(async finder => ({
     name: finder.name,
     lines: (await finder.find(text)).slice(0, PER_GROUP).map(({ id, name, note, run }) => ({ id: `found ${id}`, name, note, run })),
   }))
   const server = call('GET /search', { q: text, signal })
+  const problem = server.then(() => '', sentence)
   const all = await Promise.allSettled([
     server.then(({ chats }) => ({ name: 'Chats', lines: chats.map(chatLine) })),
     server.then(({ messages }) => ({ name: 'Messages', lines: messages.map(messageLine) })),
     ...finders,
   ])
   // One that fails must not take the others with it.
-  return filled(all.flatMap(result => (result.status === 'fulfilled' ? [result.value] : [])))
+  return { groups: filled(all.flatMap(result => (result.status === 'fulfilled' ? [result.value] : []))), problem: await problem }
 }
