@@ -63,26 +63,40 @@ export function KeptField({ value, onSave, hint, ...rest }: KeptFieldProps) {
   const [seen, setSeen] = useState(value)
   const [note, setNote] = useState('')
   const [sent, setSent] = useState<string | null>(null)
+  const [saving, setSaving] = useState(0)
   const timer = useRef(0)
 
   // Changed somewhere else, for example in another tab.
   if (value !== seen) {
     setSeen(value)
     setSent(null)
-    if (text === seen) setText(value)
+    // While it saves, a step back means that it did not work. What was written stays.
+    if (text === seen && !saving) setText(value)
   }
 
   const save = async () => {
     clearTimeout(timer.current)
     if (text === value || text === sent) return
     setSent(text)
-    if ((await onSave(text)) !== false) setNote('Saved.')
+    setSaving(now => now + 1)
+    const isSaved = (await onSave(text)) !== false
+    setSaving(now => now - 1)
+    if (isSaved) setNote('Saved.')
+    else setSent(null)
   }
   const saveNow = useRef(save)
   useEffect(() => {
     saveNow.current = save
   })
-  useEffect(() => () => void saveNow.current(), [])
+  // The page or the window is left before the pause is over.
+  useEffect(() => {
+    const leave = () => void saveNow.current()
+    window.addEventListener('pagehide', leave)
+    return () => {
+      window.removeEventListener('pagehide', leave)
+      leave()
+    }
+  }, [])
 
   return (
     <TextField
