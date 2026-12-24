@@ -39,6 +39,7 @@ from app.providers.base import (
     ToolSpec,
     Usage,
     UserTurn,
+    framed,
 )
 from app.providers.http import (
     bearer,
@@ -286,7 +287,7 @@ def _content(blocks: list[Block], sees: bool) -> dict:
             case Image():
                 texts.append("[a picture, which this model cannot see]")
             case Pdf(_, name, text):
-                texts.append(f'<file name="{name}">\n{text}\n</file>')
+                texts.append(framed(name, text))
     return {"content": "\n\n".join(texts)} | ({"images": images} if images else {})
 
 

@@ -22,7 +22,7 @@ from app.auth import Identity
 from app.config import settings
 from app.errors import Problem, invalid, not_found
 from app.models import Chunk, Conversation, File, Project
-from app.providers.base import Block, Image, ModelInfo, Pdf, Text
+from app.providers.base import Block, Image, ModelInfo, Pdf, Text, framed
 from app.runs import tokens
 from app.runtime import Runtime
 from app.services import chunks, embeddings, extract
@@ -443,10 +443,7 @@ def _as_text(file: File, model: ModelInfo, among: int) -> str:
     context = model.context or USUAL_CONTEXT
     room = int(max(context * min(FAIR_SHARE, ALL_FILES / among), min(SMALLEST_SHARE, context / 2 / among)))
     shown = _beginning(text, room)
-    frame, inside = "file", f"{file.name}{shown}".lower()
-    while f"</{frame}" in inside:  # else a text could end it and speak for the person
-        frame += "-text"
-    whole = f'<{frame} name="{file.name}">\n{shown}\n</{frame}>'
+    whole = framed(file.name, shown)
     if len(shown) == len(text):
         return whole
     note = f"The file {file.name} is too long to be shown whole. "

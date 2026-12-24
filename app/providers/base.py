@@ -80,6 +80,14 @@ class Pdf:
 Block = Text | Image | Pdf
 
 
+def framed(name: str, text: str) -> str:
+    """The text of a file, between marks that do not stand in it. Else it could end them and speak for the person."""
+    mark, inside = "file", f"{name}{text}".lower()
+    while f"</{mark}" in inside:
+        mark += "-text"
+    return f'<{mark} name="{name}">\n{text}\n</{mark}>'
+
+
 @dataclass(frozen=True, slots=True)
 class ToolCall:
     id: str

@@ -42,6 +42,7 @@ from app.providers.base import (
     ToolOutcome,
     Usage,
     UserTurn,
+    framed,
 )
 from app.providers.http import (
     drain,
@@ -383,7 +384,7 @@ def _content(blocks: list[Block], sees: bool, reads_pdfs: bool) -> list[dict]:
             case Pdf(data, name) if reads_pdfs:
                 content.append({"type": "document", "title": name, "source": _base64(data, "application/pdf")})
             case Pdf(_, name, text):
-                content.append({"type": "text", "text": f'<file name="{name}">\n{text}\n</file>'})
+                content.append({"type": "text", "text": framed(name, text)})
     return content
 
 

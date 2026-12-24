@@ -41,6 +41,7 @@ from app.providers.base import (
     ToolSpec,
     Usage,
     UserTurn,
+    framed,
 )
 from app.providers.http import (
     bearer,
@@ -463,7 +464,7 @@ class _Conversation:
                 case Pdf() if self.request.model.pdfs and self.profile.pdf:
                     parts.append(self._pdf(block))
                 case Pdf(_, name, text):
-                    parts.append(_text(f'<file name="{name}">\n{text}\n</file>'))
+                    parts.append(_text(framed(name, text)))
         return parts
 
     def _pdf(self, pdf: Pdf) -> dict:

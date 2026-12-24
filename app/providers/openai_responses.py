@@ -39,6 +39,7 @@ from app.providers.base import (
     ToolOutcome,
     Usage,
     UserTurn,
+    framed,
 )
 from app.providers.http import (
     bearer,
@@ -284,7 +285,7 @@ class _Question:
                     url = data_url(data, "application/pdf")
                     parts.append({"type": "input_file", "filename": name, "file_data": url})
                 case Pdf(_, name, text):
-                    parts.append(_text(f'<file name="{name}">\n{text}\n</file>'))
+                    parts.append(_text(framed(name, text)))
         return parts
 
 
