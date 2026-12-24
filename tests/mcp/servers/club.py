@@ -34,7 +34,9 @@ class Desk:
             scopes=params.scopes or [],
             expires_at=time.time() + 60,
             subject=self.person,
-            **params.model_dump(include={"code_challenge", "redirect_uri", "redirect_uri_provided_explicitly"}),
+            **params.model_dump(
+                include={"code_challenge", "redirect_uri", "redirect_uri_provided_explicitly", "resource"}
+            ),
         )
         self.codes[code.code] = code
         return construct_redirect_uri(str(params.redirect_uri), code=code.code, state=params.state)
@@ -63,7 +65,7 @@ class Desk:
 
     def _tokens(self, client, grant) -> OAuthToken:
         access, refresh = f"access-{secrets.token_hex(8)}", f"refresh-{secrets.token_hex(8)}"
-        about = {"client_id": client.client_id, "scopes": grant.scopes, "subject": grant.subject}
+        about = {"client_id": client.client_id, **grant.model_dump(include={"scopes", "subject", "resource"})}
         self.access[access] = AccessToken(token=access, **about)
         self.refresh[refresh] = RefreshToken(token=refresh, **about)
         return OAuthToken(access_token=access, refresh_token=refresh, expires_in=3600)
@@ -74,6 +76,7 @@ def build(address: str, desk: Desk, takes_new_apps: bool = True) -> MCPServer:
     auth = AuthSettings(
         issuer_url=address,
         resource_server_url=f"{address}/mcp",
+        validate_token_resource=True,
         client_registration_options=ClientRegistrationOptions(enabled=takes_new_apps),
         revocation_options=RevocationOptions(enabled=True),
     )
