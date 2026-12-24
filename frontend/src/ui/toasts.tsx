@@ -28,7 +28,7 @@ export function Toasts() {
 function Item({ item }: { item: Toast }) {
   const [held, setHeld] = useState(false)
   useEffect(() => {
-    if (held) return
+    if (held || item.stays) return
     const timer = setTimeout(() => dismiss(item.id), item.bad || item.action ? LONG_MS : SHORT_MS)
     return () => clearTimeout(timer)
   }, [held, item])

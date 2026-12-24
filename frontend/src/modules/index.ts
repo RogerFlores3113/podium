@@ -20,6 +20,7 @@ import { shareModule } from './share'
 import { shortcutsModule } from './shortcuts'
 import { skillsModule } from './skills'
 import { toolsModule } from './tools'
+import { voiceModule } from './voice'
 import { webModule } from './web'
 import { windowModule } from './window'
 
@@ -45,6 +46,7 @@ export const builtIn: Module[] = [
   quoteModule,
   compareModule,
   diagramsModule,
+  voiceModule,
   pythonModule,
   shortcutsModule,
   dataModule,

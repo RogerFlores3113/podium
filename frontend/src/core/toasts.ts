@@ -5,6 +5,8 @@ export interface Toast {
   text: string
   bad: boolean
   action?: { name: string; run(): void }
+  /** It stays until somebody closes it, or `dismiss` does. */
+  stays?: boolean
   /** Called once when it leaves without its action being used. */
   onEnd?(): void
 }
@@ -14,7 +16,7 @@ const AT_ONCE = 3
 let last = 0
 
 /** A short message in the corner. It goes away by itself. */
-export function toast(text: string, more: Partial<Pick<Toast, 'bad' | 'action' | 'onEnd'>> = {}): number {
+export function toast(text: string, more: Partial<Omit<Toast, 'id' | 'text'>> = {}): number {
   const id = ++last
   toasts.set(now => [...now, { id, text, bad: false, ...more }])
   for (const old of toasts.get().slice(0, -AT_ONCE)) dismiss(old.id)
