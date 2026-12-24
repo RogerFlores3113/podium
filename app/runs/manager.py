@@ -271,21 +271,29 @@ class Run:
     async def _save_now_and_then(self) -> None:
         while True:
             await asyncio.sleep(SAVE_SECONDS)
-            await self._save()
+            try:
+                await self._save()
+            except Exception:
+                logger.exception("A reply could not be saved yet")
 
     async def _save(self) -> None:
-        changed = [reply.message for reply in self.replies if reply.dirty]
+        changed = [reply for reply in self.replies if reply.dirty]
         if not changed:
             return
-        for reply in self.replies:
+        for reply in changed:
             reply.dirty = False
-        async with self.runtime.db.write() as session:
-            for message in changed:
-                message.content = plain_text(message.parts)
-                values = {name: getattr(message, name) for name in _MADE}
-                await session.execute(update(Message).where(Message.id == message.id).values(values))
-            touched = update(Conversation).where(Conversation.id == self.chat.id).values(updated_at=now())
-            await session.execute(touched)
+        try:
+            async with self.runtime.db.write() as session:
+                for message in (reply.message for reply in changed):
+                    message.content = plain_text(message.parts)
+                    values = {name: getattr(message, name) for name in _MADE}
+                    await session.execute(update(Message).where(Message.id == message.id).values(values))
+                touched = update(Conversation).where(Conversation.id == self.chat.id).values(updated_at=now())
+                await session.execute(touched)
+        except BaseException:  # cut off as well, when the run ends in the middle of a save
+            for reply in changed:
+                reply.dirty = True
+            raise
 
 
 _MADE = ("parts", "content", "status", "usage", "error", "replay", "finished_at")

@@ -230,6 +230,41 @@ async def test_a_reply_that_grows_is_saved_on_the_way(chat, model, monkeypatch):
     await follow(run)
 
 
+async def test_a_finished_reply_is_saved_when_the_save_on_the_way_is_cut_off(chat, model, runtime, monkeypatch):
+    monkeypatch.setattr("app.runs.manager.SAVE_SECONDS", 0.02)
+    model.will(TextDelta("first"), Done("stop"))
+    model.will(TextDelta("second"), 0.3, Done("stop"))
+    run = await chat.start("Hi", replies=2)
+    replies = [reply.message for reply in run.replies]
+    while all(reply.status == "running" for reply in replies):
+        await asyncio.sleep(0)
+    async with runtime.db.write():  # the regular save waits for its turn until the run is over
+        while any(reply.status == "running" for reply in replies):
+            await asyncio.sleep(0.001)
+    await runtime.runs.wait(run)
+    saved = {(message.status, message.content) for message in (await chat.saved())[1:]}
+    assert saved == {("complete", "first"), ("complete", "second")}
+
+
+async def test_a_save_that_fails_is_tried_again(chat, model, runtime, monkeypatch, caplog):
+    monkeypatch.setattr("app.runs.manager.SAVE_SECONDS", 0.02)
+    model.will(TextDelta("Hello"), 0.3, Done("stop"))
+    run = await chat.start("Hi")
+    write, failures = runtime.db.write, iter([OSError("disk full")])
+
+    def failing_once():
+        if failure := next(failures, None):
+            raise failure
+        return write()
+
+    monkeypatch.setattr(runtime.db, "write", failing_once)
+    while (await chat.saved())[-1].content != "Hello":
+        await asyncio.sleep(0.01)
+    assert run.replies[0].message.status == "running"
+    assert "disk full" in caplog.text
+    await runtime.runs.wait(run)
+
+
 async def test_after_a_crash_unfinished_replies_are_marked_as_cut_off(chat, model, runtime):
     await chat.say("Hi")
     async with runtime.db.write() as session:
