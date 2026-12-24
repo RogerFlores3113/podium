@@ -16,6 +16,20 @@ export interface Recording {
 /** The browser asks the person first, unless they have answered before. */
 export async function record(): Promise<Recording> {
   const stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1 } })
+  try {
+    return listenTo(stream)
+  } catch (error) {
+    letGo(stream)
+    throw error
+  }
+}
+
+/** Else the browser goes on to say that it listens, and it does. */
+function letGo(stream: MediaStream): void {
+  for (const track of stream.getTracks()) track.stop()
+}
+
+function listenTo(stream: MediaStream): Recording {
   const recorder = new MediaRecorder(stream, { audioBitsPerSecond: BITS_PER_SECOND })
   const context = new AudioContext()
   const ear = context.createAnalyser()
@@ -26,9 +40,9 @@ export async function record(): Promise<Recording> {
   recorder.addEventListener('dataavailable', ({ data }) => pieces.push(data))
   const whole = new Promise<Blob>(done => {
     recorder.addEventListener('stop', () => {
-      for (const track of stream.getTracks()) track.stop() // else the browser goes on to say that it listens
+      letGo(stream)
       void context.close()
-      done(new Blob(pieces, { type: recorder.mimeType }))
+      done(new Blob(pieces, { type: recorder.mimeType || pieces[0]?.type })) // it may not know its own any more once it has ended
     })
   })
   recorder.start()

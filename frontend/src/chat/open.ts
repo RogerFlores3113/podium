@@ -4,7 +4,7 @@ import { changed } from '../api/data'
 import type { Message } from '../api/types'
 import { newId } from '../core/ids'
 import { createOwn, me } from '../core/me'
-import type { ChatState } from '../core/module'
+import type { ChatState, OpenChat } from '../core/module'
 import { navigate } from '../core/router'
 import { createKept, remember, remembered } from '../core/store'
 import { onNews } from '../core/tabs'
@@ -21,6 +21,7 @@ me.subscribe(() => {
   if (me.get()) return
   for (const { composer } of open.values()) composer.keep() // now, and not after everything else was cleared
   open.clear() // the next person must not find them
+  held.clear()
 })
 
 export function chatOf(id: string): LiveChat {
@@ -63,12 +64,20 @@ export const current = createOwn<LiveChat | null>(null)
 
 export const addressOf = (id: string): string => `/c/${id}`
 
+const held = new Set<OpenChat>()
+
+/** It stays open although nobody looks at it, until the returned function is called: something is still on its way into its message box. */
+export function hold(chat: OpenChat): () => void {
+  held.add(chat)
+  return () => void held.delete(chat)
+}
+
 function keep(chat: LiveChat): LiveChat {
   open.delete(chat.id)
   open.set(chat.id, chat)
   for (const old of open.values()) {
     if (open.size <= KEPT) break
-    if (old !== chat && old.isIdle) open.delete(old.id)
+    if (old !== chat && old.isIdle && !held.has(old)) open.delete(old.id)
   }
   return chat
 }

@@ -19,7 +19,8 @@ for (const [where, local, name, mime] of [
     await page.getByRole('button', { name: 'Dictate' }).click()
     const line = page.getByRole('group', { name: 'Dictation' })
     await expect(line.getByRole('button', { name: 'Done' })).toBeFocused()
-    await expect.poll(() => line.locator('.wave i').last().evaluate(bar => Number(getComputedStyle(bar).scale.split(' ')[1]))).toBeGreaterThan(0.1)
+    const loudest = () => line.locator('.wave i').evaluateAll(bars => Math.max(...bars.map(bar => Number(getComputedStyle(bar).scale.split(' ')[1]))))
+    await expect.poll(loudest).toBeGreaterThan(0.1)
     expect(await findings(page)).toEqual([])
     await page.waitForTimeout(1000)
     await page.keyboard.press('Enter')
@@ -31,5 +32,25 @@ for (const [where, local, name, mime] of [
     expect(media.at(-1)).toMatchObject({ model: 'listen-1', file: [name, mime, expect.any(Number)] })
     const [, , size] = media.at(-1)!.file as [string, string, number]
     expect(size).toBeGreaterThan(local ? 32_000 : 2_000)
+  })
+}
+
+for (const [name, fails, place] of [['Done', 0, 0.5], ['Try again', 1, 0.5], ['Try again', 1, 0.1]] as const) {
+  test(`a double click on "${name}", ${place} of the way in, does not throw the words away`, async ({ page }) => {
+    let asked = 0
+    await page.route('**/api/dictation', async route => {
+      if (asked++ < fails) return route.abort()
+      await page.waitForTimeout(600)
+      await route.continue()
+    })
+    await page.goto('/')
+    await page.getByRole('button', { name: 'Dictate' }).click()
+    const line = page.getByRole('group', { name: 'Dictation' })
+    await expect(line.getByRole('button', { name: 'Done' })).toBeFocused()
+    await page.waitForTimeout(500)
+    if (fails) await page.keyboard.press('Enter')
+    const { x, y, width, height } = (await line.getByRole('button', { name }).boundingBox())!
+    await page.mouse.click(x + width * place, y + height / 2, { clickCount: 2, delay: 80 })
+    await expect(messageBox(page)).toHaveValue(SAID)
   })
 }

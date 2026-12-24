@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState, type KeyboardEvent } from 'react'
+import { useEffect, useRef, useState } from 'react'
+import { isComposing } from '../../core/keys'
 import { useStore } from '../../core/store'
 import { Button } from '../../ui/button'
 import type { Dictation } from './dictation'
@@ -11,11 +12,19 @@ export function Line({ dictation }: { dictation: Dictation }) {
   const phase = useStore(dictation.phase)
   const isListening = phase.name === 'listening'
   const isFailed = phase.name === 'failed'
-  const pressed = (event: KeyboardEvent) => {
-    if (event.key !== 'Escape' || !isListening) return
-    event.preventDefault() // else it would stop the reply as well
-    dictation.finish()
-  }
+  const canEnd = isListening || phase.name === 'starting'
+  useEffect(() => dictation.shown(), [dictation])
+  // Wherever the focus is: with the microphone on, Esc means that and not the reply that is being written.
+  useEffect(() => {
+    if (!canEnd) return
+    const pressed = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape' || event.defaultPrevented || isComposing(event) || document.querySelector('dialog[open]')) return
+      event.preventDefault()
+      dictation.finish()
+    }
+    document.addEventListener('keydown', pressed)
+    return () => document.removeEventListener('keydown', pressed)
+  }, [dictation, canEnd])
   return (
     <div className="dictation" role="group" aria-label="Dictation">
       {isListening && <Wave level={phase.level} />}
@@ -24,17 +33,13 @@ export function Line({ dictation }: { dictation: Dictation }) {
       </p>
       {isListening && <Clock since={phase.since} />}
       <div>
-        <Button small onKeyDown={pressed} onClick={() => dictation.cancel()}>
+        <Button small onClick={() => dictation.cancel()}>
           {isFailed ? 'Discard' : 'Cancel'}
         </Button>
-        {isListening && (
-          <Button small kind="primary" autoFocus onKeyDown={pressed} onClick={() => dictation.finish()}>
-            Done
-          </Button>
-        )}
-        {isFailed && (
-          <Button small kind="primary" onClick={() => void dictation.write()}>
-            Try again
+        {/* It stays while the words are on their way. Else the second click of a double click would hit "Cancel". */}
+        {phase.name !== 'starting' && (
+          <Button small kind="primary" autoFocus={isListening} busy={phase.name === 'writing'} onClick={() => dictation.goOn()}>
+            {isFailed || (phase.name === 'writing' && phase.again) ? 'Try again' : 'Done'}
           </Button>
         )}
       </div>

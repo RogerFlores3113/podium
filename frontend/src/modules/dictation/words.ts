@@ -7,7 +7,7 @@ import { asWav } from './record'
 /** Models that did not take what this browser records, as long as the window is open. */
 const wantsWav = new Set<string>()
 
-/** What was said. Empty when nobody spoke. */
+/** What was said. Empty when nobody spoke. A recording that this browser cannot turn into WAV goes out as it is. */
 export async function wordsIn(sound: Blob, signal: AbortSignal): Promise<string> {
   if (!sound.size) return ''
   const model = settings()?.transcription_model
@@ -15,19 +15,21 @@ export async function wordsIn(sound: Blob, signal: AbortSignal): Promise<string>
   if (!model) return send(sound) // the server says what is missing
   const connection = (await dataOf('GET /connections')).find(({ id }) => id === model.connection_id)
   // Programs on this computer read nothing but WAV. Over the internet it would take ten times as long.
-  if (connection?.local || wantsWav.has(keyOf(model))) return send(await asWav(sound))
+  if (connection?.local || wantsWav.has(keyOf(model))) return send(await asWav(sound).catch(() => sound))
   try {
     return await send(sound)
   } catch (error) {
     if (!(error instanceof ApiError) || error.kind !== 'invalid_request') throw error
-    const words = await send(await asWav(sound))
+    const wav = await asWav(sound).catch(() => Promise.reject(error)) // what the provider said tells more
+    const words = await send(wav)
     wantsWav.add(keyOf(model))
     return words
   }
 }
 
-const NO_SPACE_AFTER = /[\s([{<"'“‘«„/\-\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}、。，！？]$/u
-const NO_SPACE_BEFORE = /^[\s)\]}>"'”’».,;:!?…/\-\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}、。，！？]/u
+// Straight quotes look the same at both ends, so what stands beside them tells which one it is.
+const NO_SPACE_AFTER = /([\s([{<“‘«„/\-\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}、。，！？]|(^|[\s([{<])["'])$/u
+const NO_SPACE_BEFORE = /^([\s)\]}>”’».,;:!?…/\-\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}、。，！？]|["']([\s)\]}>.,;:!?…]|$))/u
 
 /** With a space to the words around it, where one is missing. */
 export function fitted(words: string, before: string, after: string): string {

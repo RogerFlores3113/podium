@@ -49,7 +49,7 @@ export function ComposerView({ chat }: { chat: LiveChat }) {
       if (blank) return // then the keys belong to a tool that asks
       composer.send('now')
     } else if (event.shiftKey || event.metaKey || event.ctrlKey || !enterSends || isTouch()) return
-    else composer.send()
+    else if (!event.repeat) composer.send() // held down on a button that handed the focus over to here, it would send too early
     event.preventDefault()
   }
 
