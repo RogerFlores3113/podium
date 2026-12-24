@@ -20,14 +20,23 @@ export async function readyToSend(file: File): Promise<File> {
     const size = sizeToSend(picture.width, picture.height, file.size) ?? (isKnown ? null : picture)
     if (!size) return file
     const canvas = Object.assign(document.createElement('canvas'), { width: size.width, height: size.height })
-    canvas.getContext('2d')!.drawImage(picture, 0, 0, size.width, size.height)
+    const pen = canvas.getContext('2d')!
+    pen.drawImage(picture, 0, 0, size.width, size.height)
     // Sharp letters suffer in a JPEG, so a screenshot stays a PNG as long as that is light enough.
     const exact = file.type === 'image/png' ? await encoded(canvas, 'image/png') : null
-    const copy = exact && exact.size <= HEAVIEST ? exact : await encoded(canvas, 'image/jpeg')
+    const copy = exact && exact.size <= HEAVIEST ? exact : await asPhoto(canvas, pen)
     return copy ? new File([copy], nameFor(file.name, copy.type), { type: copy.type }) : file
   } finally {
     picture.close()
   }
+}
+
+/** A JPEG has no see-through places. Without something behind them they turn black, and black letters on them are gone. */
+function asPhoto(canvas: HTMLCanvasElement, pen: CanvasRenderingContext2D): Promise<Blob | null> {
+  pen.globalCompositeOperation = 'destination-over'
+  pen.fillStyle = 'white'
+  pen.fillRect(0, 0, canvas.width, canvas.height)
+  return encoded(canvas, 'image/jpeg')
 }
 
 const encoded = (canvas: HTMLCanvasElement, type: string) => new Promise<Blob | null>(resolve => canvas.toBlob(resolve, type, QUALITY))

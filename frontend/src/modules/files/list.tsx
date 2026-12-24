@@ -45,7 +45,7 @@ export function FileList({ project, nothing }: { project: string | null; nothing
           key={file.id}
           item
           title={
-            <button type="button" className="row-link cut" onClick={() => openPanel('file', file.id)}>
+            <button type="button" className="row-link cut-block" onClick={() => openPanel('file', file.id)}>
               {file.name}
             </button>
           }
@@ -72,7 +72,7 @@ function Note({ file }: { file: FileOut }) {
 
 function Coming({ file: { name, progress, problem, stop } }: { file: Arriving }) {
   return (
-    <Row item title={<span className="cut">{name}</span>} note={problem ? <span className="bad">{problem}</span> : wayOf(progress)}>
+    <Row item title={<span className="cut-block">{name}</span>} note={problem ? <span className="bad">{problem}</span> : wayOf(progress)}>
       <IconButton small icon="close" label={problem ? `Remove ${name}` : `Stop adding ${name}`} onClick={stop} />
     </Row>
   )

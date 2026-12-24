@@ -7,6 +7,9 @@
   flex-direction: column;
   min-height: 0;
 }
+.files-place .row-link {
+  max-width: 100%;
+}
 .passages {
   display: grid;
   gap: var(--space-3);

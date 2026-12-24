@@ -26,10 +26,11 @@ export function FileViewer({ value }: { value: unknown }) {
     const timer = setInterval(again, LOOK_MS)
     return () => clearInterval(timer)
   }, [isReading, again])
-  if (file) return <Viewer key={file.id} file={file} />
+  const isGone = error?.status === 404 // deleted in another window, while this one still has it
+  if (file && !isGone) return <Viewer key={file.id} file={file} />
   return (
     <>
-      <PanelHead title="File" />
+      <PanelHead title={file?.name ?? 'File'} />
       <div className="panel-body">{error && <Problem error={error} again={again} />}</div>
     </>
   )

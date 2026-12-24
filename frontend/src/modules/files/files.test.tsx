@@ -1,5 +1,6 @@
 import { act, fireEvent, screen, within } from '@testing-library/react'
 import { afterEach, expect, test, vi } from 'vitest'
+import { changed } from '../../api/data'
 import type { FileOut } from '../../api/schema'
 import type { Project } from '../../api/types'
 import { panel } from '../../core/layout'
@@ -202,4 +203,18 @@ test('without the module nothing takes files, and a stray one does not replace t
   expect(screen.queryByRole('link', { name: 'Files' })).toBeNull()
   expect(fireEvent.drop(screen.getByRole('textbox', { name: 'Message' }), { dataTransfer: transfer({ files: [text('a.txt')] }) })).toBe(false)
   expect(screen.queryByRole('list', { name: 'Goes along with the message' })).toBeNull()
+})
+
+test('a file that was deleted elsewhere while it is shown says so', async () => {
+  window.server.on('GET /files', [fileOut({ kind: 'image', name: 'cat.png' })]).on('GET /files/{file_id}', fileOut({ kind: 'image', name: 'cat.png' }))
+  const user = await window.visit('/files')
+  await user.click(screen.getByRole('button', { name: 'cat.png' }))
+  expect(await screen.findByRole('img', { name: 'cat.png' })).toBeTruthy()
+  window.server.on('GET /files/{file_id}', () => refusal(404, 'not_found', 'This file does not exist any more.')).on('GET /files', [])
+  await act(async () => {
+    changed('/files')
+    await settled()
+  })
+  expect(screen.getByText('This file does not exist any more.')).toBeTruthy()
+  expect(screen.queryByRole('img', { name: 'cat.png' })).toBeNull()
 })

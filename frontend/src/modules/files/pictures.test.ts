@@ -11,11 +11,17 @@ function browser({ width, height, writes }: { width: number; height: number; wri
   const picture = { width, height, close: vi.fn() }
   vi.stubGlobal('createImageBitmap', async () => picture)
   const drawn: number[][] = []
-  vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue({ drawImage: (...values: number[]) => drawn.push(values.slice(1)) } as never)
+  const filled: unknown[][] = []
+  const pen = {
+    fillStyle: '',
+    drawImage: (...values: number[]) => drawn.push(values.slice(1)),
+    fillRect: (...values: number[]) => filled.push([pen.fillStyle, ...values]),
+  }
+  vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(pen as never)
   vi.spyOn(HTMLCanvasElement.prototype, 'toBlob').mockImplementation(function (done, type) {
     done(new Blob([new Uint8Array(writes[type!]!)], { type }))
   })
-  return { picture, drawn }
+  return { picture, drawn, filled }
 }
 const file = (name: string, type: string, size: number) => new File([new Uint8Array(size)], name, { type })
 
@@ -59,4 +65,17 @@ test('what this browser cannot read, and what is no photo, goes as it is', async
   expect(await readyToSend(broken)).toBe(broken)
   const moving = file('cat.gif', 'image/gif', 9_000_000)
   expect(await readyToSend(moving)).toBe(moving)
+})
+
+test('what one could see through is white in a JPEG, and not black', async () => {
+  const { drawn, filled } = browser({ width: 2000, height: 1000, writes: { 'image/webp': 1, 'image/jpeg': 700_000 } })
+  await readyToSend(file('logo.webp', 'image/webp', 6_000_000))
+  expect(filled).toEqual([['white', 0, 0, 2000, 1000]])
+  expect(drawn).toHaveLength(1)
+})
+
+test('a PNG that stays one keeps what one can see through', async () => {
+  const { filled } = browser({ width: 5120, height: 2880, writes: { 'image/png': 1_500_000 } })
+  await readyToSend(file('logo.png', 'image/png', 5_000_000))
+  expect(filled).toEqual([])
 })
