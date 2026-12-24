@@ -267,9 +267,14 @@ async function loaded(more: Partial<Message> = {}, run_id: string | null = null)
 }
 
 test('a chat opens with its branch, its model and its options', async () => {
-  const live = await loaded()
+  const live = await loaded({ model: null }) // its model is not known any more
   expect(live.state.get()).toMatchObject({ phase: 'ready', leaf: 'a2', run: null })
   expect(live.composer.state.get()).toMatchObject({ models: [{ model: { model_id: 'big-1' }, effort: 'low' }], options: { web: true, memory: true } })
+})
+
+test('a chat goes on with the model of the reply it goes on from', async () => {
+  const live = await loaded({ model: { connection_id: 'conn', connection: 'Test', id: 'fast-1', name: 'Fast 1', effort: 'high' } })
+  expect(live.composer.state.get().models).toEqual([{ model: MODEL, effort: 'high' }])
 })
 
 test('loading again keeps finished messages as they are, so nothing is drawn again', async () => {

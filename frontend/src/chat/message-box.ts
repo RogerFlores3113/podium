@@ -5,7 +5,7 @@ import { createStore, recall, remember, type Store } from '../core/store'
 import { toast } from '../core/toasts'
 import { bytes } from '../core/format'
 import { dropFiles, fileAddress } from './files'
-import { firstChoice, keyOf, lastChoice, type Offer } from './models'
+import { choiceOf, firstChoice, keyOf, lastChoice, type Offer } from './models'
 
 /** Stands for the id of a chat that has none yet. */
 export const NEW = 'new'
@@ -46,7 +46,7 @@ export class MessageBox implements Composer {
 
   /** Takes over how the chat was set, once, and lets go of models that are not there any more. */
   settle(offers: Offer[]): void {
-    const { chat } = this.chat.state.get()
+    const { chat, leaf, messages } = this.chat.state.get()
     if (chat && !this.#isSettled) {
       this.#isSettled = true
       this.state.set(now => ({ ...now, options: { ...now.options, ...(chat.settings.options as Partial<Options>) } }))
@@ -56,7 +56,8 @@ export class MessageBox implements Composer {
     const known = new Set(offers.map(offer => offer.key))
     const left = models.filter(choice => known.has(keyOf(choice.model)))
     if (left.length && left.length === models.length) return
-    const first = firstChoice(offers, chat?.settings)
+    const last = leaf ? messages.get(leaf) : undefined
+    const first = (last && choiceOf(last, offers)) ?? firstChoice(offers, chat?.settings)
     this.state.set(now => ({ ...now, models: left.length ? left : first ? [first] : [] }))
   }
 

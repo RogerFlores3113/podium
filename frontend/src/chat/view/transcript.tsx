@@ -46,7 +46,10 @@ export function Transcript({ chat, target }: { chat: OpenChat; target: string | 
     steering.current = steer
     const place = places.get(chat)
     const row = rowOf(box, place?.id)
+    // Replies side by side are read from their top: at the end there may be only one of them.
+    const beside = column.querySelector<HTMLElement>(':scope > [data-turn]:last-child')
     if (row) steer.stay(box.scrollTop + topOf(box, row) - place!.offset)
+    else if (beside) steer.stay(box.scrollTop + topOf(box, beside))
     else steer.toEnd()
     return () => {
       steer.stop()
@@ -113,7 +116,7 @@ const PairView = memo(function PairView({ chat, question, reply, isAsked }: { ch
     </Guard>
   )
   return (
-    <section className={isAsked ? 'pair asked' : 'pair'}>
+    <section className={isAsked ? 'pair asked' : 'pair'} data-turn={fill?.id}>
       {question && (
         <Guard fallback={broken}>
           <Question chat={chat} id={question} />
