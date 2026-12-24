@@ -4,6 +4,7 @@ import { asking, Asking, decide } from '../../chat/view/asking'
 import { Pieces } from '../../chat/view/composer'
 import { parts } from '../../chat/view/parts'
 import { WaitingList } from '../../chat/view/waiting'
+import type { Message } from '../../api/types'
 import type { Module } from '../../core/module'
 import { AllChats } from './all'
 import { archive, branch, changeChat, copyLast, copyMessage, remove, rename, startNew } from './actions'
@@ -17,6 +18,8 @@ const canDecide = () => {
   const chat = current.get()
   return Boolean(chat && asking(chat.state.get()) && chat.composer.state.get().blank)
 }
+/** One that failed has the same button next to the reason. */
+const isWhole = ({ status }: Message) => status !== 'error' && status !== 'interrupted'
 const isReplying = () => Boolean(current.get()?.state.get().run)
 
 export const chatsModule: Module = {
@@ -55,7 +58,7 @@ export const chatsModule: Module = {
     messageAction: [
       { id: 'copy', name: 'Copy', icon: 'copy', on: 'both', order: 10, run: copyMessage },
       { id: 'edit', name: 'Edit', icon: 'edit', on: 'question', order: 20, run: (message, chat) => chat.startEditing(message.id) },
-      { id: 'again', name: 'Try again', icon: 'retry', on: 'reply', order: 20, run: (message, chat) => chat.again(message.id) },
+      { id: 'again', name: 'Try again', icon: 'retry', on: 'reply', order: 20, when: isWhole, run: (message, chat) => chat.again(message.id) },
       { id: 'branch', name: 'Continue from here in a new chat', on: 'both', order: 90, run: branch },
     ],
     messageNote: [{ id: 'model', view: ReplyNote, order: 10 }],

@@ -59,6 +59,10 @@ function Edit({ chat, editing }: { chat: OpenChat; editing: Editing }) {
     box.focus()
     box.setSelectionRange(box.value.length, box.value.length)
   }, [])
+  const leave = () => {
+    chat.startEditing(null)
+    chat.composer.focus()
+  }
   const send = () => {
     const text = field.current!.value.trim()
     const pieces = editing.parts.filter(part => part.type !== 'text')
@@ -67,7 +71,7 @@ function Edit({ chat, editing }: { chat: OpenChat; editing: Editing }) {
   const pressed = (event: KeyboardEvent) => {
     if (isComposing(event.nativeEvent)) return
     const wanted = event.metaKey || event.ctrlKey || (enterSends && !event.shiftKey && !matchMedia('(pointer: coarse)').matches)
-    if (event.key === 'Escape') chat.startEditing(null)
+    if (event.key === 'Escape') leave()
     else if (event.key === 'Enter' && wanted) send()
     else return
     event.preventDefault()
@@ -84,7 +88,7 @@ function Edit({ chat, editing }: { chat: OpenChat; editing: Editing }) {
         onKeyDown={pressed}
       />
       <div className="edit-end">
-        <Button small onClick={() => chat.startEditing(null)}>
+        <Button small onClick={leave}>
           Cancel
         </Button>
         <Button small kind="primary" onClick={send}>

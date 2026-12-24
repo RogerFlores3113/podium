@@ -12,7 +12,8 @@ import { Guard } from '../../ui/guard'
 import { Icon } from '../../ui/icon'
 import { MenuButton } from '../../ui/menu'
 import type { LiveChat } from '../live-chat'
-import { takeIn } from './intake'
+import { shownPairs } from '../tree'
+import { takeIn, useStrayTyping } from './intake'
 import { Slash, useSlash } from './slash'
 
 const isTouch = () => matchMedia('(pointer: coarse)').matches
@@ -31,6 +32,7 @@ export function ComposerView({ chat }: { chat: LiveChat }) {
   const buttons = useSlot('composerButton')
   const adds = useSlot('addMenu')
   const slash = useSlash(composer)
+  useStrayTyping(composer)
 
   useLayoutEffect(() => {
     const box = field.current!
@@ -41,7 +43,10 @@ export function ComposerView({ chat }: { chat: LiveChat }) {
   }, [composer])
 
   const pressed = (event: KeyboardEvent<HTMLTextAreaElement>) => {
-    if (isComposing(event.nativeEvent) || slash.onKeyDown(event) || event.key !== 'Enter' || event.altKey) return
+    if (isComposing(event.nativeEvent) || slash.onKeyDown(event) || event.altKey) return
+    if (event.key === 'ArrowUp' && blank && !isReplying) return changeLast(chat, event)
+    if (event.key === 'PageUp' || event.key === 'PageDown') return turnPage(event)
+    if (event.key !== 'Enter') return
     const now = command('sendNow')
     if (now && keysFor(now).some(keys => matches(keys, event.nativeEvent))) {
       if (blank) return // then the keys belong to a tool that asks
@@ -104,6 +109,23 @@ export function ComposerView({ chat }: { chat: LiveChat }) {
       </div>
     </div>
   )
+}
+
+/** Up, in an empty box: the message sent last is opened for changes. */
+function changeLast(chat: LiveChat, event: KeyboardEvent): void {
+  const last = shownPairs(chat.state.get()).at(-1)?.question
+  if (!last) return
+  event.preventDefault()
+  chat.startEditing(last)
+}
+
+/** A short text has no pages of its own, so the keys turn those of the chat. */
+function turnPage(event: KeyboardEvent<HTMLTextAreaElement>): void {
+  const { currentTarget: field, key } = event
+  const pages = field.closest('.chat')?.querySelector('.transcript-scroll')
+  if (!pages || field.scrollHeight > field.clientHeight + 1) return
+  event.preventDefault()
+  pages.scrollBy({ top: (key === 'PageUp' ? -0.9 : 0.9) * pages.clientHeight })
 }
 
 /** How far an upload is. When all of it is out, Podium still has to look into it. */
