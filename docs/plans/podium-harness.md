@@ -163,13 +163,14 @@ one task per server that connects, reconnects and never lets a broken server hol
 - Changed: once a chat holds texts from elsewhere (a page, a file, an answer of a tool), reading a
   page at an unknown address and saving a memory ask as well, although their rule allows them. A
   text can give the model orders, and these two could carry words out or into every later chat.
-- When tool definitions take more than about 5% of the model's context, the model gets a tool to
-  find them instead of all of them.
+- When the definitions of MCP tools take more than 12,000 tokens (changed: the same for every model,
+  because it is the cost and the distraction that count), the model gets a tool to find them instead
+  of all of them.
 
 **Server.** `/mcp` (Streamable HTTP) and `podium mcp` (stdio) offer search_chats, read_chat,
-search_files, search_memories, save_memory and ask_model. Off until switched on, needs a token made
-in Settings, and each tool can be switched off. A memory saved from outside waits until it is
-accepted.
+search_files, search_memories, save_memory and ask_model. Off until switched on, and each tool can be
+switched off. `/mcp` needs a token made in Settings. `podium mcp` runs on the same computer as the same
+person, so it needs none. A memory saved from outside waits until it is accepted.
 
 ### 3.7 Vite and React instead of Next.js
 
