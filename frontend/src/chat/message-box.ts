@@ -7,6 +7,8 @@ import { bytes } from '../core/format'
 import { dropFiles, fileAddress } from './files'
 import { firstChoice, keyOf, lastChoice, type Offer } from './models'
 
+/** Stands for the id of a chat that has none yet. */
+export const NEW = 'new'
 export const NO_OPTIONS: Options = { web: false, memory: true, off: [], params: {}, context_limit: null }
 const LONGEST_NAME = 60
 const DRAFT_MS = 200
@@ -39,7 +41,7 @@ export class MessageBox implements Composer {
 
   /** New chats share one draft: it is there again whenever a new chat is opened. */
   get #key(): string {
-    return `draft.${this.chat.state.get().chat ? this.chat.id : 'new'}`
+    return `draft.${this.chat.state.get().chat ? this.chat.id : NEW}`
   }
 
   /** Takes over how the chat was set, once, and lets go of models that are not there any more. */

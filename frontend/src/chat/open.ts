@@ -6,9 +6,10 @@ import { newId } from '../core/ids'
 import { createOwn, me } from '../core/me'
 import type { ChatState } from '../core/module'
 import { navigate } from '../core/router'
-import { createKept } from '../core/store'
+import { createKept, remember, remembered } from '../core/store'
 import { onNews } from '../core/tabs'
 import { LiveChat } from './live-chat'
+import { NEW } from './message-box'
 
 const KEPT = 12
 const LOOK_MS = 2500
@@ -38,6 +39,17 @@ export function preload(id: string): void {
 
 /** The chat with this id, if it was opened in this window. */
 export const openChat = (id: string): LiveChat | undefined => open.get(id)
+
+/** They were deleted, so nothing of them stays in this browser. Without ids, all chats. */
+export function forgetChats(ids?: string[]): void {
+  const isGone = (id: string) => ids?.includes(id) ?? id !== NEW
+  for (const chat of open.values()) if (chat.state.get().phase !== 'new' && isGone(chat.id)) open.delete(chat.id)
+  for (const name of remembered()) {
+    const [kind, id] = name.split('.') as [string, string | undefined]
+    if ((kind === 'draft' || kind === 'waiting') && id && isGone(id)) remember(name, undefined)
+  }
+  unseen.set(now => now.filter(id => !isGone(id)))
+}
 
 /** The chat that is on the page. */
 export const current = createOwn<LiveChat | null>(null)

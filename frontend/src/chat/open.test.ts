@@ -1,8 +1,9 @@
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { me } from '../core/me'
+import { remember, remembered } from '../core/store'
 import { signInAs } from '../testing/people'
 import { settled, withServer } from '../testing/server'
-import { answering, chatOf, freshChat, keepWatch, look, onAnswered, preload, seen, unseen } from './open'
+import { answering, chatOf, forgetChats, freshChat, keepWatch, look, onAnswered, preload, seen, unseen } from './open'
 
 const held = withServer()
 let stop = () => {}
@@ -51,6 +52,21 @@ test('only the chats used last are kept, but never one that is on the page', asy
   for (let i = 0; i < 14; i++) chatOf(`n${i}`)
   expect(chatOf('shown')).toBe(shown)
   expect(chatOf('old')).not.toBe(old)
+})
+
+test('a deleted chat leaves nothing in this browser, and others stay', () => {
+  const [gone, stays, draft] = [chatOf('a'), chatOf('b'), freshChat()]
+  for (const name of ['draft.a', 'draft.b', 'draft.new', 'waiting.a', 'width']) remember(name, 'x')
+  unseen.set(['a', 'b'])
+  forgetChats(['a', 'never-opened'])
+  expect(chatOf('a')).not.toBe(gone)
+  expect(chatOf('b')).toBe(stays)
+  expect(remembered().toSorted()).toEqual(['draft.b', 'draft.new', 'unseen', 'width'])
+  expect(unseen.get()).toEqual(['b'])
+  forgetChats()
+  expect(chatOf('b')).not.toBe(stays)
+  expect(freshChat()).toBe(draft)
+  expect(remembered().toSorted()).toEqual(['draft.new', 'unseen', 'width'])
 })
 
 test('hovering loads a chat once', async () => {

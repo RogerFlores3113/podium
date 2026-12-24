@@ -150,3 +150,28 @@ test('a backup is made in a terminal, which nobody has on a server', async () =>
   await window.visit('/settings/data', { ...person, abilities: { ...person.abilities, mcp_programs: false } })
   expect(screen.queryByText('A backup of this Podium')).toBeNull()
 })
+
+test('all chats are deleted only after a yes, and this browser forgets them too', async () => {
+  localStorage.setItem('podium.draft.c1', '{"text":"private"}')
+  localStorage.setItem('podium.draft.new', '{"text":"for later"}')
+  window.server.on('DELETE /chats', null)
+  const user = await window.visit('/settings/data')
+  await user.click(screen.getByRole('button', { name: 'Delete' }))
+  await user.click(await screen.findByRole('button', { name: 'Cancel' }))
+  expect(window.server.to('DELETE /chats')).toEqual([])
+  await user.click(screen.getByRole('button', { name: 'Delete' }))
+  await user.click(await screen.findByRole('button', { name: 'Delete all chats' }))
+  expect(await screen.findByText('All chats deleted.')).toBeTruthy()
+  expect(window.server.to('DELETE /chats')).toHaveLength(1)
+  expect([localStorage.getItem('podium.draft.c1'), localStorage.getItem('podium.draft.new')]).toEqual([null, '{"text":"for later"}'])
+})
+
+test('when the chats could not be deleted, it says why and forgets nothing', async () => {
+  localStorage.setItem('podium.draft.c1', '{"text":"private"}')
+  window.server.on('DELETE /chats', () => refusal(500, 'crash', 'Something went wrong inside Podium.'))
+  const user = await window.visit('/settings/data')
+  await user.click(screen.getByRole('button', { name: 'Delete' }))
+  await user.click(await screen.findByRole('button', { name: 'Delete all chats' }))
+  expect(await screen.findByText('Something went wrong inside Podium.')).toBeTruthy()
+  expect(localStorage.getItem('podium.draft.c1')).not.toBeNull()
+})

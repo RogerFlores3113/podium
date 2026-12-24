@@ -2,7 +2,7 @@ import { call, sentence } from '../../api/client'
 import { changed } from '../../api/data'
 import type { ChatChanges } from '../../api/schema'
 import type { Chat, Message } from '../../api/types'
-import { addressOf, current, freshChat, openChat } from '../../chat/open'
+import { addressOf, current, forgetChats, freshChat, openChat } from '../../chat/open'
 import { textOf } from '../../chat/view/question'
 import type { UserPart } from '../../api/types'
 import { many } from '../../core/format'
@@ -64,6 +64,7 @@ export function remove(chats: Chat[]): void {
     words: `${many(chats.length, 'chat')} deleted.`,
     async remove() {
       await call('POST /chats/delete', { body: { ids } })
+      forgetChats(ids)
       changed('/chats')
     },
   })

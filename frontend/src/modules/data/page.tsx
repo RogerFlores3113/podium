@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { call, sentence } from '../../api/client'
 import { changed, useData } from '../../api/data'
 import type { ImportOut } from '../../api/schema'
+import { forgetChats } from '../../chat/open'
 import { ago, many } from '../../core/format'
 import { useMe } from '../../core/me'
 import { Link } from '../../core/router'
@@ -49,8 +50,30 @@ export function DataPage() {
           )}
         </Rows>
       </Section>
+      <Section title="Start over">
+        <Rows>
+          <Row title="All chats" note="With the files in them. Projects, the files in your library, and memories stay.">
+            <Button small kind="danger" onClick={() => void deleteChats()}>
+              Delete
+            </Button>
+          </Row>
+        </Rows>
+      </Section>
     </Page>
   )
+}
+
+async function deleteChats(): Promise<void> {
+  const text = 'Also those in projects and in the archive. They cannot be brought back.'
+  if (!(await confirm({ title: 'Delete all chats?', text, action: 'Delete all chats', danger: true }))) return
+  try {
+    await call('DELETE /chats')
+    forgetChats()
+    toast('All chats deleted.')
+  } catch (error) {
+    toast(sentence(error), { bad: true })
+  }
+  changed('/chats')
 }
 
 function Imports() {

@@ -55,11 +55,18 @@ export function recall<T>(name: string): T | undefined {
   }
 }
 
+/** The names of everything Podium keeps in this browser. */
+export function remembered(): string[] {
+  try {
+    return Object.keys(localStorage).filter(name => name.startsWith('podium.')).map(name => name.slice('podium.'.length))
+  } catch {
+    return []
+  }
+}
+
 /** Drafts, choices, the session: everything of Podium in this browser. */
 export function forgetAll(): void {
-  try {
-    for (const name of Object.keys(localStorage)) if (name.startsWith('podium.')) localStorage.removeItem(name)
-  } catch {}
+  for (const name of remembered()) remember(name, undefined)
   for (const reset of resets) reset()
 }
 
