@@ -1,7 +1,13 @@
 """Making and changing pictures, with the model that the person chose for them."""
 
+import asyncio
+import logging
 import re
+import uuid
+from collections.abc import Iterator
 from functools import partial
+from itertools import count
+from weakref import WeakValueDictionary
 
 from sqlalchemy import bindparam, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -10,17 +16,24 @@ from app.auth import Identity
 from app.errors import Problem
 from app.models import Connection, Conversation, File
 from app.providers.base import RATIOS, Image
+from app.runtime import Runtime
 from app.services import extract, files, media
 from app.services.user_settings import ModelRef
 from app.tools.base import Tool, ToolContext, ToolFailed, ToolResult, ToolScope
 from app.tools.files import named
 from app.tools.web import ruled, text_of
 
-MOST_GIVEN = 5  # each is held in memory, and few models look at more
-LONGEST_NAME = 60  # characters, without the ending
-ENDINGS = {"image/png": "png", "image/jpeg": "jpg", "image/webp": "webp", "image/gif": "gif"}
+logger = logging.getLogger(__name__)
 
-_ENDING = re.compile(r"\.(png|jpe?g|webp|gif)\Z", re.IGNORECASE)
+MOST_GIVEN = 5  # each is held in memory, and few models look at more
+MOST_UNASKED = 5  # pictures of one reply
+LONGEST_NAME = 60  # characters, without the ending
+ENDINGS = {"image/png": "png", "image/jpeg": "jpg", "image/webp": "webp", "image/gif": "gif", extract.SVG: "svg"}
+MANY = f"This reply has already asked for {MOST_UNASKED} pictures, and each of them can cost money."
+
+# By chat. Two replies, or two calls of one, can save at once, and must not give their pictures the same name.
+_saving: WeakValueDictionary[uuid.UUID, asyncio.Lock] = WeakValueDictionary()
+_ENDING = re.compile(r"\.(png|jpe?g|webp|gif|svg)\Z", re.IGNORECASE)
 IS_ON = select(Connection.id).where(
     Connection.id == bindparam("connection"), Connection.user_id == bindparam("user"), Connection.enabled
 )
@@ -68,33 +81,59 @@ def _painter(me: Identity, chat: Conversation, chosen: ModelRef) -> Tool:
             },
             "required": ["prompt", "name"],
         },
-        run=partial(_run, me, chat, chosen),
+        run=partial(_run, me, chat, chosen, count(1)),
     )
 
 
-async def _run(me: Identity, chat: Conversation, chosen: ModelRef, context: ToolContext, given: dict) -> ToolResult:
+async def _run(
+    me: Identity, chat: Conversation, chosen: ModelRef, calls: Iterator[int], context: ToolContext, given: dict
+) -> ToolResult:
+    """`calls` counts those of one reply."""
     prompt, name = text_of(given, "prompt"), text_of(given, "name")
     context.progress(name)
     async with context.runtime.db.read() as session:
         there = await files.pictures(session, me.user_id, chat)
     shape = given.get("shape") if given.get("shape") in RATIOS else None
     by = [await _load(context, file) for file in _wanted(there, given.get("pictures"))]
+    if next(calls) > MOST_UNASKED:
+        await context.confirm(MANY)
     try:
         drawn = await media.draw(context.runtime, me, chosen, prompt, shape, by)
     except Problem as problem:
         raise ToolFailed(f"{problem.message} {problem.detail}".strip()) from problem
-    taken = {file.name.casefold() for file in there}
-    kept, shown = [], []
-    for data in (image.data for image in drawn):
-        kind, mime = extract.recognise(data, "")
-        if kind == "image":  # a provider refuses the whole chat when something else is sent as one
-            called = _free_name(name, ENDINGS[mime], taken)
-            kept.append(await files.keep(context.runtime, me.user_id, chat.id, called, mime, data))
-            shown.append(Image(data, mime))
-    if not kept:
+    pictures = [Image(image.data, mime) for image in drawn if (mime := _mime_of(image)) in ENDINGS]
+    if not pictures:
         raise ToolFailed("The model for pictures sent something that is not a picture. Another model may do better.")
-    names = ", ".join(file.name for file in kept)
-    return ToolResult(f"Shown to the person and kept with this chat: {names}", images=shown, files=kept)
+    async with _saving.setdefault(chat.id, asyncio.Lock()):
+        kept = await _keep(context.runtime, me, chat, name, pictures)
+    if not kept:
+        raise ToolFailed("The picture was made, but Podium could not save it. Tell the person, and do not try again.")
+    names = ", ".join(file.name for file, _ in kept)
+    # No model can look at a drawing in SVG, and a provider would refuse the whole chat.
+    shown = [picture for _, picture in kept if picture.mime != extract.SVG]
+    return ToolResult(f"Shown to the person and kept with this chat: {names}", images=shown, files=[f for f, _ in kept])
+
+
+async def _keep(
+    runtime: Runtime, me: Identity, chat: Conversation, name: str, pictures: list[Image]
+) -> list[tuple[File, Image]]:
+    """Those that could be saved, each under a name of its own. Others may have been saved while these were drawn."""
+    async with runtime.db.read() as session:
+        taken = {file.name.casefold() for file in await files.pictures(session, me.user_id, chat)}
+    kept = []
+    for picture in pictures:
+        called = _free_name(name, ENDINGS[picture.mime], taken)
+        try:
+            file = await files.keep(runtime, me.user_id, chat.id, called, picture.mime, picture.data)
+            kept.append((file, picture))
+        except Exception:  # the others are paid for as well
+            logger.exception("A picture could not be saved")
+    return kept
+
+
+def _mime_of(image: Image) -> str:
+    """What it really is. A provider refuses the whole chat when something else is sent as a picture."""
+    return extract.recognise(image.data, "drawing.svg" if image.mime == extract.SVG else "")[1]
 
 
 def _wanted(there: list[File], names: object) -> list[File]:

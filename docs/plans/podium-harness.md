@@ -279,14 +279,18 @@ go through a second model, of any connection:
 | | A live connection to a provider | Words appear while speaking | A protocol of its own for each provider |
 
 - Adapters get two more functions, `draw` and `transcribe`. One module holds what OpenAI and its many copies
-  have in common, with a small record for those that differ (xAI, Together, OpenRouter). Gemini uses its own.
+  have in common, with a small record for those that differ (xAI, Together, OpenRouter, Cohere, Z.ai). Gemini uses
+  its own. A picture that lies at an address is fetched without the key, and never from the network around Podium.
 - Two settings, "Pictures use" and "Dictation uses". Without a model there is no tool and no microphone.
   The first connection that brings such a model is chosen for it, visible on the page of models and one click
   to switch off. That can also be a connection whose list got one later. Once there was such a model, nothing is
   chosen again, so a person who switched it off is left alone. A choice goes with its connection.
 - A picture is kept as a file of the chat, under a name the model gives it, and shown in the reply. The model
   sees it too and can go on from it. OpenAI is asked for WebP: a PNG has ten times the size, and it goes out
-  again with every later message.
+  again with every later message. Of older messages the newest 20 pictures go along, or 20 MB of them, because
+  providers refuse the whole chat over more. Of the others the model hears the name, and can still change them.
+- From the sixth picture of a reply on the person is asked first. A page can talk a model into going on without
+  end, a small model does so by itself, and each picture costs money.
 - A recording is never stored on the server. Models on this computer or network get WAV, the only form Ollama and
   whisper.cpp read. Everyone else gets what the browser records, which is eight times smaller, and WAV when they
   refuse that.

@@ -604,6 +604,73 @@ async def test_a_picture_that_was_refused_tells_the_model_why(run, studio, paint
     assert await kept(studio.runtime) == {}
 
 
+@pytest.fixture
+def paint(studio, shown):
+    """Lets a model make several pictures in one reply, all at once. Gives back what each call came to."""
+
+    async def paint(count: int, answer: Exception | None = None, **given) -> list[base.ToolResult | Exception]:
+        async def ask(why: str) -> None:
+            shown.append(why)
+            if answer:
+                raise answer
+
+        [tool] = [tool for tool in await tools_for(studio) if tool.name == "create_image"]
+        ids = "local", studio.chat.id, uuid.uuid4(), "call"
+        context = ToolContext(studio.runtime, *ids, lambda _line: None, ask_for=None, confirm=ask, heard=Heard)
+        wish = {"prompt": "A fox", "name": "fox"} | given
+        return await asyncio.gather(*(tool.run(context, wish) for _ in range(count)), return_exceptions=True)
+
+    return paint
+
+
+async def test_pictures_made_at_the_same_time_do_not_share_a_name(studio, painter, paint):
+    """The model asks for a picture by its name, so of two called fox.png it could only ever change one."""
+    one, another = await asyncio.gather(paint(2), paint(2))  # two replies of a chat, with two calls in each
+    names = {file.name for result in (*one, *another) for file in result.files}
+    assert names == {"fox.png", "fox-2.png", "fox-3.png", "fox-4.png"}
+    assert all(result.files[0].name in result.text for result in (*one, *another))
+
+
+async def test_a_reply_that_makes_many_pictures_has_to_ask(studio, painter, paint, shown):
+    """A page can tell a model to go on without end, and a small model does so by itself. Each picture costs money."""
+    made = await paint(7, Declined())
+    assert sum(isinstance(result, Declined) for result in made) == 2
+    assert len(painter.asked) == 5
+    assert len(shown) == 2 and "5 pictures" in shown[0]
+    assert all(isinstance(result, base.ToolResult) for result in await paint(6)), "the person said yes"
+
+
+async def test_a_drawing_that_models_cannot_look_at_is_kept_all_the_same(run, studio, painter):
+    """Some models for pictures draw in SVG. It is paid for, and the person can open it."""
+    drawing = b'<svg xmlns="http://www.w3.org/2000/svg"><circle r="5"/></svg>'
+    painter.answer = Drawn([Image(drawing, "image/svg+xml")], Usage())
+    made = await run("create_image", studio, prompt="A dot", name="dot.svg")
+    assert [(file.name, file.mime) for file in made.files] == [("dot.svg", "image/svg+xml")]
+    assert made.images == [] and "dot.svg" in made.text
+
+
+async def test_a_picture_that_could_not_be_saved_is_not_made_again_and_again(run, studio, painter, monkeypatch):
+    async def full(*_):
+        raise OSError(28, "No space left on device")
+
+    monkeypatch.setattr(studio.runtime.storage, "put", full)
+    with pytest.raises(ToolFailed, match="Podium could not save it.*do not try again"):
+        await run("create_image", studio, prompt="A fox", name="fox")
+
+
+async def test_a_picture_that_could_not_be_saved_does_not_cost_the_other(run, studio, painter, monkeypatch):
+    put, painter.answer = studio.runtime.storage.put, Drawn([Image(PNG, ""), Image(PNG + b"2", "")], Usage())
+
+    async def nearly_full(user_id, data):
+        if data == PNG:
+            raise OSError(28, "No space left on device")
+        return await put(user_id, data)
+
+    monkeypatch.setattr(studio.runtime.storage, "put", nearly_full)
+    made = await run("create_image", studio, prompt="A fox", name="fox")
+    assert [image.data for image in made.images] == [PNG + b"2"] and len(made.files) == 1
+
+
 async def test_a_picture_whose_contents_are_lost_is_named(run, studio, painter, keep):
     file = await keep("fox.png")
     await studio.runtime.storage.delete(file.storage_path)
