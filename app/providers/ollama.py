@@ -112,9 +112,10 @@ class Adapter:
         return list(await asyncio.gather(*map(described, entries)))
 
     async def embed(self, http: httpx2.AsyncClient, target: Target, model: str, texts: list[str]) -> list[list[float]]:
+        """Ollama cuts a text that the model cannot read whole. Refusing it would cost the others their vectors."""
         vectors = []
         for group in batched(texts, EMBEDDINGS_AT_ONCE, strict=False):
-            body = {"model": model, "input": group, "truncate": False, "keep_alive": KEEP_ALIVE}
+            body = {"model": model, "input": group, "keep_alive": KEEP_ALIVE}
             with _in_plain_words(target, model):
                 answer = await _post(http, target, "embed", body, seconds=LOADING_SECONDS)
             vectors += _vectors(target, answer, len(group))

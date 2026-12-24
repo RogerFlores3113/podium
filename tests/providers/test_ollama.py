@@ -649,17 +649,12 @@ async def test_loading_a_model_that_is_not_there_says_how_to_get_it(server, http
     assert error.kind == "unknown_model" and "ollama pull qwen9" in error.message
 
 
-async def test_every_text_gets_its_vector(server, http):
+async def test_every_text_gets_its_vector_and_one_that_is_too_long_may_be_cut(server, http):
     server.will(reply({"model": "embeddinggemma", "embeddings": [[0.1, -0.2], [0.3, 0.4]]}))
     vectors = await Adapter().embed(http, at(server), "embeddinggemma", ["one", "two"])
     assert vectors == [[0.1, -0.2], [0.3, 0.4]]
     assert server.request.path == "/api/embed"
-    assert server.request.json == {
-        "model": "embeddinggemma",
-        "input": ["one", "two"],
-        "truncate": False,
-        "keep_alive": "30m",
-    }
+    assert server.request.json == {"model": "embeddinggemma", "input": ["one", "two"], "keep_alive": "30m"}
 
 
 async def test_many_texts_are_embedded_in_groups_and_none_need_no_request(server, http):
