@@ -67,6 +67,7 @@ const NAMES: Record<string, [mac: string, other: string]> = {
 
 /** How the shortcut is shown: ⌘⇧O on a Mac, Ctrl+Shift+O elsewhere. */
 export function shown(keys: string): string {
-  const names = keys.toLowerCase().split('+').map(step => NAMES[step]?.[isMac ? 0 : 1] ?? step[0]?.toUpperCase() + step.slice(1))
-  return names.join(isMac ? '' : '+')
+  const steps = keys.toLowerCase().split('+').filter(Boolean)
+  if (keys.endsWith('+')) steps.push('+') // the key itself, not a sign between two
+  return steps.map(step => NAMES[step]?.[isMac ? 0 : 1] ?? step[0]!.toUpperCase() + step.slice(1)).join(isMac ? '' : '+')
 }

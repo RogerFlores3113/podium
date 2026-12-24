@@ -39,4 +39,5 @@ test('shortcuts are shown the way the system writes them', () => {
   expect(shown('mod+shift+o')).toBe('Ctrl+Shift+O')
   expect(shown('escape')).toBe('Esc')
   expect(shown('mod+/')).toBe('Ctrl+/')
+  expect(shown('mod++')).toBe('Ctrl++')
 })
