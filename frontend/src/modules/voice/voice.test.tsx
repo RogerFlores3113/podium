@@ -1,8 +1,9 @@
 import { act, screen } from '@testing-library/react'
 import { beforeEach, describe, expect, test, vi } from 'vitest'
+import { message } from '../../testing/chats'
 import { Talk, words } from '../../testing/talk'
 import { withWindow } from '../../testing/window'
-import { chosenVoice, languageOf, voiceFor } from './reading'
+import { chosenVoice, languageOf, readAloud, stopReading, voiceFor } from './reading'
 
 const voice = (name: string, lang: string, localService = true) => ({ name, lang, localService }) as SpeechSynthesisVoice
 const VOICES = [voice('Cloud English', 'en-US', false), voice('Ada', 'en-GB'), voice('Alan', 'en-US'), voice('Anna', 'de-DE')]
@@ -72,6 +73,17 @@ describe('in the window', () => {
     await user.selectOptions(select, 'Ada')
     expect(voiceFor('en', VOICES.slice(1))!.name).toBe('Ada')
   })
+})
+
+test('while the voices are still being found, only the reply that was asked for last is read', async () => {
+  speaker.voices = []
+  const first = readAloud(message('a', null, { parts: [words('First.')] }))
+  const second = readAloud(message('b', null, { parts: [words('Second.')] }))
+  speaker.voices = VOICES
+  speaker.dispatchEvent(new Event('voiceschanged'))
+  await Promise.all([first, second])
+  expect(speaker.said.map(one => one.text)).toEqual(['Second.'])
+  stopReading()
 })
 
 test('a voice fits when it speaks the language, best with the same country', () => {

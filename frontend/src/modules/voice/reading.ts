@@ -9,13 +9,17 @@ export const chosenVoice = createKept('voice', '')
 
 const VOICES_MS = 1500
 let isReading = 0 // the message in the corner that belongs to it
+let asked = 0 // how often something was to be read or stopped
 
 export async function readAloud({ parts }: Message): Promise<void> {
   stopReading()
   const texts = parts.flatMap(part => (part.type === 'text' ? plainBlocks(part.text) : []))
   if (!texts.length) return void toast('There is nothing to read aloud in this reply.')
   const language = languageOf(texts.join(' '))
-  const voice = voiceFor(language, await localVoices())
+  const now = asked
+  const voices = await localVoices()
+  if (now !== asked) return // meanwhile another reply was to be read
+  const voice = voiceFor(language, voices)
   if (!voice) return void toast(`This computer has no voice for ${nameOf(language)}.`, { bad: true })
   const said = texts.map(text => Object.assign(new SpeechSynthesisUtterance(text), { voice, lang: voice.lang }))
   const mine = (isReading = toast('Reading aloud', { stays: true, action: { name: 'Stop', run: stopReading }, onEnd: stopReading }))
@@ -28,6 +32,7 @@ export async function readAloud({ parts }: Message): Promise<void> {
 }
 
 export function stopReading(): void {
+  asked++
   const before = isReading
   if (!before) return
   isReading = 0 // first, because closing the message comes back here
