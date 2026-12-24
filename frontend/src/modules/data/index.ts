@@ -1,12 +1,10 @@
-import { API } from '../../api/client'
 import type { Chat } from '../../api/types'
 import { lazily } from '../../core/lazily'
-import { me } from '../../core/me'
 import type { Module } from '../../core/module'
-import { save } from '../../ui/save'
+import { download } from './download'
 
-const download = (format: 'markdown' | 'json') => ([chat]: Chat[]) =>
-  save(chat!.title || 'Chat', `${API}/chats/${chat!.id}/export?format=${format}&key=${me.get()!.files_key}`)
+const downloadAs = (format: 'markdown' | 'json') => ([chat]: Chat[]) =>
+  download(chat!.title || 'Chat', `/chats/${chat!.id}/export?format=${format}`)
 
 export const dataModule: Module = {
   id: 'data',
@@ -15,8 +13,8 @@ export const dataModule: Module = {
   fills: {
     settingsPage: [{ id: 'data', name: 'Your data', order: 90, view: lazily(() => import('./page').then(module => module.DataPage)) }],
     chatAction: [
-      { id: 'markdown', name: 'Download as text', order: 60, run: download('markdown') },
-      { id: 'json', name: 'Download for another Podium', order: 61, run: download('json') },
+      { id: 'markdown', name: 'Download as text', order: 60, run: downloadAs('markdown') },
+      { id: 'json', name: 'Download for another Podium', order: 61, run: downloadAs('json') },
     ],
   },
 }

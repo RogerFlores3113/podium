@@ -4,8 +4,10 @@ import pytest
 
 from app import appkey
 from app.api.session import _files_key
+from app.auth import files_purpose
 from app.config import settings
 from app.launch import new_launch_code
+from app.models import File
 
 
 async def test_a_launch_code_works_once(visitor):
@@ -31,7 +33,7 @@ async def test_me_has_everything_the_interface_starts_with(client):
     assert (me["user_id"], me["guest"]) == ("local", False)
     assert me["abilities"] == {"connections": True, "mcp_programs": True, "modules": True}
     assert me["settings"]["memory"] is True
-    assert appkey.verify("files", me["files_key"])["user"] == "local"
+    assert appkey.verify(files_purpose(), me["files_key"])["user"] == "local"
 
 
 @pytest.mark.parametrize(("mode", "days"), [("local", 400), ("hosted", 7)])
@@ -46,9 +48,20 @@ async def test_the_key_for_pictures_stays_the_same_all_day(client, monkeypatch, 
     monkeypatch.setattr("time.time", lambda: morning + day)
     assert _files_key("ann") != key
     monkeypatch.setattr("time.time", lambda: morning + (days - 1) * day)
-    assert appkey.verify("files", key)["user"] == "ann"
+    assert appkey.verify(files_purpose(), key)["user"] == "ann"
     monkeypatch.setattr("time.time", lambda: morning + days * day)
-    assert appkey.verify("files", key) is None
+    assert appkey.verify(files_purpose(), key) is None
+
+
+async def test_a_new_password_ends_the_old_addresses_of_pictures(client, runtime, monkeypatch):
+    path = await runtime.storage.put("local", b"x")
+    async with runtime.db.write() as session:
+        file = File(user_id="local", name="x.txt", storage_path=path)
+        session.add(file)
+    address = f"/api/files/{file.id}/content?key={(await client.get('/api/me')).json()['files_key']}"
+    assert (await client.get(address)).status_code == 200
+    monkeypatch.setattr(settings, "podium_password", "a new one")
+    assert (await client.get(address)).status_code == 401
 
 
 async def test_a_change_of_settings_keeps_the_rest(client):

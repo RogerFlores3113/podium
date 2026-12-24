@@ -125,16 +125,24 @@ test('removing an import takes its chats along, after a question', async () => {
 
 test('everything can be taken along, and one chat as text or for another Podium', async () => {
   window.server
+    .on('POST /export/key', { key: 'k9' })
     .on('GET /chats', { pinned: [], chats: [chat('c1', { title: 'Beans' })], more: false })
     .on('GET /chats/{chat_id}', { chat: chat('c1', { title: 'Beans', leaf_id: 'a1' }), messages: [message('q1', null), message('a1', 'q1')], run_id: null })
   const user = await window.visit('/settings/data')
   await user.click(screen.getByRole('button', { name: 'Download' }))
-  expect(saved).toHaveBeenLastCalledWith('Podium export.zip', expect.stringMatching(/^\/api\/export\?key=.+/))
+  await act(settled)
+  expect(saved).toHaveBeenLastCalledWith('Podium export.zip', '/api/export?key=k9')
   act(() => navigate('/c/c1'))
   await act(settled)
   await user.click(screen.getByRole('button', { name: 'Chat' }))
   await user.click(screen.getByRole('menuitem', { name: 'Download as text' }))
-  expect(saved).toHaveBeenLastCalledWith('Beans', expect.stringMatching(/^\/api\/chats\/c1\/export\?format=markdown&key=.+/))
+  await act(settled)
+  expect(saved).toHaveBeenLastCalledWith('Beans', '/api/chats/c1/export?format=markdown&key=k9')
+  window.server.on('POST /export/key', () => refusal(500, 'server', 'The disk is full.'))
+  await user.click(screen.getByRole('button', { name: 'Chat' }))
+  await user.click(screen.getByRole('menuitem', { name: 'Download for another Podium' }))
+  expect(await screen.findByText('The disk is full.')).toBeTruthy()
+  expect(saved).toHaveBeenCalledTimes(2)
 })
 
 test('a backup is made in a terminal, which nobody has on a server', async () => {

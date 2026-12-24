@@ -27,6 +27,7 @@ from app.models import LOCAL_USER, User
 DAY = 24 * 3600
 SESSION_SECONDS = 400 * DAY
 GUEST = "guest_"
+CLERK_SECONDS = 5  # everybody who comes in waits for the same answer
 
 
 @dataclass(frozen=True, slots=True)
@@ -36,8 +37,17 @@ class Identity:
 
 
 def _session_purpose() -> str:
-    """Changing the password makes every older token worthless."""
-    return "session:" + hashlib.sha256(settings.podium_password.encode()).hexdigest()
+    return f"session:{_mark_of_password()}"
+
+
+def files_purpose() -> str:
+    """For the key in the addresses of pictures and other files."""
+    return f"files:{_mark_of_password()}"
+
+
+def _mark_of_password() -> str:
+    """Changing the password makes everything worthless that was signed before."""
+    return hashlib.sha256(settings.podium_password.encode()).hexdigest()
 
 
 def new_session() -> str:
@@ -114,7 +124,7 @@ def _identify_hosted(token: str) -> Identity:
 def _clerk_keys():
     import jwt
 
-    return jwt.PyJWKClient(settings.clerk_jwks_url)
+    return jwt.PyJWKClient(settings.clerk_jwks_url, timeout=CLERK_SECONDS)
 
 
 async def new_guest(db: Database) -> tuple[str, float]:

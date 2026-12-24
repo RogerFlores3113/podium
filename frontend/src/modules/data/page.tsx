@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { API, call, sentence } from '../../api/client'
+import { call, sentence } from '../../api/client'
 import { changed, useData } from '../../api/data'
 import type { ImportOut } from '../../api/schema'
 import { ago, many } from '../../core/format'
@@ -13,15 +13,15 @@ import { confirm } from '../../ui/dialog'
 import { MenuButton } from '../../ui/menu'
 import { Page, Problem, Row, Rows, Section } from '../../ui/page'
 import { pickFiles } from '../../ui/pick'
-import { save } from '../../ui/save'
 import { bringIn, follow, sending, type Sending } from './coming'
+import { download } from './download'
 import { isOpen, type Here } from './offers'
 import { Review } from './review'
 
 const SOURCES: Record<ImportOut['source'], string> = { chatgpt: 'ChatGPT', claude: 'Claude', podium: 'Podium' }
 
 export function DataPage() {
-  const { files_key, abilities } = useMe()
+  const { abilities } = useMe()
   return (
     <Page title="Your data">
       <Imports />
@@ -31,7 +31,7 @@ export function DataPage() {
             title="Everything in one file"
             note="Chats to read and to import again, files, projects, prompts, skills, memories and settings. Keys and sign-ins stay here."
           >
-            <Button small onClick={() => save('Podium export.zip', `${API}/export?key=${files_key}`)}>
+            <Button small onClick={() => void download('Podium export.zip', '/export')}>
               Download
             </Button>
           </Row>

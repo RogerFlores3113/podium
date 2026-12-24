@@ -20,6 +20,7 @@ from starlette.types import Receive, Scope, Send
 
 from app import appkey
 from app.api.deps import App, Me
+from app.auth import files_purpose
 from app.config import settings
 from app.errors import Problem, invalid, not_found, signed_out
 from app.models import File, Message
@@ -157,7 +158,7 @@ async def get_text(file_id: uuid.UUID, app: App, me: Me) -> FileText:
 async def get_content(file_id: uuid.UUID, app: App, key: str = "") -> FileResponse:
     """The file itself, for pictures and downloads. Their addresses cannot carry a header, so `key` is the
     files_key of GET /me."""
-    signed = appkey.verify("files", key)
+    signed = appkey.verify(files_purpose(), key)
     if signed is None:
         raise signed_out()
     async with app.db.read() as session:

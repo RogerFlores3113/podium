@@ -10,7 +10,7 @@ from sqlalchemy import text
 
 from app import appkey
 from app.api.deps import App, Me
-from app.auth import DAY, SESSION_SECONDS, new_guest
+from app.auth import DAY, SESSION_SECONDS, files_purpose, new_guest
 from app.config import settings
 from app.errors import Problem
 from app.launch import health_proof
@@ -48,7 +48,7 @@ class MeOut(BaseModel):
     user_id: str
     guest: bool
     settings: UserSettings
-    files_key: str  # goes into picture and download addresses, because those cannot carry a header
+    files_key: str  # goes into the addresses of pictures and files, because those cannot carry a header
     abilities: Abilities
 
 
@@ -102,7 +102,8 @@ def _files_key(user_id: str) -> str:
     """The same all day, so that a browser finds the pictures it has loaded before. On a server it ends sooner,
     because addresses end up in the logs of whatever stands in between."""
     today = time.time() // DAY * DAY
-    return appkey.sign("files", {"user": user_id}, 7 * DAY if settings.hosted else SESSION_SECONDS, since=today)
+    seconds = 7 * DAY if settings.hosted else SESSION_SECONDS
+    return appkey.sign(files_purpose(), {"user": user_id}, seconds, since=today)
 
 
 @router.get("/health")

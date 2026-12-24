@@ -25,6 +25,7 @@ from app.services import exports, imports
 router = APIRouter(tags=["transfer"])
 
 FORM_BYTES = 10_000  # what the form around the file may add
+KEY_SECONDS = 60
 
 
 class ImportOut(BaseModel):
@@ -143,11 +144,21 @@ async def _pieces(request: Request) -> AsyncIterator[bytes]:
 # ---- out ----
 
 
+class ExportKey(BaseModel):
+    key: str
+
+
+@router.post("/export/key")
+async def new_export_key(me: Me) -> ExportKey:
+    """For the address of one download, which is a plain link and cannot carry a header. It opens everything a person
+    has, so it is another one than the files_key of GET /me, and only lasts until the download has begun."""
+    return ExportKey(key=appkey.sign("export", {"user": me.user_id}, KEY_SECONDS))
+
+
 async def _reader(request: Request, key: str = "") -> Identity:
-    """Downloads are plain links, which cannot carry a header, so `key` can be the files_key of GET /me."""
     if not key:
         return await get_identity(request)
-    signed = appkey.verify("files", key)
+    signed = appkey.verify("export", key)
     if signed is None:
         raise signed_out()
     return Identity(signed["user"], guest=signed["user"].startswith(GUEST))

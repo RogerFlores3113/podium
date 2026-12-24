@@ -46,7 +46,7 @@ async def brought_in(client, data: bytes, name: str = "conversations.json") -> d
 
 @pytest.fixture
 async def key(client) -> str:
-    return (await client.get("/api/me")).json()["files_key"]
+    return (await client.post("/api/export/key")).json()["key"]
 
 
 async def chat_of(runtime, user_id: str = "local", title: str | None = "A fox") -> Conversation:
@@ -266,7 +266,7 @@ async def test_everything_is_exported_as_a_zip_that_can_be_imported(client, runt
     assert (found["source"], found["chats"], found["messages"]) == ("podium", 1, 3)
 
 
-async def test_a_plain_link_with_the_files_key_downloads_without_a_header(client, runtime, key):
+async def test_a_plain_link_with_a_key_downloads_without_a_header(client, runtime, key):
     chat = await chat_of(runtime)
     del client.headers["Authorization"]
     for path in (f"/api/chats/{chat.id}/export", "/api/export"):
@@ -274,16 +274,18 @@ async def test_a_plain_link_with_the_files_key_downloads_without_a_header(client
 
 
 async def test_a_wrong_key_opens_nothing(client, runtime):
+    """Also not the key in the addresses of pictures. It lasts long, and people pass such addresses on."""
     chat = await chat_of(runtime)
+    of_pictures = (await client.get("/api/me")).json()["files_key"]
     del client.headers["Authorization"]
     launch = appkey.sign("launch", {"user": "local"}, 60)
-    old = appkey.sign("files", {"user": "local"}, -1)
+    old = appkey.sign("export", {"user": "local"}, -1)
     for path in (f"/api/chats/{chat.id}/export", "/api/export"):
-        for wrong in ("", "x", "x.y", quote("é.é"), launch, old):
+        for wrong in ("", "x", "x.y", quote("é.é"), launch, old, of_pictures):
             assert (await client.get(f"{path}?key={wrong}")).status_code == 401
 
 
-async def test_the_files_key_opens_nothing_but_downloads(client, key):
+async def test_the_key_of_a_download_opens_nothing_else(client, key):
     del client.headers["Authorization"]
     assert (await client.get("/api/imports", params={"key": key})).status_code == 401
 
