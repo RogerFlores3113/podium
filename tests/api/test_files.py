@@ -54,6 +54,15 @@ async def test_a_small_text_comes_back_ready(client):
     assert (file["chat_id"], file["project_id"]) == (None, None)
 
 
+async def test_quotes_in_the_name_of_a_file_are_shown_as_quotes(client):
+    boundary = 'Content-Disposition: form-data; name="file"; filename="a %22quoted%22.txt"'  # as a browser writes it
+    form = f"--line\r\n{boundary}\r\nContent-Type: text/plain\r\n\r\nHello\r\n--line--\r\n"
+    headers = {"Content-Type": "multipart/form-data; boundary=line"}
+    answer = await client.post("/api/files", content=form, headers=headers)
+    assert answer.json()["name"] == 'a "quoted".txt'
+    assert (await add(client, "100%.txt"))["name"] == "100%.txt"
+
+
 async def test_a_file_that_takes_long_comes_back_while_it_is_read(client, monkeypatch):
     hold = asyncio.Event()
 

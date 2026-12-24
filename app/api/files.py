@@ -102,7 +102,7 @@ async def add_file(request: Request, app: App, me: Me) -> FileOut:
         if (upload.size or 0) > files.largest():
             raise _too_large()
         data = await upload.read()
-        name = upload.filename or ""
+        name = name_of(upload)
     async with app.db.read() as session:
         await guests.check_room(session, me, len(data))
     file = await files.add(app, me.user_id, name, data, chat_id=chat_id, project_id=project_id)
@@ -233,6 +233,11 @@ async def _one(app: Runtime, user_id: str, file_id: uuid.UUID) -> FileOut:
     if row is None:
         raise not_found("file")
     return FileOut.model_validate(row)
+
+
+def name_of(upload: UploadFile) -> str:
+    """Browsers write a quote in the name of a file as %22, because quotes stand around the name."""
+    return (upload.filename or "").replace("%22", '"')
 
 
 @asynccontextmanager
