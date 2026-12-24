@@ -119,6 +119,25 @@ export function Select<T extends string>({ label, value, options, onChange, disa
   )
 }
 
+/** The same with its name above it, for forms. */
+export function SelectField<T extends string>({ label, hint, ...rest }: {
+  label: string
+  hint?: ReactNode
+  value: T
+  options: readonly { value: T; name: string }[]
+  onChange(value: T): void
+}) {
+  return (
+    <div className="field">
+      <span className="field-name" aria-hidden="true">
+        {label}
+      </span>
+      <Select label={label} {...rest} />
+      {hint && <div className="field-hint">{hint}</div>}
+    </div>
+  )
+}
+
 export function Switch({ label, on, onChange, disabled }: { label: string; on: boolean; onChange(on: boolean): void; disabled?: boolean }) {
   return <button type="button" role="switch" aria-checked={on} aria-label={label} className="switch" disabled={disabled} onClick={() => onChange(!on)} />
 }

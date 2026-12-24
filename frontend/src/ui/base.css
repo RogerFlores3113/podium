@@ -41,9 +41,13 @@ h3,
 p {
   margin: 0;
 }
-a {
+a,
+.link {
   color: var(--accent);
   text-underline-offset: 3px;
+}
+.link {
+  text-decoration: underline;
 }
 ::selection {
   background: var(--mark);
@@ -67,6 +71,9 @@ a {
 }
 .muted {
   color: var(--muted);
+}
+.bad {
+  color: var(--bad);
 }
 .small {
   font-size: var(--fs-sm);

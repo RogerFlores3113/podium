@@ -323,6 +323,9 @@ select.input {
   gap: var(--space-4);
   padding: var(--space-5);
 }
+.dialog-box.flat {
+  padding: 0;
+}
 .dialog-title {
   font-size: var(--fs-lg);
   font-weight: 650;
@@ -411,6 +414,13 @@ select.input {
   font-weight: 550;
   overflow-wrap: anywhere;
 }
+.row-link {
+  color: inherit;
+  text-decoration: none;
+}
+.row-link:hover {
+  text-decoration: underline;
+}
 .row-note {
   color: var(--muted);
   font-size: var(--fs-sm);
@@ -423,11 +433,21 @@ select.input {
   flex: none;
   max-width: 60%;
 }
-.section + .section {
+.section {
   margin-top: var(--space-6);
 }
-.section-title {
+.page-head + .section {
+  margin-top: 0;
+}
+.section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  min-height: var(--control-h-sm);
   margin-bottom: var(--space-2);
+}
+.section-title {
   font-size: var(--fs-md);
   font-weight: 650;
 }
