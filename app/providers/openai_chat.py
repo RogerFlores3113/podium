@@ -68,6 +68,7 @@ CLAUDE_FORMAT = "anthropic-claude-v1"
 SIGNED_FORMATS = {CLAUDE_FORMAT, "google-gemini-v1"}  # thinking without a signature is refused there
 CACHE = {"cache_control": {"type": "ephemeral"}}
 STARTS_THINKING = "starts_thinking"  # a quirk: the answer begins in the middle of the thinking
+TOOLS_OR_THINKING = "tools_or_thinking"  # a quirk: from GPT-5.4 on OpenAI takes tools here only without thinking
 
 OURS = {"model", "stream", "messages", "tools"}  # never taken from the settings a person made by hand
 # What a request calls a field, and what Podium calls it.
@@ -150,6 +151,8 @@ class _Question:
     def quirk_of(self, error: ProviderError) -> str | None:
         """Which of our fields was refused. None when we did not send it, or when leaving it out would not help."""
         said = error.detail.lower()
+        if "tools with reasoning_effort" in said and "tools" in self.body:
+            return TOOLS_OR_THINKING
         if not error.param:
             return "provider" if "no endpoints found that" in said and "provider" in self.body else None
         first, *inner = filter(None, re.split(r"\W+", error.param.lower()))
@@ -192,7 +195,9 @@ class _Question:
         request, profile = self.request, self.profile
         tools = [] if "tools" in left_out or request.model.tools is False else _tools(request.tools)
         conversation = _Conversation(request, profile, tools, left_out, signed)
-        fields = {name: value for name, value in self._fields(tools).items() if self._ours(name) not in left_out}
+        fields = self._fields(tools)
+        fields |= profile.off if tools and TOOLS_OR_THINKING in left_out else {}  # saying nothing is not enough
+        fields = {name: value for name, value in fields.items() if self._ours(name) not in left_out}
         # The messages come last, so that everything before them is the same text every time.
         self.body = {"model": request.model.id, "stream": True, **fields}
         self.body |= ({"tools": tools} if tools else {}) | {"messages": conversation.messages()}
@@ -554,7 +559,7 @@ class _Answer:
         self.details: list[dict] = []
         self.images: list[dict] = []
         self.calls: list[_Call] = []
-        self.by_index: dict[int, _Call] = {}
+        self.by_index: dict[int | None, _Call] = {}
 
     def read(self, frame: dict) -> Iterator[Event]:
         """What one event of the stream adds. Any key can be missing or null."""
@@ -661,14 +666,21 @@ class _Answer:
 
     def _write_call(self, piece: dict) -> Iterator[Event]:
         function = piece.get("function") or {}
+        written = function.get("arguments") or ""
+        written = written if isinstance(written, str) else json.dumps(written, ensure_ascii=False)
         call = self._call_of(piece, function.get("name"))
-        if function.get("name") and not call.name:
-            call.name = _as_spelled_here(function["name"], self.tools)
+        name = _as_spelled_here(function["name"], self.tools) if function.get("name") else ""
+        if name and (written.strip() or name != call.name) and _is_whole(call.arguments):  # another, marked the same
+            if (name, written) == (call.name, call.arguments):
+                return  # or the same one, said twice. It must not run twice.
+            call = self._new_call(call.theirs)
+            self.by_index[piece.get("index")] = call
+        if name and not call.name:
+            call.name = name
             taken = {other.id for other in self.calls}
             call.id = call.theirs if call.theirs and call.theirs not in taken else f"call_{uuid4().hex}"
             yield ToolCallStarted(call.id, call.name)
-        arguments = function.get("arguments") or ""
-        call.arguments += arguments if isinstance(arguments, str) else json.dumps(arguments, ensure_ascii=False)
+        call.arguments += written
         if piece.get("extra_content"):  # Gemini signs its calls there
             call.more["extra_content"] = piece["extra_content"]
 
@@ -681,7 +693,7 @@ class _Answer:
             if call is None or is_another:
                 call = self.by_index[index] = self._new_call(theirs)
             return call
-        known = next((call for call in self.calls if theirs and call.theirs == theirs), None)
+        known = next((call for call in reversed(self.calls) if theirs and call.theirs == theirs), None)
         if known or (self.calls and not name):
             return known or self.calls[-1]
         return self._new_call(theirs)
@@ -713,6 +725,11 @@ class _Answer:
                 for call in calls
             ]
         return {"message": message} | ({"prefix": prefix} if prefix else {})
+
+
+def _is_whole(arguments: str) -> bool:
+    """Whether nothing can follow any more. The last sign is looked at first, because this is asked for every piece."""
+    return arguments.rstrip().endswith("}") and arguments_in(arguments) is not None
 
 
 def _lacks_signature(detail: dict) -> bool:
@@ -766,7 +783,7 @@ class _Tags:
 
     Only a tag at the very beginning counts, because an answer may talk about the tag. Some templates put the
     opening tag into the question. Then the answer begins in the middle of the thinking, and only a closing tag
-    that stands alone on a line gives it away.
+    that stands alone on a line, outside of code, gives it away.
     """
 
     OPEN, CLOSE = "<think>", "</think>"
@@ -778,7 +795,9 @@ class _Tags:
         self.held = ""  # what could still become a tag
         self.thought = ""
         self.at_line_start = True
+        self.line_begin = ""  # the first signs of the current line, for the marks around code
         self.line_end = ""  # the last letters of the current line, for an opening tag that comes in pieces
+        self.in_code = False  # an answer about the tags shows them there
 
     def expect_none(self) -> None:
         """The thinking came in a field of its own, so tags are only text."""
@@ -808,7 +827,7 @@ class _Tags:
         if self.state == "inside":
             is_lost = self.assumed and answered  # it did not begin in its thinking this time
             yield ("text", self.thought + self.held) if is_lost else ("thinking", self.held)
-        elif self.watching and self.at_line_start and self.held == self.CLOSE:
+        elif self.watching and self.at_line_start and not self.in_code and self.held == self.CLOSE:
             yield "closed", ""
         elif self.held.strip():
             yield "text", self.held
@@ -827,15 +846,20 @@ class _Tags:
     def _write(self) -> Iterator[tuple[str, str]]:
         while self.watching and self.held:
             line, newline, rest = self.held.partition("\n")
-            if self.at_line_start and self.CLOSE.startswith(line) and not newline:
+            can_be_tag = self.at_line_start and not self.in_code
+            if can_be_tag and self.CLOSE.startswith(line) and not newline:
                 return
-            if self.at_line_start and line == self.CLOSE:
+            if can_be_tag and line == self.CLOSE:
                 self.state, self.watching, self.held = "gap", False, rest
                 yield "closed", ""
                 yield from self.feed("")
                 return
             self.watching = self.OPEN not in self.line_end + line
             self.line_end = "" if newline else (self.line_end + line)[-len(self.OPEN) :]
+            self.line_begin = (self.line_begin + line).lstrip()[:3]
+            if newline:
+                self.in_code ^= self.line_begin in ("```", "~~~")
+                self.line_begin = ""
             self.at_line_start, self.held = bool(newline), rest
             yield "text", line + newline
         yield "text", self.held

@@ -737,6 +737,15 @@ async def test_a_refused_field_is_left_out_and_remembered(server, http, answer, 
     assert await body_of(server, http, asking(**changes), quirks={"gpt-6.2-sol": [quirk]}) == second
 
 
+async def test_a_level_that_was_refused_is_not_remembered(server, http):
+    """The person can pick another one, and that has to be sent."""
+    text = "Unsupported value: 'minimal' is not supported with this model. Supported values are: 'low' and 'high'."
+    server.will(refused(text, "reasoning.effort", "unsupported_value"), sse(*SHORT))
+    events = await ask(server, http, asking(params={"reasoning_effort": "minimal"}))
+    assert events[0] == TextDelta("Hi")
+    assert "reasoning" in server.received[0].json and "reasoning" not in server.received[1].json
+
+
 async def test_a_refused_picture_becomes_a_note(server, http):
     place = "input[0].content[0].image_url"
     server.will(refused(f"Invalid '{place}'. This model does not support image inputs.", place, None), sse(*SHORT))

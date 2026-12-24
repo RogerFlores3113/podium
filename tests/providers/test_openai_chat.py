@@ -378,13 +378,21 @@ async def test_whole_calls_without_number_or_id_get_an_id_of_their_own(server, h
         [call(None, "a", "f", '{"x":'), call(None, "a", arguments="1}"), call(None, "b", "g", "{}")],
         # Neither of them in the later pieces.
         [call(None, "a", "f", '{"x":'), call(arguments="1}"), call(None, "b", "g", "{}")],
+        # Whole calls under one id, or under one number without an id of their own.
+        [call(None, "a", "f", '{"x":1}'), call(None, "a", "g", "{}")],
+        [call(0, "a", "f", '{"x":1}'), call(0, None, "g", {})],
+        # A whole call that is said twice, with an empty piece at the end.
+        [call(0, "a", "f", '{"x":'), call(0, "a", "f", "1}"), call(0, "a", "f", '{"x":1}'), call(1, "b", "g", "")],
         # A call that never gets a name is no call.
         [call(0, "a", "f", '{"x":1}'), call(1, "b", "g", "{}"), call(2, "c", arguments="{}")],
     ],
 )
 async def test_calls_are_told_apart_however_a_server_marks_them(server, http, pieces):
     server.will(sse(*[calling(one) for one in pieces], piece({}, "tool_calls"), END))
-    assert calls_of(await ask(server, http)) == [ToolCallReady("a", "f", {"x": 1}), ToolCallReady("b", "g", {})]
+    first, second = calls_of(await ask(server, http))
+    assert first == ToolCallReady("a", "f", {"x": 1})
+    assert (second.name, second.input, second.broken) == ("g", {}, None)
+    assert second.id != "a"
 
 
 async def test_an_id_that_comes_twice_is_replaced(server, http):
@@ -513,7 +521,15 @@ async def test_an_answer_that_talks_about_the_tag_is_shown_as_it_is(server, http
 
 
 @pytest.mark.parametrize(
-    "text", ["Close it with `</think>`.", "```\n<think>\n</think>\n```\nDone.", "a</think>\nb", "x\n</thinking>\ny"]
+    "text",
+    [
+        "Close it with `</think>`.",
+        "```\n<think>\n</think>\n```\nDone.",
+        "It ends with this:\n\n  ```html\n</think>\n  ```\nDone.",
+        "~~~\n</think>",
+        "a</think>\nb",
+        "x\n</thinking>\ny",
+    ],
 )
 async def test_a_closing_tag_inside_an_answer_is_part_of_it(server, http, every_way, text):
     server.will(sse(piece({"content": text}, "stop"), END))
@@ -531,6 +547,12 @@ async def test_a_model_that_begins_in_the_middle_of_its_thinking_is_found_out(se
     events = await ask(server, http, quirks={"m-1": ["starts_thinking"]})
     assert (reasoning_of(events), text_of(events)) == ("plan\n", "Hi")
     assert "Learned" not in kinds_of(events)
+
+
+async def test_code_inside_the_thinking_does_not_hide_its_end(server, http, every_way):
+    server.will(sse(piece({"content": "Try:\n```py\nx = 1\n```\n</think>\nHi"}, "stop"), END))
+    events = await ask(server, http)
+    assert Learned("starts_thinking") in events and text_of(events).endswith("```\nHi")
 
 
 async def test_thinking_that_was_over_at_once_is_found_out_too(server, http, every_way):
@@ -1186,7 +1208,7 @@ def forbidden(*place) -> Answer:
     ("answer", "changes", "preset", "quirk", "field"),
     [
         (
-            refused("Unsupported value: 'temperature' does not support 0.7.", "temperature", "unsupported_value"),
+            refused("Unsupported parameter: 'temperature'", "temperature", "unsupported_parameter"),
             {"params": {"temperature": 0.7}},
             "custom",
             "temperature",
@@ -1202,29 +1224,15 @@ def forbidden(*place) -> Answer:
             "max_tokens",
         ),
         (
-            refused('reasoning_effort "low" is not supported by the chat template, supported levels: high'),
+            refused("reasoning_effort is not supported by this model"),
             {"effort": "low"},
             "llamacpp",
             "reasoning",
             "reasoning_effort",
         ),
         (refused('"gemma" does not support tools'), {"tools": [WEATHER]}, "custom", "tools", "tools"),
-        (
-            refused("No endpoints found that can handle the requested parameters.", status=404),
-            {"tools": [WEATHER]},
-            "openrouter",
-            "provider",
-            "provider",
-        ),
         (forbidden("reasoning_format"), {}, "groq", "reasoning_format", "reasoning_format"),
         (forbidden("session_id"), {}, "openrouter", "session_id", "session_id"),
-        (
-            refused("Function tools with reasoning_effort are not supported for this model."),
-            {"tools": [WEATHER], "effort": "high"},
-            "custom",
-            "reasoning",
-            "reasoning_effort",
-        ),
     ],
 )
 async def test_a_refused_field_is_left_out_and_remembered(server, http, answer, changes, preset, quirk, field):
@@ -1236,11 +1244,66 @@ async def test_a_refused_field_is_left_out_and_remembered(server, http, answer, 
     assert (await body_of(server, http, asking(**changes), preset=preset, quirks={"m-1": [quirk]})) == second
 
 
+@pytest.mark.parametrize(
+    ("answer", "changes", "preset", "field"),
+    [
+        (
+            refused("Unsupported value: 'temperature' does not support 0.7.", "temperature", "unsupported_value"),
+            {"params": {"temperature": 0.7}},
+            "custom",
+            "temperature",
+        ),
+        (
+            refused('reasoning_effort "low" is not supported by the chat template, supported levels: high'),
+            {"effort": "low"},
+            "llamacpp",
+            "reasoning_effort",
+        ),
+        (
+            refused("No endpoints found that can handle the requested parameters.", status=404),
+            {"tools": [WEATHER]},
+            "openrouter",
+            "provider",
+        ),
+    ],
+)
+async def test_a_refused_value_is_left_out_this_time_only(server, http, answer, changes, preset, field):
+    """Else a level the person picks later would never be sent, and nobody would say so."""
+    server.will(answer, sse(*C01))
+    events = await ask(server, http, asking(**changes), preset=preset)
+    assert events[0] == TextDelta("Hello")
+    first, second = (received.json for received in server.received)
+    assert first.keys() - second.keys() == {field}
+
+
+@pytest.mark.parametrize("effort", ["high", None])
+async def test_openais_newer_models_get_tools_here_without_thinking(server, http, effort):
+    """They refuse the two together also when no level is sent, and only take "none"."""
+    text = "Function tools with reasoning_effort are not supported for gpt-5.6-sol in /v1/chat/completions."
+    server.will(refused(text, "reasoning_effort"), sse(*C01))
+    events = await ask(server, http, asking(tools=[WEATHER], effort=effort))
+    assert events[:2] == [Learned("tools_or_thinking"), TextDelta("Hello")]
+    assert (server.received[1].json["reasoning_effort"], len(server.received[1].json["tools"])) == ("none", 1)
+    quirks = {"m-1": ["tools_or_thinking"]}
+    body = await body_of(server, http, asking(tools=[WEATHER], effort=effort), quirks=quirks)
+    assert body == server.received[1].json
+    assert (await body_of(server, http, asking(effort="high"), quirks=quirks))["reasoning_effort"] == "high"
+
+
+async def test_a_model_that_takes_no_tools_here_at_all_says_so(server, http):
+    text = "Function tools with reasoning_effort are not supported for gpt-6.2-sol. Use /v1/responses instead."
+    no_none = "Unsupported value: 'reasoning_effort' does not support 'none' with this model."
+    both = refused(text, "reasoning_effort")
+    server.will(both, refused(no_none, "reasoning_effort", "unsupported_value"), both)
+    [error] = await ask(server, http, asking(tools=[WEATHER], effort="high"))
+    assert (error.kind, error.detail, len(server.received)) == ("unsupported_parameter", text, 3)
+
+
 async def test_a_refused_picture_becomes_a_note(server, http):
     hint = "image input is not supported - hint: if this is unexpected, you may need to provide the mmproj"
     server.will(refused(hint, status=500), sse(*C01))
     events = await ask(server, http, asking(user(PNG, "What is this?")))
-    assert events[0] == Learned("images")
+    assert events[0] == TextDelta("Hello")  # and nothing is remembered: the server can be started with it next time
     assert server.received[1].json["messages"][1]["content"].startswith("[a picture, which this model cannot see]")
 
 

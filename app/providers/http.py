@@ -16,8 +16,10 @@ A streaming adapter looks like this:
 import asyncio
 import json
 import logging
+import math
 import random
 import re
+import ssl
 from asyncio import sleep
 from collections.abc import AsyncGenerator, AsyncIterator, Awaitable, Callable, Iterable, Mapping
 from contextlib import aclosing, asynccontextmanager, suppress
@@ -43,6 +45,9 @@ ANSWER_SECONDS = 20.0  # for everything that is not a stream
 LAST_BYTES_SECONDS = 0.05
 REFUSED_FIELDS = 3  # in one request, before the refusal is shown to the person
 MAX_DETAIL = 500  # characters of the provider's own text
+MAX_SEARCHED = 2_000  # characters of it that are searched for names and keys. Some send a whole picture back.
+MAX_PAGE = 20_000  # characters of a web page in which its title has to be
+MOST_BYTES = 64 * 2**20  # of one line, one event or one answer that is no stream. A few bytes can unpack to gigabytes.
 
 # ---- reading a stream ----
 
@@ -61,6 +66,8 @@ async def read_lines(response: httpx2.Response) -> AsyncGenerator[bytes]:
         async for chunk in chunks:
             for line in _complete_lines(buffer, chunk):
                 yield line
+            if len(buffer) > MOST_BYTES:
+                raise _too_much()
     if buffer:
         yield bytes(buffer).removesuffix(b"\r")
 
@@ -94,7 +101,7 @@ async def read_events(response: httpx2.Response) -> AsyncGenerator[ServerEvent]:
     An event the server did not finish with a blank line is given out too, because some never send the last
     one. When the connection was cut, that event holds half a JSON object.
     """
-    name, data, first = "", [], True
+    name, data, size, first = "", [], 0, True
     async with aclosing(read_lines(response)) as lines:
         async for line in lines:
             if first:
@@ -102,8 +109,11 @@ async def read_events(response: httpx2.Response) -> AsyncGenerator[ServerEvent]:
             if not line:
                 if data:
                     yield ServerEvent(name, "\n".join(data))
-                name, data = "", []
+                name, data, size = "", [], 0
                 continue
+            size += len(line)
+            if size > MOST_BYTES:
+                raise _too_much()
             field, _, value = line.partition(b":")  # a comment has an empty field name
             text = value.removeprefix(b" ").decode("utf-8", "replace")
             if field == b"data":
@@ -112,6 +122,10 @@ async def read_events(response: httpx2.Response) -> AsyncGenerator[ServerEvent]:
                 name = text
     if data:
         yield ServerEvent(name, "\n".join(data))
+
+
+def _too_much() -> ProviderError:
+    return ProviderError("bad_response", "The model server sent more at once than Podium can take in.")
 
 
 async def drain(events: AsyncIterator) -> None:
@@ -213,10 +227,9 @@ async def _ask(http: httpx2.AsyncClient, target: Target, method: str, url: str, 
             async with asyncio.timeout(seconds):
                 response = await _send(http, target, method, url, **request)
                 async with aclosing(response):
-                    await _read_body(target, response)
+                    return await _in_memory(target, response)
         except TimeoutError as error:
             raise ProviderError("network", f"{target.name} did not answer within {seconds:g} seconds.") from error
-        return response
 
     response = await _persist(target, attempt, loading_tries=0)
     try:
@@ -276,11 +289,10 @@ async def _send(http: httpx2.AsyncClient, target: Target, method: str, url: str,
         raise _no_answer(target, url, error) from _without_secrets(error)
     limits["read"] = silence
     try:
-        await _check(target, response)
+        return await _check(target, response)
     except BaseException:
         await response.aclose()
         raise
-    return response
 
 
 def _request(
@@ -296,14 +308,15 @@ def _request(
         raise _unsendable(target) from None
 
 
-async def _check(target: Target, response: httpx2.Response) -> None:
-    """Returns when the response is good, and raises what is wrong with it otherwise."""
+async def _check(target: Target, response: httpx2.Response) -> httpx2.Response:
+    """The response when it is good, and otherwise raises what is wrong with it."""
     kind = _content_type(response)
     if response.is_success and kind not in ("application/json", "text/html"):
-        return
+        return response
     if response.has_redirect_location:
         raise _moved(target, response)
-    body = await _read_body(target, response)
+    response = await _in_memory(target, response)
+    body = response.content
     if not response.is_success:
         error = refusal(target, response.status_code, response.headers, body)
     elif kind == "text/html":
@@ -311,17 +324,33 @@ async def _check(target: Target, response: httpx2.Response) -> None:
     elif (payload := _error_in(body)) is not None:
         error = refusal_in_stream(target, payload)
     else:
-        return
+        return response
     raise _Again(error, error.retry_after) if _can_pass(error, response.headers) else error
 
 
-async def _read_body(target: Target, response: httpx2.Response) -> bytes:
+async def _in_memory(target: Target, response: httpx2.Response) -> httpx2.Response:
+    """The response with its whole body. Of a refusal the status alone still says what happened."""
+    body = b""
     try:
-        return await response.aread()
+        async with asyncio.timeout(None if response.is_success else ANSWER_SECONDS):
+            body = await _read_body(response)
+    except TimeoutError:
+        pass
     except httpx2.RequestError as error:
         if response.is_success:
             raise _Again(interrupted(target)) from error
-        return b""  # the status alone still says what happened
+    headers = {name: value for name, value in response.headers.items() if name != "content-encoding"}
+    return httpx2.Response(response.status_code, headers=headers, content=body, request=response.request)
+
+
+async def _read_body(response: httpx2.Response) -> bytes:
+    body = bytearray()
+    async with aclosing(response.aiter_bytes()) as chunks:
+        async for chunk in chunks:
+            body += chunk
+            if len(body) > MOST_BYTES:
+                raise _too_much()
+    return bytes(body)
 
 
 def _error_in(body: bytes) -> Any:
@@ -358,10 +387,11 @@ async def without_refused(
 ) -> AsyncGenerator[Event]:
     """Asks again without the field a model refused, and says which one that was before its answer begins.
 
-    `known` are the quirks from before. `ask` starts one request that leaves out the given quirks. `quirk_of`
-    translates the provider's name for a field into ours, or returns None when we did not send such a field.
+    What may be different next time is left out of this one request only. `known` are the quirks from before.
+    `ask` starts one request that leaves out the given quirks. `quirk_of` translates the provider's name for a
+    field into ours, or returns None when we did not send such a field.
     """
-    left_out, learned, began = set(known), [], False
+    left_out, learned, tries, began = set(known), [], 0, False
     while True:
         try:
             async with aclosing(ask(frozenset(left_out))) as events:
@@ -373,13 +403,35 @@ async def without_refused(
                     yield event
             return
         except ProviderError as error:
-            if began or error.kind != "unsupported_parameter" or len(learned) == REFUSED_FIELDS:
+            if began or error.kind != "unsupported_parameter" or tries == REFUSED_FIELDS:
                 raise
             quirk = quirk_of(error)
             if quirk is None or quirk in left_out:
                 raise
+            if not _can_change(error):
+                learned.append(quirk)
         left_out.add(quirk)
-        learned.append(quirk)
+        tries += 1
+
+
+# A value that a model does not have, a local server that was started without something, and OpenRouter, where nobody
+# takes this request right now.
+_CHANGING_WORDS = (
+    "unsupported value",
+    "supported levels",
+    "provide the mmproj",
+    "requires --",
+    "no endpoints found that",
+)
+
+
+def _can_change(error: ProviderError) -> bool:
+    """Whether the same field can be welcome in the next request. Then it must not be left out for good.
+
+    The person can pick another value or start the server another way. The form of the messages is always ours.
+    """
+    text = error.detail.lower()
+    return any(words in text for words in _CHANGING_WORDS) and not (error.param or "").startswith("messages")
 
 
 # ---- when there is no answer ----
@@ -404,6 +456,8 @@ def interrupted(target: Target, anything_came: bool = True) -> ProviderError:
 def _no_answer(target: Target, url: str, error: httpx2.RequestError) -> Exception:
     """What a failure before the first byte means."""
     name = target.name
+    if isinstance(error, httpx2.ConnectError) and (broken := _broken_tls(error)):
+        return ProviderError("network", broken.format(name=name), _detail(target, str(error)))
     match error:
         case PrivateAddress():
             return ProviderError("network", str(error))
@@ -412,13 +466,39 @@ def _no_answer(target: Target, url: str, error: httpx2.RequestError) -> Exceptio
             return ProviderError("network", text)
         case httpx2.LocalProtocolError():
             return _unsendable(target)
+        case httpx2.PoolTimeout():
+            text = "Podium is waiting for too many answers at once. Try again when one of them is done."
+            return ProviderError("network", text)
+        case httpx2.ProxyError():
+            text = f"The proxy of this computer did not let Podium through to {name}. Check its settings."
+            return ProviderError("network", text, _detail(target, str(error)))
         case httpx2.ConnectError() | httpx2.ConnectTimeout() if is_local(url):
             text = f"Nothing answers at {httpx2.URL(url).netloc.decode()}. Start {name}, then try again."
             return ProviderError("not_running", text, _detail(target, str(error)))
         case httpx2.ReadError() | httpx2.WriteError() | httpx2.RemoteProtocolError():
             # The server closed a connection that had been idle, or fell over. A new connection tells which.
-            return _Again(_unreachable(target, error), wait=0)
+            return _Again(_hung_up(target, error) if is_local(url) else _unreachable(target, error), wait=0)
     return _unreachable(target, error)
+
+
+def _broken_tls(error: BaseException | None) -> str | None:
+    """What to say when the server answers, but not over a safe connection. None for every other failure."""
+    while error is not None:
+        if isinstance(error, ssl.SSLCertVerificationError):
+            return (
+                "This computer does not trust the certificate of {name}. "
+                "Add it to the trusted certificates of this computer, then start Podium again."
+            )
+        if isinstance(error, ssl.SSLError):
+            return "{name} did not accept a connection over https. Check the address in Settings."
+        error = error.__cause__ or error.__context__
+    return None
+
+
+def _hung_up(target: Target, error: Exception) -> ProviderError:
+    """A local runtime does this when it crashes, mostly because the memory is not enough."""
+    text = f"{target.name} hung up without an answer. Check that it is still running, then try again."
+    return ProviderError("network", text, _detail(target, str(error)))
 
 
 def _unreachable(target: Target, error: Exception) -> ProviderError:
@@ -462,7 +542,17 @@ _NO_CREDIT = {
     "organization_usage_limit_exceeded",
     "billing_error",
     "enforced_spend_limit_reached",
+    "exceeded_current_quota_error",  # Moonshot
 }
+_NO_CREDIT_WORDS = (
+    "credit balance is too low",
+    "insufficient balance",
+    "have any credits",
+    "used all available credits",
+)
+_BAD_KEY_WORDS = ("api key not valid", "incorrect api key")  # Google and xAI say it with status 400
+_FILTERED = {"content_filter", "content_policy_violation", "image_content_policy_violation", "bio_policy"}
+_FILTERED_WORDS = ("content management policy", "was flagged")
 _TOO_LONG = {"context_length_exceeded", "exceed_context_size_error", "request_too_large"}
 _TOO_LONG_WORDS = (
     "prompt is too long",
@@ -471,12 +561,16 @@ _TOO_LONG_WORDS = (
     "context size",
     "context window",
     "too many tokens",
+    "exceeds the maximum number of tokens",  # Gemini
+    "exceed context limit",  # Claude, when the longest answer does not fit behind the chat
 )
 _UNKNOWN_MODEL_WORDS = ("non-serverless model", "model_not_found", "model_not_supported", "does not exist")
-_UNSUPPORTED = {"unsupported_parameter", "unsupported_value"}
+_UNSUPPORTED = {"unsupported_parameter", "unsupported_value", "unknown_parameter"}
 _UNSUPPORTED_WORDS = (
     "does not support",
     "unsupported parameter",
+    "unknown parameter",
+    "unrecognized request argument",
     "extra inputs are not permitted",
     "is not supported",
     "are not supported",
@@ -495,7 +589,8 @@ _FIELD_NAMES = [
         r"(reasoning_effort)",
         r"(tools?) \w+ requires --",
         r"must be verified to generate ([\w ]+)",
-        r"unsupported (?:parameter|value)s?:? [`'\"]?([\w.-]+)",
+        r"(?:unsupported|unknown) (?:parameter|value)s?:? [`'\"]?([\w.-]+)",
+        r"unrecognized request arguments? supplied: ([\w.-]+)",
         r"does not support (?:the )?(?:parameter |argument |field )?[`'\"]?([\w.-]+)",
         r"no endpoints found that support (tool|image)",
         r"([\w.-]+): extra inputs are not permitted",
@@ -519,6 +614,7 @@ _MESSAGES: dict[ErrorKind, str] = {
     "loading": "{name} is still loading the model. Try again {when}.",
     "bad_response": "The address of {name} does not look like a model server. Check it in Settings.",
 }
+_FILTERED_MESSAGE = "The content filter of {name} refused this request. Change your message, or pick another model."
 
 
 @dataclass(frozen=True, slots=True)
@@ -543,8 +639,8 @@ def refusal(target: Target, status: int, headers: Headers, body: bytes) -> Provi
     if kind in ("rate_limit", "overloaded", "loading"):
         asked = _asked_to_wait(httpx2.Headers(headers))
         wait = asked if asked is not None else told.wait
-    message = _MESSAGES[kind]
-    if kind == "bad_key" and not target.key:
+    message = _FILTERED_MESSAGE if _is_filtered(told) else _MESSAGES[kind]
+    if kind == "bad_key" and not (target.key or target.headers):  # the key can also be in a header
         message = "{name} needs a key. Enter it in Settings."
     return ProviderError(
         kind,
@@ -565,12 +661,20 @@ def refusal_in_stream(target: Target, error: Any) -> ProviderError:
     return refusal(target, _status_in(frame), {}, json.dumps(frame).encode())
 
 
-_STATUS_OF_MARK = {
+# What OpenAI's Responses says about a request that will never work, so nobody should try it again as it is.
+_BAD_REQUEST = """
+    invalid_prompt invalid_image invalid_image_format invalid_base64_image invalid_image_url invalid_image_mode
+    image_too_large image_too_small image_parse_error image_file_too_large unsupported_image_media_type empty_image_file
+    failed_to_download_image image_file_not_found
+""".split()
+_STATUS_OF_MARK = {  # the first one that fits
     "rate_limit_exceeded": 429,
     "rate_limit_error": 429,
     "resource_exhausted": 429,
     "authentication_error": 401,
-    "invalid_request_error": 400,
+    "invalid_api_key": 401,
+    "model_not_found": 404,
+    **dict.fromkeys((*sorted(_FILTERED), *_BAD_REQUEST, "invalid_request_error"), 400),
 }
 
 
@@ -589,15 +693,20 @@ def _kind_of(status: int, told: _Told) -> ErrorKind:
     """The first rule that fits wins. Codes and types come first where a provider sends them, words last."""
     text, marks = told.text.lower(), told.marks
     bad_input = status in (400, 422)
-    if status == 401 or (status == 400 and ("api_key_invalid" in marks or "api key not valid" in text)):
+    if status == 401 or (
+        status == 400 and ("api_key_invalid" in marks or any(words in text for words in _BAD_KEY_WORDS))
+    ):
         return "bad_key"
-    if status == 402 or marks & _NO_CREDIT or "credit balance is too low" in text:
+    if status == 402 or marks & _NO_CREDIT or any(words in text for words in _NO_CREDIT_WORDS):
         return "no_credit"
+    if _is_filtered(told):
+        return "invalid_request"
     if _NO_HOST in text:
         return "unsupported_parameter"
     if status == 404 or (status == 400 and any(words in marks or words in text for words in _UNKNOWN_MODEL_WORDS)):
         return "unknown_model"
-    if status == 413 or marks & _TOO_LONG or any(words in text for words in _TOO_LONG_WORDS):
+    too_long = status != 429 and any(words in text for words in _TOO_LONG_WORDS)  # 429 counts the tokens of a minute
+    if status == 413 or marks & _TOO_LONG or too_long:
         return "context_too_long"
     unsupported = marks & _UNSUPPORTED or any(words in text for words in _UNSUPPORTED_WORDS)
     if (bad_input and unsupported) or any(words in text for words in _CANNOT):
@@ -611,6 +720,10 @@ def _kind_of(status: int, told: _Told) -> ErrorKind:
     if status >= 500:
         return "overloaded"
     return "bad_response" if status < 300 else "invalid_request"
+
+
+def _is_filtered(told: _Told) -> bool:
+    return bool(told.marks & _FILTERED) or any(words in told.text.lower() for words in _FILTERED_WORDS)
 
 
 def _read_refusal(body: bytes) -> _Told:
@@ -677,7 +790,7 @@ def _field_of(payload: dict) -> str | None:
 
 
 def _named_field(text: str) -> str | None:
-    found = next(filter(None, (pattern.search(text) for pattern in _FIELD_NAMES)), None)
+    found = next(filter(None, (pattern.search(text[:MAX_SEARCHED]) for pattern in _FIELD_NAMES)), None)
     return found[1].rstrip(".") if found else None
 
 
@@ -686,24 +799,32 @@ def _retry_delay(payload: dict) -> float | None:
     details = payload.get("details")
     for detail in details if isinstance(details, list) else []:
         delay = detail.get("retryDelay") if isinstance(detail, dict) else None
-        if isinstance(delay, str) and (found := re.fullmatch(r"([\d.]+)s", delay)):
-            return float(found[1])
+        if isinstance(delay, str) and delay.endswith("s"):
+            return _seconds(delay.removesuffix("s"))
     return None
 
 
 def _asked_to_wait(headers: Headers) -> float | None:
     """Seconds, from retry-after-ms or Retry-After, which is a number or a date."""
-    with suppress(KeyError, ValueError):
-        return max(float(headers["retry-after-ms"]) / 1000, 0)
-    value = headers.get("retry-after")
-    if value is None:
-        return None
-    with suppress(ValueError):
-        return max(float(value), 0)
+    if (thousandths := _seconds(headers.get("retry-after-ms", ""))) is not None:
+        return thousandths / 1000
+    value = headers.get("retry-after", "")
+    if (seconds := _seconds(value)) is not None:
+        return seconds
     with suppress(ValueError):
         moment = parsedate_to_datetime(value)
+        moment = moment if moment.tzinfo else moment.replace(tzinfo=UTC)
         return max((moment - datetime.now(UTC)).total_seconds(), 0)
     return None
+
+
+def _seconds(text: str) -> float | None:
+    """A number as a server wrote it. Python also reads "nan" and "inf", and nobody can wait that long."""
+    try:
+        seconds = float(text)
+    except ValueError:
+        return None
+    return max(seconds, 0) if math.isfinite(seconds) else None
 
 
 def _when(seconds: float | None) -> str:
@@ -721,21 +842,25 @@ def _plain(body: bytes) -> str:
     text = body.decode("utf-8", "replace").strip()
     if not text.startswith("<"):
         return text
-    title = re.search(r"<title[^>]*>(.*?)</title>", text, re.IGNORECASE | re.DOTALL)
+    title = re.search(r"<title[^>]*>(.*?)</title>", text[:MAX_PAGE], re.IGNORECASE | re.DOTALL)
     return title[1].strip() if title else ""
 
 
 def _detail(target: Target, text: str) -> str:
     """The provider's own text, short, and without the key. Some repeat a part of it: sk-abc***xyz."""
-    for secret in (target.key, *target.headers.values()):
-        if len(secret) >= 8:
-            text = text.replace(secret, "[key]")
+    words = (word for value in target.headers.values() for word in value.split())  # "Bearer" and the key behind it
+    secrets = [secret for secret in (target.key, *target.headers.values(), *words) if len(secret) >= 8]
+    for secret in secrets:
+        text = text.replace(secret, "[key]")
 
     def hide(match: re.Match) -> str:
         begin, end = match[1], match[2]
-        ours = (len(begin) > 1 and target.key.startswith(begin)) or (len(end) > 1 and target.key.endswith(end))
+        ours = any(
+            (len(begin) > 1 and secret.startswith(begin)) or (len(end) > 1 and secret.endswith(end))
+            for secret in secrets
+        )
         return "[key]" if ours else match[0]
 
-    if len(target.key) >= 8:
-        text = re.sub(r"([\w-]*)(?:\*{2,}|\.{3}|\u2026)([\w-]*)", hide, text)
+    if secrets:
+        text = re.sub(r"([\w-]*)(?:\*{2,}|\.{3}|\u2026)([\w-]*)", hide, text[:MAX_SEARCHED])
     return text[:MAX_DETAIL]

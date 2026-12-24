@@ -1,8 +1,11 @@
 """The transport under every adapter: streams cut anywhere, refusals in every shape, trying again, keys."""
 
 import asyncio
+import gzip
 import json
 import logging
+import ssl
+import time
 from contextlib import aclosing
 from datetime import UTC, datetime, timedelta
 from email.utils import format_datetime
@@ -41,6 +44,9 @@ SLOW_DOWN = {
         "code": "slow_down",
     }
 }
+
+
+TOO_MUCH = "The model server sent more at once than Podium can take in."
 
 
 async def read(http, target) -> list:
@@ -122,6 +128,28 @@ async def test_letters_cut_between_two_pieces_arrive_whole(server, http, every_w
 async def test_half_a_letter_at_the_end_of_a_cut_stream_is_no_crash(server, http, every_way):
     ((_, data),) = await events_of(server, http, b'data: {"a":"lo \xf0\x9f')
     assert json_object(data) is None
+
+
+@pytest.mark.parametrize("body", [b"data: " + b"x" * 5000, b"data: x\n" * 1000])
+async def test_a_line_or_an_event_without_an_end_does_not_fill_the_memory(server, http, monkeypatch, body):
+    monkeypatch.setattr("app.providers.http.MOST_BYTES", 1000)
+    server.will(Answer([body], headers={"Content-Type": "text/event-stream"}))
+    error = await refused(read(http, server.target()))
+    assert (error.kind, error.message) == ("bad_response", TOO_MUCH)
+
+
+@pytest.mark.parametrize("status", [200, 400])
+async def test_an_answer_that_unpacks_to_far_too_much_is_not_unpacked(server, http, monkeypatch, status):
+    monkeypatch.setattr("app.providers.http.MOST_BYTES", 100_000)
+    bomb = gzip.compress(b" " * 10_000_000)
+    server.will(reply(bomb, status, headers={"Content-Encoding": "gzip"}))
+    assert (await refused(read(http, server.target()))).message == TOO_MUCH
+
+
+async def test_a_packed_answer_is_read_like_any_other(server, http):
+    server.will(reply(gzip.compress(b'{"a":1}'), headers={"Content-Encoding": "gzip"}))
+    target = server.target()
+    assert await get_json(http, target, target.base_url, headers={}) == {"a": 1}
 
 
 def test_only_json_objects_count_as_events():
@@ -519,6 +547,50 @@ async def test_an_answer_cut_in_the_middle_is_asked_for_again(server, http, no_w
     assert await get_json(http, target, target.base_url, headers={}) == {"data": []}
 
 
+async def test_a_refusal_that_never_ends_is_shown_by_its_status(server, http, monkeypatch):
+    monkeypatch.setattr("app.providers.http.ANSWER_SECONDS", 0.05)
+    server.will(Answer([b'{"error":', 60.0], status=401, headers={"Content-Type": "application/json"}))
+    error = await refused(read(http, server.target()))
+    assert (error.kind, error.detail) == ("bad_key", "")
+
+
+async def test_a_chat_that_waits_for_a_free_connection_too_long_says_so(server, no_waiting):
+    """Nothing is wrong with the internet connection then."""
+    limits, timeout = httpx2.Limits(max_connections=1), httpx2.Timeout(2, pool=0.05)
+    server.will(sse("first", 60.0))
+    target = server.target()
+    async with (
+        httpx2.AsyncClient(timeout=timeout, limits=limits, trust_env=False) as http,
+        open_stream(http, target, target.base_url, {}, headers={}),
+    ):
+        error = await refused(read(http, target))
+    assert error.message == "Podium is waiting for too many answers at once. Try again when one of them is done."
+
+
+@pytest.mark.parametrize(
+    ("cause", "text"),
+    [
+        (ssl.SSLCertVerificationError("self-signed certificate"), "This computer does not trust the certificate of "),
+        (ssl.SSLError("wrong version number"), "Testhost did not accept a connection over https."),
+    ],
+)
+async def test_a_server_without_a_safe_connection_is_not_called_switched_off(server, cause, text):
+    def refuse(_request):
+        raise httpx2.ConnectError("") from cause
+
+    async with httpx2.AsyncClient(transport=httpx2.MockTransport(refuse)) as http:
+        error = await refused(read(http, server.target()))
+    assert error.kind == "network" and error.message.startswith(text)
+
+
+async def test_a_proxy_that_refuses_is_named_as_the_reason(server):
+    server.on("api.example.com:443", Answer(status=407))
+    async with httpx2.AsyncClient(timeout=2, trust_env=False, proxy=server.url) as http:
+        error = await refused(read(http, server.target(base_url="https://api.example.com/v1")))
+    text = "The proxy of this computer did not let Podium through to Testhost. Check its settings."
+    assert (error.kind, error.message) == ("network", text)
+
+
 # ---- refusals, as the providers send them (E01 to E31 of the research notes) ----
 
 REFUSALS = {
@@ -695,6 +767,8 @@ def test_a_refused_field_is_named(case, field):
         (400, "property 'top_k' is unsupported", "top_k"),
         (422, "top_k is not supported", "top_k"),
         (400, "Extra inputs are not permitted, field: 'top_k'", "top_k"),
+        (400, "Unknown parameter: 'top_k'.", "top_k"),
+        (400, "Unrecognized request argument supplied: top_k", "top_k"),
         (400, "tool_choice is not supported for this model", "tool_choice"),
         (400, "tool use is not supported", "tool"),
         (400, "Function tools with reasoning_effort are not supported", "reasoning_effort"),
@@ -718,6 +792,18 @@ def test_a_field_named_only_in_the_words_is_found(status, text, field):
     [
         (403, {"message": "Not for you"}, "no_permission", "Not for you"),
         (413, {"error": {"type": "request_too_large", "message": "Too big"}}, "context_too_long", "Too big"),
+        (
+            400,
+            {"error": {"message": "The input token count (1200000) exceeds the maximum number of tokens allowed."}},
+            "context_too_long",
+            "The input token count (1200000) exceeds the maximum number of tokens allowed.",
+        ),
+        (
+            400,
+            {"error": {"message": "input length and `max_tokens` exceed context limit: 188240 + 21333 > 200000"}},
+            "context_too_long",
+            "input length and `max_tokens` exceed context limit: 188240 + 21333 > 200000",
+        ),
         (404, {"detail": "Not Found"}, "unknown_model", "Not Found"),
         (400, {"error": {"message": "No.", "code": "model_not_supported"}}, "unknown_model", "No."),
         (401, {"title": "Unauthorized", "status": 401, "detail": "Authentication failed"}, "bad_key", None),
@@ -733,6 +819,35 @@ def test_other_shapes_of_a_refusal_are_understood(status, body, kind, detail):
     error = refusal(OPENAI, status, {}, json.dumps(body).encode())
     assert error.kind == kind
     assert detail is None or error.detail == detail
+
+
+@pytest.mark.parametrize(
+    ("status", "text", "kind"),
+    [
+        (400, "Incorrect API key provided: xx***. You can obtain an API key from https://console.x.ai.", "bad_key"),
+        (403, "Your newly created team doesn't have any credits or licenses yet.", "no_credit"),
+        (429, "Insufficient balance or no resource package. Please recharge.", "no_credit"),
+        (429, "Too many tokens, please wait before trying again.", "rate_limit"),
+    ],
+)
+def test_a_wrong_key_no_money_and_a_limit_are_told_apart_by_the_words(status, text, kind):
+    assert refusal(OPENAI, status, {}, json.dumps({"error": text}).encode()).kind == kind
+
+
+@pytest.mark.parametrize(
+    ("status", "error"),
+    [
+        (400, {"code": "content_filter", "message": "The prompt triggered our content management policy."}),
+        (403, {"code": 403, "message": 'This model requires moderation. Your input was flagged for "violence".'}),
+        (200, {"code": "image_content_policy_violation", "message": "No."}),
+        (200, {"code": "invalid_prompt", "message": "Your prompt was flagged."}),
+    ],
+)
+def test_a_filter_is_not_mistaken_for_a_missing_right_or_a_busy_server(status, error):
+    body = {"error": error}
+    found = refusal_in_stream(OPENAI, body) if status == 200 else refusal(OPENAI, status, {}, json.dumps(body).encode())
+    text = "The content filter of OpenAI refused this request. Change your message, or pick another model."
+    assert (found.kind, found.message) == ("invalid_request", text)
 
 
 def test_the_provider_behind_openrouter_is_heard():
@@ -759,6 +874,9 @@ def test_googles_wait_in_the_body_counts_when_no_header_says_more():
         ("0", 0, "in a moment."),
         ("-3", 0, "in a moment."),
         ("soon", None, "in a moment."),
+        ("nan", None, "in a moment."),
+        ("inf", None, "in a moment."),
+        ("1e999", None, "in a moment."),
     ],
 )
 def test_the_wait_is_told_in_words(header, seconds, words):
@@ -771,9 +889,28 @@ def test_a_wait_until_a_date_that_has_passed_is_no_wait():
     assert refusal(OPENAI, 429, {"Retry-After": "Thu, 24 Dec 2020 10:00:05 GMT"}, b"").retry_after == 0
 
 
+@pytest.mark.parametrize("zone", ["GMT", "+0000", "-0000", ""])
+def test_a_wait_until_a_date_is_understood_with_and_without_a_zone(zone):
+    moment = (datetime.now(UTC) + timedelta(minutes=10)).strftime("%a, %d %b %Y %H:%M:%S")
+    assert refusal(OPENAI, 429, {"Retry-After": f"{moment} {zone}".strip()}, b"").message.endswith("in 10 minutes.")
+
+
 def test_a_missing_key_is_asked_for():
     keyless = Target("c", "vLLM", "vllm", "openai-chat", "http://127.0.0.1:8000/v1")
     assert refusal(keyless, 401, {}, b"").message == "vLLM needs a key. Enter it in Settings."
+
+
+def test_a_key_in_a_header_is_not_asked_for_again():
+    target = Target("c", "Gate", "custom", "openai-chat", "https://x.example", headers={"Authorization": "Bearer abc"})
+    assert refusal(target, 401, {}, b"").message == "Gate did not accept the key. Check it in Settings."
+
+
+@pytest.mark.parametrize("words", ["Bad input: ", "x is not supported: "])
+def test_a_provider_that_sends_a_picture_back_does_not_stop_podium(words):
+    """The search for keys and names took minutes for one photo, and nothing else ran meanwhile."""
+    began = time.perf_counter()
+    refusal(OPENAI, 400, {}, json.dumps({"error": words + "iVBORw0KGgo" * 100_000}).encode())
+    assert time.perf_counter() - began < 1
 
 
 def test_a_long_text_from_a_provider_is_cut():
@@ -796,6 +933,9 @@ def test_a_long_text_from_a_provider_is_cut():
         ({"code": "resource_exhausted", "message": "quota exceeded"}, "rate_limit", "quota exceeded"),
         ({"type": "authentication_error", "message": "no"}, "bad_key", "no"),
         ({"code": "context_length_exceeded", "message": "too long"}, "context_too_long", "too long"),
+        ({"code": "invalid_image_format", "message": "odd"}, "invalid_request", "odd"),
+        ({"code": "invalid_api_key", "type": "invalid_request_error", "message": "no"}, "bad_key", "no"),
+        ({"code": "model_not_found", "type": "invalid_request_error", "message": "no"}, "unknown_model", "no"),
         ({"type": "invalid_request_error", "message": "odd"}, "invalid_request", "odd"),
         ("an error was encountered while running the model", "overloaded", None),
         ([{"error": {"code": 429, "message": "quota"}}], "rate_limit", "quota"),
@@ -836,6 +976,13 @@ def test_ordinary_stars_and_dots_stay():
 def test_secrets_in_other_headers_are_cut_out_too():
     target = Target("c", "Azure", "azure", "openai-responses", "https://x.example", headers={"api-key": "0123456789ab"})
     assert refusal(target, 401, {}, b'{"message":"key 0123456789ab is wrong"}').detail == "key [key] is wrong"
+
+
+@pytest.mark.parametrize("text", ["sk-live-0123456789 is wrong", "sk-live-****6789 is wrong"])
+def test_a_key_behind_the_word_bearer_in_a_header_is_cut_out_too(text):
+    headers = {"Authorization": "Bearer sk-live-0123456789"}
+    target = Target("c", "Gate", "custom", "openai-chat", "https://x.example", headers=headers)
+    assert refusal(target, 401, {}, json.dumps({"error": text}).encode()).detail == "[key] is wrong"
 
 
 async def test_no_key_reaches_the_log(server, http, no_waiting, caplog):
@@ -886,6 +1033,26 @@ async def test_after_three_refused_fields_the_person_hears_about_it():
     (error,) = await collect(without_refused([], ask, by_param))
     assert (error.kind, error.param) == ("unsupported_parameter", "d")
     assert len(asked) == 4
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Unsupported value: 'effort' does not support 'low' with this model.",
+        "No endpoints found that support image input",
+        "image input is not supported - hint: if this is unexpected, you may need to provide the mmproj",
+        "tools param requires --jinja flag",
+    ],
+)
+async def test_what_can_be_different_next_time_is_not_remembered(text):
+    """Another level, a server started another way: a field left out for good would be missing then without a word."""
+
+    async def ask(left_out: frozenset[str]):
+        if "effort" not in left_out:
+            raise ProviderError("unsupported_parameter", "No", text, param="effort")
+        yield Done("stop")
+
+    assert await collect(without_refused([], ask, by_param)) == [Done("stop")]
 
 
 async def test_a_refusal_of_something_that_was_not_sent_is_shown():
