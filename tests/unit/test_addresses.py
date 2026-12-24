@@ -3,6 +3,7 @@
 import asyncio
 import socket
 
+import httpcore2
 import httpx2
 import pytest
 
@@ -45,7 +46,9 @@ async def web_server():
         yield server.sockets[0].getsockname()[1], hits
 
 
-@pytest.mark.parametrize("address", ["1.1.1.1", "140.82.121.4", "2606:4700::1111", "::ffff:1.1.1.1"])
+@pytest.mark.parametrize(
+    "address", ["1.1.1.1", "140.82.121.4", "2606:4700::1111", "::ffff:1.1.1.1", "64:ff9b::1.1.1.1"]
+)
 def test_internet_addresses_are_public(address):
     assert is_public(address)
 
@@ -68,6 +71,11 @@ def test_internet_addresses_are_public(address):
         "fd00::1",
         "::ffff:127.0.0.1",
         "2002:7f00:1::",
+        "64:ff9b::169.254.169.254",  # networks without IPv4 write its addresses like this
+        "64:ff9b::10.0.0.5",
+        "::127.0.0.1",
+        "::ffff:0:127.0.0.1",
+        "fec0::1",
     ],
 )
 def test_addresses_inside_a_network_are_not_public(address):
@@ -82,6 +90,18 @@ async def test_every_way_to_write_this_computer_is_refused(web_server, host):
     async with public_client() as client:
         with pytest.raises(httpx2.HTTPError):
             await client.get(f"http://{host}:{port}/")
+    assert hits == []
+
+
+async def test_a_proxy_from_the_environment_is_not_used_because_it_would_look_names_up_unchecked(
+    names, web_server, monkeypatch
+):
+    port, hits = web_server
+    monkeypatch.setenv("ALL_PROXY", f"http://127.0.0.1:{port}")
+    names["evil.example"] = ["10.0.0.5"]
+    async with public_client() as client:
+        with pytest.raises(PrivateAddress):
+            await client.get("http://evil.example/")
     assert hits == []
 
 
@@ -114,6 +134,34 @@ async def test_a_redirect_into_the_network_is_refused(names, monkeypatch):
     async with public_client(follow_redirects=True) as client:
         with pytest.raises(PrivateAddress, match=r"169\.254\.169\.254"):
             await client.get("http://page.example/")
+
+
+async def test_a_name_with_many_dead_addresses_takes_no_longer_than_one(names, monkeypatch):
+    names["slow.example"] = [f"8.8.8.{number}" for number in range(20)]
+    tried = []
+
+    async def connect(_network, host, _port, seconds, *_more):
+        tried.append(host)
+        await asyncio.sleep(seconds)
+        raise httpcore2.ConnectTimeout
+
+    monkeypatch.setattr(httpcore2.AnyIOBackend, "connect_tcp", connect)
+    async with public_client(timeout=0.2) as client:
+        async with asyncio.timeout(1):
+            with pytest.raises(httpx2.ConnectTimeout):
+                await client.get("http://slow.example/")
+    assert len(tried) == 20
+
+
+async def test_a_name_server_that_never_answers_ends_with_the_time_to_connect(monkeypatch):
+    async def look_up(*_args, **_options):
+        await asyncio.sleep(30)
+
+    monkeypatch.setattr(asyncio.BaseEventLoop, "getaddrinfo", look_up)
+    async with public_client(timeout=0.05) as client:
+        async with asyncio.timeout(1):
+            with pytest.raises(httpx2.ConnectTimeout):
+                await client.get("http://silent.example/")
 
 
 async def test_an_unknown_name_is_an_ordinary_connection_error(names):

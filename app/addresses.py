@@ -12,6 +12,9 @@ from collections.abc import Iterable
 import httpcore2
 import httpx2
 
+_TRANSLATED = ipaddress.ip_network("64:ff9b::/96")  # how networks without IPv4 write its addresses
+_GIVEN_OUT = ipaddress.ip_network("2000::/3")  # the only part of IPv6 that the internet uses
+
 
 class PrivateAddress(httpx2.RequestError):
     """The address is inside the network. The text is for the person or the model."""
@@ -20,16 +23,18 @@ class PrivateAddress(httpx2.RequestError):
 def is_public(address: str) -> bool:
     """Whether an IP address belongs to the internet, also when it hides an IPv4 address."""
     ip = ipaddress.ip_address(address.partition("%")[0])
-    if isinstance(ip, ipaddress.IPv6Address) and (inside := ip.ipv4_mapped or ip.sixtofour):
-        ip = inside
+    if isinstance(ip, ipaddress.IPv6Address):
+        inside = ipaddress.IPv4Address(ip.packed[-4:]) if ip in _TRANSLATED else ip.ipv4_mapped or ip.sixtofour
+        if not inside and ip not in _GIVEN_OUT:
+            return False
+        ip = inside or ip
     return ip.is_global and not ip.is_multicast
 
 
 def public_client(**options) -> httpx2.AsyncClient:
     """Takes the options of httpx2.AsyncClient. Every redirect is checked as well.
 
-    Behind a proxy from the environment only the proxy looks names up, so there only addresses
-    written as numbers can be refused.
+    A proxy from the environment is not used: it would look names up by itself, and nobody could check them.
     """
     limits = options.pop("limits", httpx2.Limits(max_connections=20, keepalive_expiry=30))
     return httpx2.AsyncClient(
@@ -78,17 +83,24 @@ class _PublicNetwork(httpcore2.AnyIOBackend):
         local_address: str | None = None,
         socket_options: Iterable | None = None,
     ) -> httpcore2.AsyncNetworkStream:
+        loop = asyncio.get_running_loop()
+        deadline = None if timeout is None else loop.time() + timeout
         try:
-            found = await asyncio.get_running_loop().getaddrinfo(host, port, type=socket.SOCK_STREAM)
+            async with asyncio.timeout_at(deadline):
+                found = await loop.getaddrinfo(host, port, type=socket.SOCK_STREAM)
+        except TimeoutError as error:
+            raise httpcore2.ConnectTimeout(f"Looking {host} up took too long") from error
         except OSError as error:
             raise httpcore2.ConnectError(f"{host} was not found") from error
         addresses = [entry[4][0] for entry in found if is_public(entry[4][0])]
         if not addresses:
             raise _refusal(host)
-        for last, address in enumerate(addresses, start=1):
+        for left, address in zip(range(len(addresses), 0, -1), addresses, strict=True):
+            # A dead address must leave time for the others, and many of them must not add up.
+            share = None if deadline is None else max(deadline - loop.time(), 0) / left
             try:
-                return await super().connect_tcp(address, port, timeout, local_address, socket_options)
+                return await super().connect_tcp(address, port, share, local_address, socket_options)
             except (httpcore2.ConnectError, httpcore2.ConnectTimeout):
-                if last == len(addresses):
+                if left == 1:
                     raise
         raise AssertionError("there was at least one address")
