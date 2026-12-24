@@ -247,7 +247,7 @@ async def test_old_keys_become_connections_and_replaced_keys_are_dropped(carried
 async def test_old_chats_and_files_can_be_searched(carried_over):
     async with carried_over.read() as session:
         assert [hit.message_id for hit in await find_messages(session, "user_abc", "sixty")] == [SEARCHED]
-        assert [hit.file_id for hit in await find_chunks(session, "user_abc", "notice")] == [DOCUMENT]
+        assert [hit.file_id for hit in await find_chunks(session, "user_abc", "notice", [DOCUMENT])] == [DOCUMENT]
 
 
 @needs_postgres

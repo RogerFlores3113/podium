@@ -5,6 +5,7 @@ import unicodedata
 import pytest
 from sqlalchemy import delete, text, update
 
+from app.db import new_id
 from app.models import Chunk, Conversation, File, Message
 from app.search import HIT_END, HIT_START, find_chunks, find_messages
 
@@ -83,13 +84,24 @@ async def test_a_search_with_anything_in_it_is_answered(db, typed):
     await chat_with(db, "anything")
     async with db.read() as session:
         assert await find_messages(session, "local", typed) == []
-        assert await find_chunks(session, "local", typed) == []
+        assert await find_chunks(session, "local", typed, [new_id()]) == []
 
 
 async def test_other_peoples_and_temporary_chats_are_never_found(db):
     await chat_with(db, "secret plan", user_id="someone-else")
     await chat_with(db, "secret plan", temporary=True)
     assert await snippets(db, "secret") == []
+
+
+@pytest.mark.parametrize("typed", ["bread", "b"])
+async def test_a_chat_that_is_all_about_something_does_not_hide_the_others(db, typed):
+    long = await chat_with(db, *["bread"] * 40)
+    others = [await chat_with(db, f"a bread among {number} other words that count as well") for number in range(3)]
+    await chat_with(db, *["bread"] * 40)
+    async with db.read() as session:
+        found = [hit.conversation_id for hit in await find_messages(session, "local", typed, limit=9)]
+    assert found.count(long.id) == 3
+    assert {chat.id for chat in others} < set(found)
 
 
 async def test_a_reply_is_found_once_it_is_finished(db):
@@ -126,11 +138,25 @@ async def test_passages_are_found_by_any_word_of_a_question(db):
         for index, content in enumerate(["The notice period is sixty days.", "Pets need written consent."]):
             session.add(Chunk(file_id=file.id, user_id="local", content=content, chunk_index=index))
     async with db.read() as session:
-        hits = await find_chunks(session, "local", "What is the notice period?")
+        hits = await find_chunks(session, "local", "What is the notice period?", [file.id])
         assert [hit.file_id for hit in hits] == [file.id]
-        assert await find_chunks(session, "someone-else", "notice") == []
-        assert await find_chunks(session, "local", "??") == []
+        assert await find_chunks(session, "someone-else", "notice", [file.id]) == []
+        assert await find_chunks(session, "local", "??", [file.id]) == []
+        assert await find_chunks(session, "local", "notice", [new_id()]) == []
     async with db.write() as session:
         await session.execute(delete(File))
     async with db.read() as session:
-        assert await find_chunks(session, "local", "notice") == []
+        assert await find_chunks(session, "local", "notice", [file.id]) == []
+
+
+async def test_the_files_that_are_not_searched_take_no_places(db):
+    async with db.write() as session:
+        files = [File(user_id="local", name=name, storage_path=name) for name in ("wanted", "other")]
+        session.add_all(files)
+        await session.flush()
+        wanted, other = (file.id for file in files)
+        session.add(Chunk(file_id=wanted, user_id="local", content="an apple among other words", chunk_index=0))
+        for index in range(5):
+            session.add(Chunk(file_id=other, user_id="local", content="apple", chunk_index=index))
+    async with db.read() as session:
+        assert [hit.file_id for hit in await find_chunks(session, "local", "apple", [wanted], limit=3)] == [wanted]

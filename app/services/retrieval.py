@@ -34,7 +34,6 @@ logger = logging.getLogger(__name__)
 PATIENCE = 20  # seconds for the vector of the question. After that only its words count
 DEPTH = 100  # places of each ranking that count
 IDS_AT_ONCE = 10_000  # neither database takes more than 32,766 values with one question
-MANY = 10_000  # passages looked up by their words, before those of other files are left out
 FLATNESS = 60  # of the usual formula for joining rankings. The higher, the less the very first places stand out
 SLAB = 50  # vectors compared at once: they still fit into the processor's own memory
 # Words that stand in nearly every English text. They say nothing about a passage, yet Postgres counts them like any
@@ -74,10 +73,9 @@ async def find(
 ) -> tuple[list[Passage], set[uuid.UUID]]:
     """The search in the files with these names, and which of them have passages without a vector of this model."""
     async with db.read() as session:
-        hits = await find_chunks(session, user_id, _telling(question), MANY)
-    by_words = [hit.chunk_id for hit in hits if hit.file_id in names]
+        hits = await find_chunks(session, user_id, _telling(question), list(names), DEPTH)
     by_meaning, lacking = await _rank_by_meaning(db, question, list(names), embedder)
-    scores = fuse(by_words[:DEPTH], by_meaning)
+    scores = fuse([hit.chunk_id for hit in hits], by_meaning)
     return await _best(db, scores, names, limit), lacking
 
 

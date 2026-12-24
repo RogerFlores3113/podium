@@ -4,6 +4,7 @@ The database keeps the index current by itself: FTS5 with triggers on SQLite, a 
 Postgres. A reply that is still being written enters the index once, when it is finished.
 """
 
+import json
 import unicodedata
 import uuid
 from dataclasses import dataclass
@@ -97,19 +98,27 @@ def _words(typed: str) -> list[str]:
     return [word for word in spaced.split() if any(sign.isalnum() for sign in word)][:MOST_WORDS]
 
 
+# How many messages of one chat are found. More of them would hide every other chat behind one long one.
+OF_ONE_CHAT = 3
 _FIND_MESSAGES = {
+    # The excerpts need the match again. CROSS JOIN keeps SQLite from asking the index once for every row, because
+    # each answer for the beginning of a word takes as long as the whole search.
     "sqlite": """
-        SELECT m.id, m.conversation_id, snippet(messages_fts, 0, char(2), char(3), '…', 14) AS snippet
-        FROM (
-            SELECT f.rowid AS seq, {score} AS score
+        WITH matches AS MATERIALIZED (
+            SELECT f.rowid AS seq, m.conversation_id, {score} AS score
             FROM messages_fts f
             JOIN messages m ON m.seq = f.rowid
             JOIN conversations c ON c.id = m.conversation_id
             WHERE messages_fts MATCH :query AND c.user_id = :user_id AND NOT c.temporary
-            ORDER BY {order} LIMIT :limit
-        ) best
-        JOIN messages_fts ON messages_fts.rowid = best.seq AND messages_fts MATCH :query
-        JOIN messages m ON m.seq = best.seq
+            ORDER BY {order} LIMIT 1000
+        ),
+        placed AS (
+            SELECT *, row_number() OVER (PARTITION BY conversation_id ORDER BY score) AS place FROM matches
+        ),
+        best AS MATERIALIZED (SELECT * FROM placed WHERE place <= :of_one_chat ORDER BY score LIMIT :limit)
+        SELECT m.id, m.conversation_id, snippet(messages_fts, 0, char(2), char(3), '…', 14) AS snippet
+        FROM messages_fts CROSS JOIN best ON best.seq = messages_fts.rowid JOIN messages m ON m.seq = best.seq
+        WHERE messages_fts MATCH :query
         ORDER BY best.score
     """,
     # Ranking reads every match again, so only the newest 1,000 are ranked. A common word has far more.
@@ -123,11 +132,16 @@ _FIND_MESSAGES = {
             ORDER BY m.seq DESC LIMIT 1000
         ),
         apart AS (SELECT recent.*, {_POSTGRES_APART.format(text="content")} AS plain FROM recent),
-        best AS (
+        ranked AS (
             SELECT apart.*, ts_rank_cd(to_tsvector('simple', plain), typed.query, 1) AS score,
                    'StartSel=' || chr(2) || ', StopSel=' || chr(3) || ', MaxWords=14, MinWords=7' AS look
-            FROM apart, typed ORDER BY score DESC, seq DESC LIMIT :limit
+            FROM apart, typed
         ),
+        placed AS (
+            SELECT ranked.*, row_number() OVER (PARTITION BY conversation_id ORDER BY score DESC, seq DESC) AS place
+            FROM ranked
+        ),
+        best AS (SELECT * FROM placed WHERE place <= :of_one_chat ORDER BY score DESC, seq DESC LIMIT :limit),
         shown AS (SELECT best.*, ts_headline('simple', content, typed.query, look) AS snippet FROM best, typed)
         SELECT id, conversation_id,
                CASE WHEN strpos(snippet, chr(2)) > 0 THEN snippet  -- else the match is a part of an address
@@ -147,7 +161,8 @@ async def find_messages(session: AsyncSession, user_id: str, typed: str, limit: 
     # plain row number lets the index stop after the first few.
     score, order = ("-m.seq", "f.rowid DESC") if len(typed.strip()) < 3 else ("f.rank", "f.rank")
     statement = text(_FIND_MESSAGES[dialect].replace("{score}", score).replace("{order}", order))
-    rows = await session.execute(statement, {"query": query, "user_id": user_id, "limit": limit})
+    given = {"query": query, "user_id": user_id, "limit": limit, "of_one_chat": OF_ONE_CHAT}
+    rows = await session.execute(statement, given)
     return [MessageHit(_uuid(row.id), _uuid(row.conversation_id), row.snippet) for row in rows]
 
 
@@ -164,25 +179,30 @@ _FIND_CHUNKS = {
     "sqlite": """
         SELECT c.id, c.file_id, -f.rank AS score
         FROM chunks_fts f JOIN chunks c ON c.id = f.rowid
-        WHERE chunks_fts MATCH :query AND c.user_id = :user_id
+        WHERE chunks_fts MATCH :query AND c.user_id = :user_id AND c.file_id IN (SELECT value FROM json_each(:files))
         ORDER BY f.rank LIMIT :limit
     """,
     "postgresql": f"""
         SELECT c.id, c.file_id, ts_rank_cd({_POSTGRES_VECTOR.format(row="c.")}, typed.query, 1) AS score
         FROM (SELECT to_tsquery('simple', :query) AS query) typed, chunks c
         WHERE {_POSTGRES_VECTOR.format(row="c.")} @@ typed.query AND c.user_id = :user_id
+              AND c.file_id = ANY(CAST(:files AS uuid[]))
         ORDER BY score DESC LIMIT :limit
     """,
 }
 
 
-async def find_chunks(session: AsyncSession, user_id: str, question: str, limit: int = 200) -> list[ChunkHit]:
-    """File passages that contain any word of a question, best first."""
+async def find_chunks(
+    session: AsyncSession, user_id: str, question: str, file_ids: list[uuid.UUID], limit: int = 100
+) -> list[ChunkHit]:
+    """Passages of these files that contain any word of a question, best first."""
     dialect = session.get_bind().dialect.name
     query = _query(question, dialect, any_word=True)
     if not query:
         return []
-    rows = await session.execute(text(_FIND_CHUNKS[dialect]), {"query": query, "user_id": user_id, "limit": limit})
+    files = json.dumps([file_id.hex for file_id in file_ids]) if dialect == "sqlite" else file_ids
+    given = {"query": query, "user_id": user_id, "files": files, "limit": limit}
+    rows = await session.execute(text(_FIND_CHUNKS[dialect]), given)
     return [ChunkHit(row.id, _uuid(row.file_id), row.score) for row in rows]
 
 
