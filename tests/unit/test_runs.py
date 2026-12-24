@@ -33,11 +33,11 @@ from app.providers.base import (
     Usage,
     UserTurn,
 )
-from app.runs import context, tokens
+from app.runs import context, manager, tokens
 from app.runs.manager import NewChat, NewMessage, NewReply, NewRun, RunOptions
 from app.runs.parts import MessageOut
 from app.runs.reply import MAX_RESULT
-from app.services import files, usage
+from app.services import chats, files, usage
 from app.services.user_settings import ModelRef
 from app.tools.base import Tool, ToolFailed, ToolResult
 from tests.fakes.scripted import ScriptedAdapter
@@ -876,6 +876,71 @@ async def test_editing_and_asking_again_add_versions_and_the_model_sees_only_its
     assert [len(request.turns) for request in model.requests] == [1, 1, 1]
     assert "first" in model.requests[2].turns[0].blocks[0].text
     assert "edited" in model.requests[1].turns[0].blocks[0].text
+
+
+@pytest.fixture
+def loaded(monkeypatch) -> list[uuid.UUID]:
+    """The last message of each branch that was loaded."""
+    asked_for, usual = [], chats.branch
+
+    async def branch(session, chat_id, last):
+        asked_for.append(last)
+        return await usual(session, chat_id, last)
+
+    monkeypatch.setattr(chats, "branch", branch)
+    return asked_for
+
+
+async def test_the_next_message_does_not_load_the_chat_again(chat, model, loaded):
+    for number in range(3):
+        model.will(TextDelta(f"answer {number}"), Done("stop"))
+        await chat.say(f"question {number}")
+    assert loaded == [None]
+    told = str(model.requests[-1].turns)
+    assert all(words in told for words in ("question 0", "answer 0", "question 1", "answer 1", "question 2"))
+
+
+async def test_what_stays_in_memory_is_what_was_saved(chat, model, offer, runtime, loaded):
+    offer(tool("look", "found it"))
+    model.will(
+        ReasoningDelta("Let me think"),
+        ToolCallReady("c1", "look", {"q": "x"}),
+        Usage(input=10, output=5),
+        Done("tools", replay={"signed": [1, None, 0.5]}),
+    )
+    model.will(TextDelta("Here"), Sources([Source("https://a.example", "A")]), Done("stop"))
+    await chat.say("Find it")
+    model.will(ProviderError("overloaded", "Too busy."))
+    await chat.say("And now?")
+    run = await chat.start("Try again")
+    assert loaded == [None]
+    names = [column.key for column in Message.__table__.columns]
+    async with runtime.db.read() as session:
+        saved = await session.scalars(select(Message).where(Message.conversation_id == chat.id).order_by(Message.seq))
+        for kept, stored in zip(run.path[:4], saved, strict=False):
+            assert {name: getattr(kept, name) for name in names} == {name: getattr(stored, name) for name in names}
+
+
+async def test_a_chat_that_was_deleted_does_not_go_on_from_memory(chat, model, runtime):
+    await chat.say("Hi")
+    async with runtime.db.write() as session:
+        await session.execute(delete(Conversation).where(Conversation.id == chat.id))
+    with pytest.raises(Problem, match="message"):
+        await chat.start("Still there?")
+
+
+async def test_only_the_chats_used_last_stay_in_memory(runtime, ref, model, loaded, monkeypatch):
+    monkeypatch.setattr(manager, "KEPT", 2)
+    first, second, third = (Chat(runtime, ref) for _ in range(3))
+    for one in (first, second, first, third):
+        await one.say("Hi")
+    assert loaded == [None] * 3
+    await first.say("And?")
+    assert loaded == [None] * 3
+    left = second.last
+    await second.say("And?")
+    assert loaded == [None] * 3 + [left]
+    assert (await second.saved())[2].parent_id == left
 
 
 async def test_one_question_to_two_models_makes_two_replies(chat, model):

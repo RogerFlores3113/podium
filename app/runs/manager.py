@@ -36,6 +36,7 @@ logger = logging.getLogger(__name__)
 SAVE_SECONDS = 2  # how much of a reply a crash can lose
 SAVE_AGAIN = (1, 2, 4, 8, 15, 30)  # seconds between the attempts to save a finished reply
 PATIENCE = 5  # seconds a new message waits for the save of the reply before it
+KEPT = 8  # chats whose messages stay in memory. Loading a long one takes longer than all else before a reply
 NOT_SAVED = "Podium could not save this reply. Copy it before you leave this page, and check that the disk has room."
 Decision = Literal["allow", "chat", "always", "deny"]
 
@@ -207,6 +208,7 @@ class Run:
     # ---- the work ----
 
     async def work(self) -> None:
+        """Until every reply is written and saved."""
         saver = asyncio.create_task(self._save_now_and_then())
         self._tasks = [asyncio.create_task(reply.make()) for reply in self.replies]
         if self._stopped:  # before there was anything to stop
@@ -218,7 +220,9 @@ class Run:
             reply.end(self._stopped or "stopped")  # one that was stopped before it began
         await self._save_to_the_end()
         await self._add_up()
-        self.saved.set()
+
+    async def finish(self) -> None:
+        """What the next message does not have to wait for."""
         if not self._stopped:
             self._naming = asyncio.create_task(self._name_chat())
             await asyncio.wait([self._naming])
@@ -365,6 +369,7 @@ class RunManager:
         self._tasks: set[asyncio.Task] = set()
         # Runs that are being set up, by person and chat, with the id of their first reply.
         self._starting: dict[tuple[Identity, uuid.UUID], tuple[uuid.UUID, asyncio.Task[Run]]] = {}
+        self._kept: dict[uuid.UUID, list[Message]] = {}  # by chat, down to its last reply. The newest comes last
         self._closing = False
 
     async def start(self, me: Identity, wanted: NewRun) -> Run:
@@ -435,12 +440,29 @@ class RunManager:
     async def _carry(self, run: Run) -> None:
         try:
             await run.work()
+            self._keep(run)
+            run.saved.set()
+            await run.finish()
         except Exception:
             logger.exception("A run failed")
             run.feed.close()
         finally:
             run.saved.set()
             del self._runs[run.id]
+
+    def _keep(self, run: Run) -> None:
+        self._kept.pop(run.chat.id, None)
+        self._kept[run.chat.id] = [*run.path, run.replies[0].message]
+        if len(self._kept) > KEPT:
+            del self._kept[next(iter(self._kept))]
+
+    async def _path_to(self, last: uuid.UUID | None, chat: Conversation, session: AsyncSession) -> list[Message]:
+        """Only runs change messages, so what the last one left in memory still holds. A chat that was deleted, and
+        begun again with the same id, has another last message or none."""
+        kept = self._kept.get(chat.id)
+        if kept and last == kept[-1].id == chat.leaf_id:
+            return list(kept)
+        return await chats.branch(session, chat.id, last)
 
     async def _set_up(self, me: Identity, wanted: NewRun) -> Run:
         db = self._runtime.db
@@ -453,7 +475,7 @@ class RunManager:
         async with db.write() as session:
             await guests.count_replies(session, me, len(orders))
             chat = await self._open_chat(session, me, wanted)
-            path = await chats.branch(session, chat.id, wanted.parent_id)
+            path = await self._path_to(wanted.parent_id, chat, session)
             if wanted.parent_id and not path:
                 raise not_found("message")
             added = []
