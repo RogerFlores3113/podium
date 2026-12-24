@@ -145,7 +145,7 @@ function Models({ connection }: { connection: Connection }) {
       }
     >
       {usable.length > 12 && <TextField label="Search models" hideLabel placeholder="Search models" value={text} onChange={setText} />}
-      {!usable.length && <p className="section-note">This server does not say which models it has. Add one by its name.</p>}
+      {!usable.length && <p className="section-note">This server does not say which models it has. Check the address, or add a model by its name.</p>}
       <Rows label="Models">
         {found.slice(0, SHOWN).map(model => {
           const key = keyOf({ connection_id: id, model_id: model.id })

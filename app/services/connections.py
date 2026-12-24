@@ -259,7 +259,11 @@ def _tidy_options(options: dict) -> dict:
 
 
 def _usual_name(preset: Preset, address: str) -> str:
-    return httpx2.URL(address).host[:100] if preset.id == "custom" else preset.name
+    if preset.id != "custom":
+        return preset.name
+    url = httpx2.URL(address)
+    host = f"[{url.host}]" if ":" in url.host else url.host
+    return f"{host}:{url.port}"[:100] if url.port else host[:100]
 
 
 def _preset_of(connection: Connection) -> Preset:
@@ -314,7 +318,8 @@ async def _look(runtime: Runtime, connection: Connection, save_anyway: bool) -> 
         address, models = await _find_list(runtime.http, target)
     except (ProviderError, Problem) as error:
         if not save_anyway:
-            raise _as_problem(error) from error
+            message = error.message.replace(" in Settings.", ".")  # the form for it is open
+            raise Problem(422, error.kind, message, error.detail) from error
         return {"last_error": _storable({"kind": error.kind, "message": error.message, "detail": error.detail})}
     rows = _storable(_in_order(connection, complete(connection.preset, models[:MOST_MODELS])))
     return {"base_url": address, "models": rows, "models_at": now(), "last_error": None}

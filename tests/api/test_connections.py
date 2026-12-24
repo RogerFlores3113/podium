@@ -342,6 +342,28 @@ async def test_an_address_of_ones_own_is_named_after_its_host(add):
     assert (await add(preset="custom", base_url="https://models.example.com/v1", name=" Work "))["name"] == "Work"
 
 
+@one_database
+async def test_two_servers_on_this_computer_are_told_apart_by_their_ports(add):
+    addresses = "http://127.0.0.1:8000/v1", "http://localhost:8001/v1", "http://[::1]:8002/v1"
+    names = [(await add(preset="custom", base_url=address))["name"] for address in addresses]
+    assert names == ["127.0.0.1:8000", "localhost:8001", "[::1]:8002"]
+
+
+@one_database
+async def test_a_refusal_speaks_to_somebody_who_has_the_form_open(client, provider):
+    provider.answer = ProviderError("bad_key", "OpenAI did not accept the key. Check it in Settings.", "401")
+    error = await refusal(client.post("/api/connections", json={"preset": "openai", "key": KEY}))
+    assert (error["message"], error["detail"]) == ("OpenAI did not accept the key. Check it.", "401")
+
+
+@one_database
+async def test_a_connection_that_stopped_working_still_says_where_to_look(client, add, provider):
+    added = await add()
+    provider.answer = ProviderError("bad_key", "OpenAI did not accept the key. Check it in Settings.")
+    refreshed = (await client.post(f"/api/connections/{added['id']}/refresh")).json()
+    assert refreshed["last_error"]["message"] == "OpenAI did not accept the key. Check it in Settings."
+
+
 async def test_values_that_no_database_can_hold_are_refused(client, add, provider):
     path = f"/api/connections/{(await add())['id']}"
     for fields in ({"position": 10**20}, {"key_env": "X" * 101}, {"key": "k" * 5_000}, {"name": "n" * 101}):
