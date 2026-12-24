@@ -1,13 +1,17 @@
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
+import { dataOf, forgetEverything } from '../api/data'
 import type { FilePart, ModelInfo } from '../api/types'
 import type { OpenChat, Piece } from '../core/module'
 import { createStore, recall } from '../core/store'
 import { toasts } from '../core/toasts'
 import { chat, MODEL } from '../testing/chats'
 import { signInAs } from '../testing/people'
+import { refusal, settled, withServer } from '../testing/server'
+import { connection } from '../testing/window'
 import { MessageBox, pieceOf } from './message-box'
 import { lastChoice, type Offer } from './models'
 
+const held = withServer()
 const send = vi.fn()
 const offer = (id: string): Offer => {
   const ref = { ...MODEL, model_id: id }
@@ -16,6 +20,7 @@ const offer = (id: string): Offer => {
 const FILE: FilePart = { type: 'file', file_id: 'f1', name: 'a.pdf', mime: 'application/pdf', kind: 'pdf', size: 2000 }
 
 beforeEach(() => {
+  forgetEverything()
   signInAs()
   lastChoice.set(null)
   toasts.set([])
@@ -67,7 +72,30 @@ test('sending gives text and pieces, empties the box and forgets the draft', () 
   expect(recall('draft.new')).toBeUndefined()
 })
 
-test('nothing is sent while there is nothing to send, no model, or a file on its way', () => {
+test('what is sent before Podium has said which models there are goes once it has', async () => {
+  held.server.on('GET /connections', [connection()])
+  const { made, field } = mounted()
+  type(made, field, 'Hi')
+  made.send()
+  made.send() // somebody presses the key again
+  expect([send.mock.calls.length, field.value]).toEqual([0, 'Hi'])
+  await vi.waitFor(() => expect(send).toHaveBeenCalledWith([{ type: 'text', text: 'Hi', step: 0 }], 'wait'))
+  await settled()
+  expect([send.mock.calls.length, field.value, toasts.get()]).toEqual([1, '', []])
+})
+
+test('when Podium cannot say which models there are, the message stays and the reason is told', async () => {
+  held.server.on('GET /connections', () => refusal(500, 'internal', 'The disk is full.'))
+  const { made, field } = mounted()
+  type(made, field, 'Hi')
+  made.send()
+  await vi.waitFor(() => expect(toasts.get().at(-1)?.text).toBe('The disk is full.'))
+  expect([send.mock.calls.length, field.value]).toEqual([0, 'Hi'])
+})
+
+test('nothing is sent while there is nothing to send, no model, or a file on its way', async () => {
+  held.server.on('GET /connections', [])
+  await dataOf('GET /connections')
   const { made, field } = mounted()
   made.send()
   type(made, field, 'Hi')

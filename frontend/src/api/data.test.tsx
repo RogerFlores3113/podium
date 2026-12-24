@@ -83,6 +83,13 @@ test('asking outside of a component throws what went wrong', async () => {
   await expect(dataOf('GET /runs')).rejects.toThrow('It broke.')
 })
 
+test('asking outside of a component waits for the question that is already on its way', async () => {
+  answers.mockReturnValue([1])
+  renderHook(() => useData('GET /runs'))
+  expect(await dataOf('GET /runs')).toEqual([1])
+  expect(answers).toHaveBeenCalledOnce()
+})
+
 test('a late answer to an earlier question is dropped', async () => {
   const late = Promise.withResolvers<Response>()
   const fetched = vi.fn().mockReturnValueOnce(late.promise).mockResolvedValueOnce(new Response('["new"]'))

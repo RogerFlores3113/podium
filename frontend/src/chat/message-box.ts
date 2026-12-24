@@ -1,3 +1,5 @@
+import { sentence } from '../api/client'
+import { dataOf, knownData } from '../api/data'
 import type { FilePart, UserPart } from '../api/types'
 import { newId } from '../core/ids'
 import type { Choice, Composer, ComposerState, OpenChat, Options, Piece } from '../core/module'
@@ -5,7 +7,7 @@ import { createStore, recall, remember, remembered, type Store } from '../core/s
 import { toast } from '../core/toasts'
 import { bytes } from '../core/format'
 import { dropFiles, fileAddress } from './files'
-import { choiceOf, firstChoice, keyOf, lastChoice, type Offer } from './models'
+import { choiceOf, firstChoice, keyOf, lastChoice, offersOf, type Offer } from './models'
 
 /** Stands for the id of a chat that has none yet. */
 export const NEW = 'new'
@@ -28,6 +30,7 @@ export class MessageBox implements Composer {
   #text: string
   #timer = 0
   #isSettled = false
+  #isEarly = false
 
   constructor(readonly chat: OpenChat) {
     if (this.#isNew) takeUnsent()
@@ -168,11 +171,24 @@ export class MessageBox implements Composer {
     const parts = this.parts()
     if (!parts.length && !pieces.length) return
     const isLoading = this.chat.state.get().phase === 'loading' // then the message waits, and so does the model
-    if (!models.length && !isLoading) return void toast('Choose a model first.', { bad: true })
+    if (!models.length && !isLoading) return knownData('GET /connections') ? void toast('Choose a model first.', { bad: true }) : void this.#sendOnceKnown(how)
     if (pieces.some(piece => piece.problem)) return void toast('Remove what could not be added, then send again.', { bad: true })
     if (pieces.some(piece => !piece.part)) return void toast('Still on its way. Send again in a moment.')
     this.clear()
     this.chat.send(parts, how)
+  }
+
+  /** The window has only just opened, and Podium has not said yet which models there are. */
+  async #sendOnceKnown(how: 'wait' | 'now'): Promise<void> {
+    if (this.#isEarly) return
+    this.#isEarly = true
+    try {
+      this.settle(offersOf(await dataOf('GET /connections')))
+      this.send(how)
+    } catch (error) {
+      toast(sentence(error), { bad: true })
+    }
+    this.#isEarly = false
   }
 
   clear(): void {

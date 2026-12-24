@@ -18,6 +18,7 @@ interface Entry {
   users: number
   at: number // when the last answer came
   round: number // answers of earlier rounds are dropped
+  running: Promise<void> | null // the newest round, while there is no answer to it
 }
 
 const FRESH_MS = 5_000
@@ -65,10 +66,11 @@ function use(entry: Entry): () => void {
   return () => void entry.users--
 }
 
-/** The same answer outside of a component. Asked for only when there is none yet. */
+/** The same answer outside of a component. Asked for only when there is none yet, nor one on its way. */
 export async function dataOf<R extends Readable>(route: R, ...[args]: Given<R>): Promise<Answer<R>> {
   const entry = entryFor(route, args)
-  if (entry.store.get().data === undefined) await load(entry)
+  if (entry.store.get().data === undefined && !entry.running) void load(entry)
+  while (entry.store.get().data === undefined && entry.running) await entry.running // a newer round can begin meanwhile
   const { data, error } = entry.store.get()
   if (data === undefined) throw error
   return data as Answer<R>
@@ -120,12 +122,20 @@ function entryFor<R extends Readable>(route: R, args: unknown): Entry {
 
 function newEntry(path: string, ask: Entry['ask'], loading: boolean): Entry {
   const store = createStore<Loaded<unknown>>({ data: undefined, error: null, loading })
-  return { path, store, ask, users: 0, at: 0, round: 0 }
+  return { path, store, ask, users: 0, at: 0, round: 0, running: null }
 }
 
 const NOTHING = newEntry('', async () => undefined, false)
 
-async function load(entry: Entry): Promise<void> {
+function load(entry: Entry): Promise<void> {
+  const running = nextRound(entry).finally(() => {
+    if (entry.running === running) entry.running = null
+  })
+  entry.running = running
+  return running
+}
+
+async function nextRound(entry: Entry): Promise<void> {
   const round = ++entry.round
   entry.at = Date.now()
   entry.store.set(now => (now.loading ? now : { ...now, loading: true }))
