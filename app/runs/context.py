@@ -27,6 +27,7 @@ from app.providers.base import (
     UserTurn,
 )
 from app.runs import tokens
+from app.runs.parts import file_ids
 from app.services.user_settings import UserSettings
 from app.tools.base import Heard
 
@@ -38,10 +39,14 @@ DECLINED = "The user declined this tool call."
 UNFINISHED = "This call did not finish."
 LEFT_OUT = "[This result was left out to make room. Call the tool again if it is still needed.]"
 CUT = "\n[Cut here to make room. Ask for less at once if the rest is needed.]"
+OLD_PICTURE = "[{}: an older picture, left out to make room]"
 
 # When older messages have to go, this share of the space goes at once. Dropping a little with
 # every message would change the beginning every time, and no provider could reuse it.
 BREATHING_ROOM = 0.3
+# Pictures of earlier messages in one request, in bytes. Anthropic takes 32 MB, and text makes them a third larger.
+PICTURES_SENT = 20_000_000
+SMALL_PICTURE = 1_000_000  # a smaller one counts for this much, so there are never more than 20 of them
 REPLY_SHARE = 0.25  # of a model's context, kept free for its answer
 REPLY_TOKENS = 16_000
 SMALLEST_RESULT = 200  # tokens of a tool's result that stay, however little room there is
@@ -100,18 +105,39 @@ async def turns_of(
     path: list[Message], files: dict[uuid.UUID, File], skills: dict[str, SkillText], read: Reader, author: str
 ) -> list[UserTurn | ReplyTurn]:
     """The chat so far. `author` names the model being asked: only its own replays are given back to it."""
+    old = _old_pictures(path, files)
+
+    async def look(file: File, among: int) -> list[Block]:
+        return [Text(OLD_PICTURE.format(file.name))] if file.id in old else await read(file, among)
+
     turns: list[UserTurn | ReplyTurn] = []
     for message in path:
         if message.role == "assistant":
-            if steps := await _steps(message, files, read, author):
+            if steps := await _steps(message, files, look, author):
                 turns.append(ReplyTurn(steps))
             continue
-        blocks = await _user_blocks(message, files, skills, read)
+        blocks = await _user_blocks(message, files, skills, look)
         if turns and isinstance(turns[-1], UserTurn):  # the reply in between never came
             turns[-1].blocks.extend(blocks)
         else:
             turns.append(UserTurn(blocks))
     return turns
+
+
+def _old_pictures(path: list[Message], files: dict[uuid.UUID, File]) -> set[uuid.UUID]:
+    """The pictures a model is only told about. Every request takes all others along, and a provider refuses the
+    whole chat when they are too many or too large. As many go at once as `fit` lets go of old messages."""
+    *earlier, newest = [file_ids(message.parts) for message in path] or [[]]
+    shown = dict.fromkeys(file_id for ids in reversed(earlier) for file_id in reversed(ids) if file_id not in newest)
+    pictures = [files[file_id] for file_id in shown if file_id in files and files[file_id].kind == "image"]
+    sizes = [max(file.size or 0, SMALL_PICTURE) for file in pictures]
+    block = int(PICTURES_SENT * BREATHING_ROOM)
+    to_drop = -((PICTURES_SENT - sum(sizes)) // block) * block
+    old: set[uuid.UUID] = set()
+    while to_drop > 0:
+        to_drop -= sizes.pop()
+        old.add(pictures.pop().id)
+    return old
 
 
 async def _user_blocks(

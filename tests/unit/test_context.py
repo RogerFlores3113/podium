@@ -113,6 +113,47 @@ async def test_tool_steps_come_back_as_calls_with_their_results():
     assert first.calls[0].id == first.outcomes[0].call_id != second.calls[0].id
 
 
+def drawn(count: int, size: int = 300_000) -> tuple[list[Message], dict]:
+    """A chat in which every reply made a picture."""
+    files = [File(id=new_id(), name=f"fox-{number}.png", kind="image", size=size) for number in range(count)]
+    call = {"type": "tool", "id": "call_0", "name": "create_image", "input": {}, "status": "done", "output": "drawn"}
+    replies = [reply(call | {"step": 0, "files": [{"file_id": str(file.id)}]}) for file in files]
+    path = [message for made in replies for message in (user("Another one"), made)]
+    return path, {file.id: file for file in files}
+
+
+def seen_in(turns) -> list[bool]:
+    """Of each picture, oldest first, whether the model still sees it."""
+    results = [step.outcomes[0].blocks for turn in turns if isinstance(turn, ReplyTurn) for step in turn.steps]
+    return [any(isinstance(block, Image) for block in blocks) for blocks in results]
+
+
+@pytest.mark.parametrize(
+    ("count", "size", "still_seen"), [(20, 300_000, 20), (21, 300_000, 15), (203, 300_000, 17), (5, 9_000_000, 1)]
+)
+async def test_only_the_newest_pictures_of_a_chat_are_sent_again(count, size, still_seen):
+    """Every request takes them all along, and providers refuse the whole chat over too many or too much at once."""
+    path, files = drawn(count, size)
+    told = await turns(*path, user("And now?"), files=files)
+    assert seen_in(told) == [False] * (count - still_seen) + [True] * still_seen
+    if still_seen < count:
+        assert "fox-0.png" in told[1].steps[0].outcomes[0].blocks[-1].text
+
+
+async def test_older_pictures_go_several_at_once_so_the_beginning_stays_the_same():
+    path, files = drawn(26)
+    first = await turns(*path[: 2 * 21], user("And now?"), files=files)
+    last = await turns(*path, user("And now?"), files=files)
+    assert seen_in(first).count(False) == seen_in(last).count(False) == 6
+
+
+async def test_the_pictures_of_the_newest_message_are_always_seen():
+    files = [File(id=new_id(), name=f"{number}.png", kind="image", size=4_000_000) for number in range(30)]
+    parts = [{"type": "file", "file_id": str(file.id), "name": file.name} for file in files]
+    [turn] = await turns(user(*parts), files={file.id: file for file in files})
+    assert sum(isinstance(block, Image) for block in turn.blocks) == 30
+
+
 async def test_ids_and_replay_are_kept_for_the_model_that_made_them_only():
     call = {"type": "tool", "id": "toolu_1", "name": "look", "input": {}, "status": "done", "output": "x", "step": 0}
     message = reply(call, replay={"author": "me", "steps": [{"signed": 1}, None]})
