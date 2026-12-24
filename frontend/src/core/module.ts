@@ -56,7 +56,7 @@ export interface Slots {
   theme: Theme
   /** A section on the page of a project, between its instructions and its chats. */
   projectPart: Ordered & { view: ComponentType<{ project: Project }> }
-  /** In the menu of a file in the library or in a project. */
+  /** In the menu of a file, on the page of all files and on that of a project. */
   fileAction: Ordered & { name: string; run(file: FileOut): void }
   /** Things the search window finds, next to chats and commands. */
   finder: Ordered & { name: string; find(text: string): Found[] | Promise<Found[]> }
