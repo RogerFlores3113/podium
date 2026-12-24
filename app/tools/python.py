@@ -29,7 +29,7 @@ logger = logging.getLogger(__name__)
 
 PACKAGE = "e2b_code_interpreter"
 SECONDS = 120  # for the code
-SENDING = 240  # seconds for one file of the person on its way there
+SENDING = 240  # seconds for the files of the person on their way there
 LIFETIME = 600  # seconds after which E2B removes a sandbox that Podium could not remove
 FOLDER = "/home/user"  # where the code starts
 MOST_FILES = 10
@@ -37,7 +37,7 @@ MOST_BYTES = 25_000_000  # of all files that one call made together, since they 
 MOST_PRINTED = 1_000_000  # characters, after which the code is stopped
 MOST_DRAWN = 2 * MOST_BYTES  # characters of pictures in base64, also more than can be kept
 SHOWN = 20_000  # characters of them the model reads
-ONLY_NAMED = "A file of the person is only there when the code names it in full and in quotes."
+ONLY_NAMED = "Files of the person are in the current folder, and only those that the code names in full and in quotes."
 
 _COLOURS = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")
 
@@ -45,7 +45,8 @@ _COLOURS = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")
 async def offer(scope: ToolScope, session: AsyncSession) -> list[Tool]:
     if await missing(session, scope.me):
         return []
-    return [ruled(scope, _runner(scope.me, scope.chat))]
+    reading = "off" if "read_file" in scope.off else scope.settings.tool_rules.get("read_file", "allow")
+    return [ruled(scope, _runner(scope.me, scope.chat, reading))]
 
 
 async def missing(session: AsyncSession, me: Identity) -> str | None:
@@ -57,37 +58,42 @@ async def missing(session: AsyncSession, me: Identity) -> str | None:
     return "Python runs at E2B, not on this computer. Add a key for E2B first. You get one at e2b.dev."
 
 
-def _runner(me: Identity, chat: Conversation) -> Tool:
+def _runner(me: Identity, chat: Conversation, reading: str) -> Tool:
+    """`reading` is the rule for reading files. It counts for code as well, except for files of the chat itself."""
+    places = "this chat" if reading == "off" else "this chat, of its project or of the person's library"
     return Tool(
         name="run_python",
         title="Running Python",
         description="Run Python code in a sandbox. Use it to calculate, to work with data, to draw charts and to make "
         "files. Returns what the code prints, the value of its last line, and errors. numpy, pandas, matplotlib and "
-        "scipy are there. There is no network. A file of this chat, of its project or of the person's library is in "
-        "the current folder when the code names it in full and in quotes, for example open('sales.csv'). Charts shown "
-        "with plt.show() and files that the code saves or changes in the current folder, not in folders inside it, "
-        "are given to the person. Later calls can name them too, but do not know the variables of earlier ones.",
+        f"scipy are there. There is no network. A file of {places} is in the current folder when the code names it in "
+        "full and in quotes, for example open('sales.csv'). Charts shown with plt.show() and files that the code saves "
+        "or changes in the current folder, not in folders inside it, are given to the person. Later calls can name "
+        "them too, but do not know the variables of earlier ones.",
         schema={
             "type": "object",
             "properties": {"code": {"type": "string", "description": f"May take {SECONDS} seconds."}},
             "required": ["code"],
         },
-        run=partial(_run, me, chat),
+        run=partial(_run, me, chat, reading),
     )
 
 
-async def _run(me: Identity, chat: Conversation, context: ToolContext, given: dict) -> ToolResult:
+async def _run(me: Identity, chat: Conversation, reading: str, context: ToolContext, given: dict) -> ToolResult:
     text_of(given, "code")
     code = given["code"]
     async with context.runtime.db.read() as session:
         there = await files.in_reach(session, me.user_id, chat)
-    named = await _load(context, _named_in(code, there))
+    if reading == "off":
+        there = [file for file in there if file.conversation_id == chat.id]
+    wanted = _named_in(code, there)
+    if reading == "ask" and (outside := [file.name for file in wanted if file.conversation_id != chat.id]):
+        await context.confirm(f"The code uses {', '.join(outside)}, and you want to be asked before files are read.")
+    named = await _load(context, wanted)
     context.progress("Starting a sandbox")
     harvest = _Harvest()
     async with _sandbox(context.runtime, me) as sandbox:
-        for name, data in named.items():
-            context.progress(f"Copying {name}")
-            await sandbox.files.write(f"{FOLDER}/{name}", data, request_timeout=SENDING)
+        await _send(context, sandbox, named)
         before = {entry.path: entry.modified_time for entry in await sandbox.files.list(FOLDER)}
         context.progress("Running the code")
         ran = await _execute(sandbox, code)
@@ -95,12 +101,13 @@ async def _run(me: Identity, chat: Conversation, context: ToolContext, given: di
             ran.trouble += f"\n{ONLY_NAMED} {names_of(there)}"
         _take_charts(ran, harvest)
         images = [Image(data, _mime_of(name, data)) for name, data in harvest.made]
-        await _take_files(sandbox, before, harvest)
-    kept = [await _keep(context, name, data) for name, data in harvest.made]
+        await _take_files(sandbox, before, named, harvest)
+    kept = await _keep(context, harvest)
     return ToolResult(
         _report(ran, kept, harvest.left_out),
         images=images,
         files=kept,
+        data={"used": list(named)} if named else None,
         failed=bool(ran.trouble),
     )
 
@@ -131,6 +138,20 @@ async def _load(context: ToolContext, wanted: list[File]) -> dict[str, bytes]:
         except FileNotFoundError as error:
             raise ToolFailed(f"{file.name}: {files.GONE}") from error
     return contents
+
+
+async def _send(context: ToolContext, sandbox: Any, contents: dict[str, bytes]) -> None:
+    """All of them within one limit, or the sandbox could reach its end before the code does."""
+    try:
+        async with asyncio.timeout(SENDING):
+            for name, data in contents.items():
+                context.progress(f"Copying {name}")
+                await sandbox.files.write(f"{FOLDER}/{name}", data, request_timeout=0)  # that of E2B is one minute
+    except TimeoutError as error:
+        raise ToolFailed(
+            f"{name} did not reach E2B within {SENDING // 60} minutes, so the code did not run. "
+            "The connection is too slow for this much data."
+        ) from error
 
 
 # ---- what the model gets to know ----
@@ -175,11 +196,20 @@ async def _sandbox(runtime: Runtime, me: Identity) -> AsyncIterator[Any]:
         raise ToolFailed(problem.message) from problem
     try:
         # Without a network, code that a web page talked the model into cannot send anything away.
-        sandbox = await e2b.AsyncSandbox.create(api_key=key, timeout=LIFETIME, allow_internet_access=False)
+        making = asyncio.create_task(
+            e2b.AsyncSandbox.create(api_key=key, timeout=LIFETIME, allow_internet_access=False)
+        )
+        try:
+            sandbox = await asyncio.shield(making)
+        except asyncio.CancelledError:  # E2B makes it all the same, and nobody else would remove it
+            runtime.jobs.soon(_remove(making))
+            raise
         try:
             yield sandbox
         finally:
             runtime.jobs.soon(sandbox.kill())
+    except ToolFailed:
+        raise
     except e2b.AuthenticationException as error:
         raise ToolFailed("E2B did not accept the key. It has to be entered again in the settings.") from error
     except e2b.RateLimitException as error:
@@ -189,6 +219,10 @@ async def _sandbox(runtime: Runtime, me: Identity) -> AsyncIterator[Any]:
         raise ToolFailed(
             "E2B could not run the code to its end. It may be out of reach, or the code used too much memory."
         ) from error
+
+
+async def _remove(making: asyncio.Task) -> None:
+    await (await making).kill()
 
 
 @dataclass(slots=True)
@@ -275,12 +309,15 @@ def _take_charts(ran: _Ran, harvest: _Harvest) -> None:
             harvest.add(f"chart-{number}.{mime.removeprefix('image/')}", data)
 
 
-async def _take_files(sandbox: Any, before: dict[str, datetime], harvest: _Harvest) -> None:
-    """Those that are new or changed. `before` says when each one was changed last until the code ran."""
+async def _take_files(sandbox: Any, before: dict[str, datetime], given: dict[str, bytes], harvest: _Harvest) -> None:
+    """Those that are new or changed. `before` says when each one was changed last until the code ran, and `given`
+    has the contents of those that the person already has."""
     for entry in sorted(await sandbox.files.list(FOLDER), key=lambda entry: entry.name):
         is_file = entry.type is not None and entry.type.value == "file"
         if is_file and before.get(entry.path) != entry.modified_time and not entry.name.startswith("."):
-            harvest.add(entry.name, await _download(sandbox, entry, harvest.room()))
+            data = await _download(sandbox, entry, harvest.room())
+            if data != given.get(entry.name):
+                harvest.add(entry.name, data)
 
 
 async def _download(sandbox: Any, entry: Any, room: int) -> bytes:
@@ -299,6 +336,12 @@ def _mime_of(name: str, data: bytes) -> str:
     return extract.recognise(data, name)[1]
 
 
-async def _keep(context: ToolContext, name: str, data: bytes) -> File:
-    name = files.tidy_name(name) or "file"
-    return await files.keep(context.runtime, context.user_id, context.chat_id, name, _mime_of(name, data), data)
+async def _keep(context: ToolContext, harvest: _Harvest) -> list[File]:
+    kept, place = [], (context.runtime, context.user_id, context.chat_id)
+    for name, data in harvest.made:
+        name = files.tidy_name(name) or "file"
+        try:
+            kept.append(await files.keep(*place, name, _mime_of(name, data), data))
+        except Problem:  # a guest has no room left
+            harvest.left_out.append(name)
+    return kept

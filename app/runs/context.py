@@ -51,7 +51,7 @@ REPLY_SHARE = 0.25  # of a model's context, kept free for its answer
 REPLY_TOKENS = 16_000
 SMALLEST_RESULT = 200  # tokens of a tool's result that stay, however little room there is
 # These tools bring in nothing that a stranger wrote.
-_OF_THEIR_OWN = {"save_memory", "search_memories", "use_skill", "create_image", "run_python"}
+_OF_THEIR_OWN = {"save_memory", "search_memories", "use_skill", "create_image"}
 # These can give back what the model itself wrote, for example an address that it put together.
 _ECHOES = {"save_memory", "search_memories", "create_image", "run_python", "search_chats", "read_chat"}
 _CONTEXT = re.compile(r"<context>\n(?:(?!<context>\n).)*\n</context>\Z", re.DOTALL)
@@ -196,9 +196,11 @@ def heard(parts: list[dict], turns: list[UserTurn | ReplyTurn]) -> Heard:
 
 
 def _is_from_elsewhere(part: dict) -> bool:
-    if part["type"] == "tool":
-        return part["name"] not in _OF_THEIR_OWN and part.get("output") is not None
-    return part["type"] in ("file", "search", "sources")
+    if part["type"] != "tool":
+        return part["type"] in ("file", "search", "sources")
+    if part["name"] == "run_python":
+        return bool(part.get("data"))  # the files it used, which can hold the words of anybody
+    return part["name"] not in _OF_THEIR_OWN and part.get("output") is not None
 
 
 def _words_of_others(turns: list[UserTurn | ReplyTurn]) -> Iterator[str]:

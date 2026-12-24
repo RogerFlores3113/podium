@@ -44,6 +44,15 @@ test('a run opens to the code and what it printed', async () => {
   expect(document.querySelector('.tool')!.textContent).toContain('print(6 * 7)')
 })
 
+test('the files that left this computer for a run are named', async () => {
+  const talk = new Talk(window.server)
+  const user = await window.visit('/')
+  await user.type(screen.getByRole('textbox', { name: 'Message' }), 'Add them up{Enter}')
+  await talk.ends([ran({ data: { used: ['sales.csv', 'costs.csv'] } }), words('42.')])
+  await user.click(screen.getByRole('button', { name: /^Ran Python/ }))
+  expect(screen.getByText('Files it could use: sales.csv, costs.csv')).toBeTruthy()
+})
+
 test('a run that went wrong says so in its line and shows the error', async () => {
   const talk = new Talk(window.server)
   const user = await window.visit('/')

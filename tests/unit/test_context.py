@@ -175,7 +175,8 @@ async def heard(*path) -> context.Heard:
 
 
 async def test_a_plain_chat_holds_nothing_from_elsewhere():
-    chat = await heard(user("Hi"), reply("Hello", ran("save_memory", "Remembered")), user("And?"))
+    calls = ran("save_memory", "Remembered"), ran("run_python", "42") | {"data": None}
+    chat = await heard(user("Hi"), reply("Hello", *calls), user("And?"))
     assert not chat.from_elsewhere
 
 
@@ -184,6 +185,7 @@ async def test_a_plain_chat_holds_nothing_from_elsewhere():
     [
         ran("read_page", "A page"),
         ran("Mail__read", "A letter", status="error"),
+        ran("run_python", "A letter") | {"data": {"used": ["letter.txt"]}},
         {"type": "file", "file_id": str(uuid.uuid4()), "name": "letter.txt"},
         {"type": "search", "id": "1", "query": "bread"},
     ],
