@@ -17,7 +17,7 @@ from app.auth import GUEST, Identity, ensure_user, new_session
 from app.db import now
 from app.mcp import server, tokens
 from app.mcp.server import Caller
-from app.models import Connection, File, Memory, Message, Prompt
+from app.models import Connection, Conversation, File, Memory, Message, Prompt
 from app.providers.base import Done, ProviderError, TextDelta
 from app.runtime import Runtime
 from app.services import ask, memories, user_settings
@@ -289,6 +289,16 @@ async def test_another_app_asks_for_what_a_prompt_leaves_open(runtime):
         assert message.content.text.startswith("Write about rye in {{ language }}, and")
 
 
+async def test_a_prompt_with_a_long_row_of_spaces_holds_nobody_up(runtime):
+    await add(runtime, Prompt(user_id="local", name="wide", content="{{a" + " " * 100_000 + "b"))
+    token = await let_in(runtime)
+    async with served(runtime) as address, connect(address, token) as app:
+        started = time.monotonic()
+        [prompt] = (await app.list_prompts()).prompts
+    assert prompt.arguments == []
+    assert time.monotonic() - started < 2
+
+
 async def test_what_is_shared_before_anybody_decides_costs_nothing(runtime):
     async with runtime.db.read() as session:
         share = (await user_settings.load(session, "local")).share
@@ -410,7 +420,7 @@ async def test_files_and_quoted_passages_are_named_where_they_stand(caller, runt
     chat = await write_chat(runtime, "What is this?")
     parts = [
         {"type": "file", "file_id": str(uuid.uuid4()), "name": "lease.pdf"},
-        {"type": "quote", "text": "sixty days"},
+        {"type": "quote", "text": "sixty days\nin writing"},
         {"type": "text", "text": "Is that long?"},
         {"type": "reasoning", "text": "hm"},
     ]
@@ -419,7 +429,7 @@ async def test_files_and_quoted_passages_are_named_where_they_stand(caller, runt
     async with runtime.db.write() as session:
         (await session.merge(chat)).leaf_id = answer.id
     read = await server.read_chat(caller, chat.id, start=2)
-    assert read.messages[0].text == "[File: lease.pdf]\n\n> sixty days\n\nIs that long?"
+    assert read.messages[0].text == "[File: lease.pdf]\n\n> sixty days\n> in writing\n\nIs that long?"
 
 
 async def test_a_reply_that_is_not_complete_says_so(caller, runtime):
@@ -466,12 +476,14 @@ def library(monkeypatch):
 
 async def test_files_are_searched_except_those_of_temporary_chats(caller, runtime, library):
     shown, hidden = await write_chat(runtime, "x"), await write_chat(runtime, "x", temporary=True)
+    unsent = await add(runtime, Conversation(user_id="local"))  # it turns temporary with its first message
     files = {
         name: File(user_id=user, name=name, conversation_id=chat, storage_path=name, status="ready")
         for name, user, chat in [
             ("library", "local", None),
             ("in a chat", "local", shown.id),
             ("in a temporary chat", "local", hidden.id),
+            ("in a message that is not sent", "local", unsent.id),
             ("somebody else's", "someone-else", None),
         ]
     }
@@ -484,7 +496,7 @@ async def test_files_are_searched_except_those_of_temporary_chats(caller, runtim
 
     one = await server.search_files(caller, "x", file_id=files["library"].id)
     assert [passage.file_id for passage in one.passages] == [files["library"].id]
-    for name in ("in a temporary chat", "somebody else's"):
+    for name in ("in a temporary chat", "in a message that is not sent", "somebody else's"):
         with pytest.raises(ToolFailed, match="no such file"):
             await server.search_files(caller, "x", file_id=files[name].id)
 
@@ -574,6 +586,16 @@ async def test_without_a_name_the_persons_usual_model_is_asked(caller, runtime, 
     async with runtime.db.write() as session:
         await user_settings.change(session, "local", {"default_model": use("big")["model"]})
     assert (await server.ask_model(caller, "?")).model == "Big"
+
+
+async def test_a_connection_that_is_switched_off_is_not_asked(caller, runtime, model):
+    connection = await add(runtime, a_connection(enabled=False))
+    usual = {"connection_id": str(connection.id), "model_id": "small"}
+    async with runtime.db.write() as session:
+        await user_settings.change(session, "local", {"default_model": usual})
+    with pytest.raises(ToolFailed, match="switched Home off.*list_models"):
+        await server.ask_model(caller, "?")
+    assert model.requests == []
 
 
 async def test_a_question_that_gets_no_answer_says_why(caller, runtime, model, monkeypatch):

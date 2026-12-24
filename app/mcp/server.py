@@ -49,7 +49,9 @@ ROOM = 30_000  # characters in one answer, about 7,500 tokens. Some apps cut off
 HITS = 200  # messages looked at for one search, because a single chat can have many
 ANSWER_SECONDS = 120
 
-_BLANK = re.compile(r"\{\{\s*(\w[\w -]*?)\s*\}\}")  # {{topic}} in a saved prompt, to be filled in before it is used
+# {{topic}} in a saved prompt, to be filled in before it is used. The pluses keep a long row of spaces from being
+# tried in every possible way, which could take minutes.
+_BLANK = re.compile(r"\{\{\s*+(\w[\w -]*+)\s*+\}\}")
 
 
 @dataclass(frozen=True, slots=True)
@@ -235,7 +237,7 @@ def _readable(part: dict) -> str:
         case "text":
             return part["text"]
         case "quote":
-            return f"> {part['text']}"
+            return "\n".join(f"> {line}" for line in part["text"].splitlines())
         case "file":
             return f"[File: {part['name']}]"
     return ""
@@ -271,9 +273,11 @@ async def search_files(
 
 
 async def _files_to_search(session: AsyncSession, user_id: str, file_id: uuid.UUID | None) -> list[uuid.UUID]:
-    """The person's files, without those of temporary chats."""
-    temporary = select(Conversation.id).where(Conversation.user_id == user_id, Conversation.temporary)
-    shown = or_(File.conversation_id.is_(None), File.conversation_id.not_in(temporary))
+    """The person's files, without those of temporary chats. A chat is marked as temporary with its first message,
+    so files that wait for one stay hidden as well."""
+    unseen = or_(Conversation.temporary, Conversation.leaf_id.is_(None))
+    hidden = select(Conversation.id).where(Conversation.user_id == user_id, unseen)
+    shown = or_(File.conversation_id.is_(None), File.conversation_id.not_in(hidden))
     query = select(File.id).where(File.user_id == user_id, shown)
     return list(await session.scalars(query.where(File.id == file_id) if file_id else query))
 
@@ -355,6 +359,9 @@ async def ask_model(
     async with caller.runtime.db.read() as session:
         ref = await (_named_model(session, caller.me, model) if model else _usual_model(session, caller.me))
         try:
+            connection = await connections.get_connection(session, caller.me.user_id, ref.connection_id)
+            if not connection.enabled:
+                raise ToolFailed(f"The user has switched {connection.name} off in Podium. Name one from list_models.")
             target, info = await connections.resolve(session, caller.me, ref)
         except Problem as problem:
             raise ToolFailed(f"{problem.message} Another model from list_models may work.") from problem
@@ -446,12 +453,12 @@ async def _prompts(caller: Caller) -> list[Prompt]:
 
 
 def _blanks(prompt: str) -> list[str]:
-    return list(dict.fromkeys(_BLANK.findall(prompt)))
+    return list(dict.fromkeys(name.strip() for name in _BLANK.findall(prompt)))
 
 
 def _filled(prompt: str, given: dict[str, str]) -> str:
     """What the app did not give stays as it is, so the model sees that something is missing."""
-    return _BLANK.sub(lambda blank: given.get(blank[1]) or blank[0], prompt)
+    return _BLANK.sub(lambda blank: given.get(blank[1].strip()) or blank[0], prompt)
 
 
 def build_server() -> "MCPServer":
