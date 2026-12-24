@@ -55,13 +55,14 @@ async function shared(): Promise<MediaStream | null> {
   }
 }
 
-async function picture(stream: MediaStream): Promise<Blob | null> {
+async function picture(stream: MediaStream): Promise<Blob> {
   const video = Object.assign(document.createElement('video'), { srcObject: stream, muted: true })
   await Promise.race([video.play(), wait(PATIENCE_MS).then(() => Promise.reject(new Error('Nothing came.')))])
   await wait(SETTLE_MS)
+  if (!stream.active) throw new Error('It ended.') // and what is left of it is black
   const canvas = Object.assign(document.createElement('canvas'), { width: video.videoWidth, height: video.videoHeight })
   canvas.getContext('2d')!.drawImage(video, 0, 0)
-  return new Promise(resolve => canvas.toBlob(resolve, 'image/png'))
+  return new Promise((resolve, reject) => canvas.toBlob(blob => (blob ? resolve(blob) : reject(new Error('No picture.'))), 'image/png'))
 }
 
 const wait = (ms: number) => new Promise(resolve => setTimeout(resolve, ms))

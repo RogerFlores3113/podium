@@ -11,6 +11,7 @@ import { canSeeScreen, takeScreenshot } from './screen'
 const held = withServer()
 const box = () => new MessageBox({ id: 'c1', state: createStore({ chat: null, start: { project_id: null, temporary: false } }), send: () => {} } as unknown as OpenChat)
 const track = { stop: vi.fn() }
+const stream = { active: true, getTracks: () => [track] }
 const share = vi.fn()
 const play = vi.fn()
 
@@ -18,7 +19,8 @@ beforeEach(() => {
   vi.useFakeTimers({ toFake: ['setTimeout', 'Date'], now: new Date(2026, 11, 24, 22, 5, 9) })
   signInAs()
   toasts.set([])
-  share.mockResolvedValue({ getTracks: () => [track] })
+  stream.active = true
+  share.mockResolvedValue(stream)
   play.mockResolvedValue(undefined)
   vi.stubGlobal('navigator', Object.assign(Object.create(navigator), { mediaDevices: { getDisplayMedia: share } }))
   vi.stubGlobal('createImageBitmap', async () => null)
@@ -72,6 +74,23 @@ test('a window that shows nothing is given up, and not watched any longer', asyn
   expect(made.state.get().pieces).toEqual([])
   expect(toasts.get().map(({ text }) => text)).toEqual(['There was nothing to see there. If the window is minimised, open it first.'])
   expect(track.stop).toHaveBeenCalledOnce()
+})
+
+test('a screen that is not shared any more when the picture is taken gives none, and not a black one', async () => {
+  const made = box()
+  const taken = takeScreenshot(made)
+  await vi.advanceTimersByTimeAsync(100)
+  stream.active = false
+  await vi.advanceTimersByTimeAsync(10_000)
+  await taken
+  expect(made.state.get().pieces).toEqual([])
+  expect(toasts.get().map(({ text }) => text)).toEqual(['There was nothing to see there. If the window is minimised, open it first.'])
+})
+
+test('a picture that the browser cannot make is told too', async () => {
+  vi.spyOn(HTMLCanvasElement.prototype, 'toBlob').mockImplementation(done => done(null))
+  await shoot(box())
+  expect(toasts.get().map(({ text }) => text)).toEqual(['There was nothing to see there. If the window is minimised, open it first.'])
 })
 
 test('phones cannot show their screen', () => {
