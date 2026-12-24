@@ -527,6 +527,17 @@ async def test_who_switched_pictures_off_is_left_alone_by_the_next_provider(clie
     assert (await chosen(client))["image_model"] is None
 
 
+async def test_a_model_that_was_chosen_by_hand_is_not_replaced(client, add, provider):
+    """Its own provider may not say that it makes pictures, or not say so today."""
+    added = await add(preset="custom", base_url="http://127.0.0.1:8000/v1")
+    mine = {"connection_id": added["id"], "model_id": "my-painter"}
+    await client.patch("/api/settings", json={"image_model": mine})
+    provider.answer = [*PICTURES, WHISPER]
+    await add(name="second")
+    assert (await stored(client))["image_model"] == mine
+    assert (await chosen(client))["transcription_model"] == "whisper-1"
+
+
 @one_database
 async def test_a_provider_that_learns_to_make_pictures_is_used_for_them(client, add, provider):
     added = await add()

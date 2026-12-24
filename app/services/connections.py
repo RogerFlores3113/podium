@@ -181,12 +181,13 @@ async def _use_for_more(session: AsyncSession, connection: Connection, before: l
 
     A later one changes nothing. By then the person has the setting, and may have chosen to do without.
     """
+    now_used = await user_settings.load(session, connection.user_id)
     query = select(Connection.models).where(Connection.user_id == connection.user_id, Connection.id != connection.id)
     known = [*before, *(model for models in await session.scalars(query) for model in models)]
     chosen = {}
     for use, can in (("image_model", _makes_pictures), ("transcription_model", _writes_down)):
         able = [model["id"] for model in connection.models if can(model)]
-        if able and not any(map(can, known)):
+        if able and getattr(now_used, use) is None and not any(map(can, known)):
             best = getattr(_preset_of(connection), use)
             model_id = best if best in able else able[0]
             chosen[use] = {"connection_id": str(connection.id), "model_id": model_id}
