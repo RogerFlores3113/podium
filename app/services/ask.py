@@ -1,0 +1,49 @@
+"""One question to a model outside of any chat: a name for a chat, facts worth remembering."""
+
+import asyncio
+from contextlib import aclosing
+
+from app.auth import Identity
+from app.errors import Problem
+from app.models import Conversation
+from app.providers import adapter_for
+from app.providers.base import ModelInfo, Request, Target, Text, TextDelta, UserTurn
+from app.runtime import Runtime
+from app.services import connections
+from app.services.user_settings import ModelRef, UserSettings
+
+
+async def ask(
+    runtime: Runtime, target: Target, model: ModelInfo, instructions: str, question: str, seconds: float = 60
+) -> str:
+    """The answer's text, made with as little thinking as the model allows.
+
+    Raises ProviderError when the model refuses, and TimeoutError after `seconds`.
+    """
+    request = Request(model=model, system=instructions, turns=[UserTurn([Text(question)])], effort=_least_effort(model))
+    stream = adapter_for(target.protocol).stream(runtime.http, target, request)
+    async with asyncio.timeout(seconds), aclosing(stream) as events:
+        return "".join([event.text async for event in events if isinstance(event, TextDelta)])
+
+
+async def helper_for(
+    runtime: Runtime, me: Identity, settings: UserSettings, chat: Conversation
+) -> tuple[Target, ModelInfo] | None:
+    """The model for small jobs: the one the person chose for them, else the chat's own."""
+    own = chat.settings.get("model")
+    wanted = [settings.helper_model, ModelRef(**own) if own else None]
+    async with runtime.db.read() as session:
+        for ref in filter(None, wanted):
+            try:
+                return await connections.resolve(session, me, ref)
+            except Problem:
+                continue  # its connection was removed, or its key is gone
+    return None
+
+
+def _least_effort(model: ModelInfo) -> str | None:
+    if model.reasoning is None:
+        return None
+    if model.reasoning.can_turn_off:
+        return "none"
+    return model.reasoning.efforts[0] if model.reasoning.efforts else None

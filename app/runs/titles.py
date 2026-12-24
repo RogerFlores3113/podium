@@ -1,13 +1,13 @@
 """Gives a chat its name, once, after its first reply."""
 
-import asyncio
 import logging
-from contextlib import aclosing
 
-from app.models import Message
-from app.providers import adapter_for
-from app.providers.base import ModelInfo, ProviderError, Request, Target, Text, TextDelta, UserTurn
+from app.auth import Identity
+from app.models import Conversation, Message
+from app.providers.base import ProviderError
 from app.runtime import Runtime
+from app.services import ask
+from app.services.user_settings import UserSettings
 
 logger = logging.getLogger(__name__)
 
@@ -19,24 +19,18 @@ EXCERPT = 2_000  # characters of the question and of the reply
 
 
 async def title_for(
-    runtime: Runtime, target: Target, model: ModelInfo, question: Message, reply: Message
+    runtime: Runtime, me: Identity, settings: UserSettings, chat: Conversation, question: Message, reply: Message
 ) -> str | None:
-    """A short title, or None when the model cannot give one. The chat then keeps its first words."""
-    text = f"{question.content[:EXCERPT]}\n\n---\n\n{reply.content[:EXCERPT]}"
-    request = Request(model=model, system=PROMPT, turns=[UserTurn([Text(text)])], effort=_least_effort(model))
-    written = []
-    try:
-        async with (
-            asyncio.timeout(SECONDS),
-            aclosing(adapter_for(target.protocol).stream(runtime.http, target, request)) as events,
-        ):
-            async for event in events:
-                if isinstance(event, TextDelta):
-                    written.append(event.text)
-    except (ProviderError, TimeoutError) as error:
-        logger.info("No title from %s: %s", model.id, error)
+    """A short title, or None when no model can give one. The chat then keeps its first words."""
+    helper = await ask.helper_for(runtime, me, settings, chat)
+    if helper is None:
         return None
-    return clean("".join(written))
+    text = f"{question.content[:EXCERPT]}\n\n---\n\n{reply.content[:EXCERPT]}"
+    try:
+        return clean(await ask.ask(runtime, *helper, PROMPT, text, SECONDS))
+    except (ProviderError, TimeoutError) as error:
+        logger.info("No title from %s: %s", helper[1].id, error)
+        return None
 
 
 def clean(written: str) -> str | None:
@@ -46,11 +40,3 @@ def clean(written: str) -> str | None:
         return None
     title = lines[0].removeprefix("Title:").strip().strip("\"'“”„«»*#` ").rstrip(".")
     return title if 0 < len(title) <= 100 else None
-
-
-def _least_effort(model: ModelInfo) -> str | None:
-    if model.reasoning is None:
-        return None
-    if model.reasoning.can_turn_off:
-        return "none"
-    return model.reasoning.efforts[0] if model.reasoning.efforts else None

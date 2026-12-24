@@ -43,7 +43,7 @@ ME = Identity("local")
 def model(monkeypatch) -> ScriptedAdapter:
     scripted = ScriptedAdapter()
     monkeypatch.setattr("app.runs.reply.adapter_for", lambda _protocol: scripted)
-    monkeypatch.setattr("app.runs.titles.adapter_for", lambda _protocol: scripted)
+    monkeypatch.setattr("app.services.ask.adapter_for", lambda _protocol: scripted)
     return scripted
 
 

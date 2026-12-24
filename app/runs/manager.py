@@ -250,16 +250,8 @@ class Run:
         wanted = self.settings.name_chats == "model" and not chat.named_by_user and not chat.temporary
         if not wanted or chat.settings.get("titled") or reply.message.status != "complete":
             return
-        order = self.orders[0]
-        target, model = order.target, order.model
-        if self.settings.helper_model:
-            async with self.runtime.db.read() as session:
-                try:
-                    target, model = await connections.resolve(session, self.me, self.settings.helper_model)
-                except Problem:
-                    logger.info("The model for naming chats is gone, so the chat's own model does it")
         question = next(message for message in self.path if message.role == "user")
-        title = await title_for(self.runtime, target, model, question, reply.message)
+        title = await title_for(self.runtime, self.me, self.settings, chat, question, reply.message)
         async with self.runtime.db.write() as session:
             current = await session.get(Conversation, chat.id)
             if current is None or current.named_by_user:
