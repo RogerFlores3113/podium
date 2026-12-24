@@ -9,19 +9,19 @@ import { Toolbar } from '../../ui/toolbar'
 import { versionsOf } from '../tree'
 
 /** The buttons under a message. The rare ones are in a menu. */
-export function Actions({ chat, message, on }: { chat: OpenChat; message: Message; on: 'question' | 'reply' }) {
+export function Actions({ chat, message, on, compared }: { chat: OpenChat; message: Message; on: 'question' | 'reply'; compared?: boolean }) {
   const fills = useSlot('messageAction').filter(item => (item.on === on || item.on === 'both') && (item.when?.(message, chat) ?? true))
   const notes = useSlot('messageNote')
   const lines = fills.filter(item => !item.icon)
   return (
     <div className="message-end">
       <Toolbar label="Message" className="message-actions">
-        <Versions chat={chat} message={message} />
+        {!compared && <Versions chat={chat} message={message} />}
         {fills.map(
           item => item.icon && <TickButton key={item.id} small icon={item.icon} label={item.name} run={anchor => item.run(message, chat, anchor)} />,
         )}
         {lines.length > 0 && (
-          <MenuButton small label="More" items={() => lines.map(item => ({ name: item.name, run: () => void item.run(message, chat, document.body) }))} />
+          <MenuButton small label="More" items={anchor => lines.map(item => ({ name: item.name, run: () => void item.run(message, chat, anchor) }))} />
         )}
       </Toolbar>
       {on === 'reply' && notes.map(note => <note.view key={note.id} message={message} />)}

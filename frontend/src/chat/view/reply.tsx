@@ -8,7 +8,8 @@ import { Actions } from './actions'
 import { PartView } from './parts'
 import { Elapsed, Steps } from './steps'
 
-export const Reply = memo(function Reply({ chat, id }: { chat: OpenChat; id: string }) {
+/** With `compared`, other replies to the same question stand beside it, so no arrows lead to them. */
+export const Reply = memo(function Reply({ chat, id, compared }: { chat: OpenChat; id: string; compared?: boolean }) {
   const message = useStore(chat.state, now => now.messages.get(id))
   const parts = message?.parts
   const groups = useMemo(() => groupsOf(parts ?? []), [parts])
@@ -25,7 +26,7 @@ export const Reply = memo(function Reply({ chat, id }: { chat: OpenChat; id: str
       })}
       {isLive && !groups.length && <Waits message={message} since={began} />}
       <Ending chat={chat} message={message} />
-      {!isLive && <Actions chat={chat} message={message} on="reply" />}
+      {!isLive && <Actions chat={chat} message={message} on="reply" compared={compared} />}
     </article>
   )
 })

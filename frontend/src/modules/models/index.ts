@@ -3,6 +3,7 @@ import { knownOffers } from '../../chat/models'
 import { current } from '../../chat/open'
 import { lazily } from '../../core/lazily'
 import type { Module } from '../../core/module'
+import { AgainWith, askingAgain } from './again'
 import { FirstRun } from './first-run'
 import { isPicking, lookForModels, ModelButton } from './picker'
 
@@ -16,6 +17,17 @@ export const modelsModule: Module = {
     page: [{ path: '/settings/models/:id', view: lazily(() => import('./connection').then(module => module.ConnectionPage)) }],
     settingsPage: [{ id: 'models', name: 'Models', order: 30, view: lazily(() => import('./page').then(module => module.ModelsPage)) }],
     firstRun: [{ id: 'connect', view: FirstRun }],
+    messageAction: [
+      {
+        id: 'againWith',
+        name: 'Try again with another model',
+        on: 'reply',
+        order: 30,
+        when: ({ parent_id }) => parent_id !== null && knownOffers().length > 1,
+        run: (message, chat, anchor) => askingAgain.set({ message, chat, anchor }),
+      },
+    ],
+    overlay: [{ id: 'againWith', view: AgainWith }],
     composerButton: [{ id: 'model', side: 'right', order: 10, view: ModelButton }],
     command: [{ id: 'pickModel', name: 'Choose a model', keys: 'ctrl+shift+m', when: () => current.get() !== null, run: () => isPicking.set(true) }],
   },

@@ -204,7 +204,8 @@ export class LiveChat implements OpenChat {
       options: { ...options, ...gone, off: [...options.off, ...gone.off] },
       time_zone: Intl.DateTimeFormat().resolvedOptions().timeZone,
     }
-    const added = [...(question ? [asQuestion(question.id, parent, question.parts)] : []), ...replies.map(reply => asReply(reply, question?.id ?? parent))]
+    const at = new Date().toISOString() // the same for all: these replies were asked for together
+    const added = [...(question ? [asQuestion(question.id, parent, question.parts, at)] : []), ...replies.map(reply => asReply(reply, question?.id ?? parent, at))]
     this.state.set(now => ({
       ...now,
       ...withMessages(now, added),
@@ -429,7 +430,8 @@ export class LiveChat implements OpenChat {
     const leaf = leafBelow(this.state.get().children, message)
     if (leaf === this.state.get().leaf) return
     this.state.set(now => ({ ...now, leaf, editing: null }))
-    if (this.state.get().chat && !this.state.get().run) void this.change({ leaf_id: leaf })
+    const { chat, run } = this.state.get()
+    if (chat && (!run || run.id)) void this.change({ leaf_id: leaf }) // before that the server does not know the message
   }
 
   async change(changes: ChatChanges): Promise<void> {
@@ -506,12 +508,11 @@ async function pause(ms: number, signal: AbortSignal): Promise<void> {
 
 // ---- how things look before the server has answered ----
 
-function asQuestion(id: string, parent: string | null, parts: UserPart[]): Message {
-  const now = new Date().toISOString()
-  return { id, parent_id: parent, role: 'user', status: 'complete', parts, model: null, usage: null, error: null, created_at: now, finished_at: now }
+function asQuestion(id: string, parent: string | null, parts: UserPart[], at: string): Message {
+  return { id, parent_id: parent, role: 'user', status: 'complete', parts, model: null, usage: null, error: null, created_at: at, finished_at: at }
 }
 
-function asReply({ id, model, effort = null }: NewReply, parent: string | null): Message {
+function asReply({ id, model, effort = null }: NewReply, parent: string | null, at: string): Message {
   const offer = knownOffers().find(({ ref }) => ref.connection_id === model.connection_id && ref.model_id === model.model_id)
   const used = {
     connection_id: model.connection_id,
@@ -520,7 +521,7 @@ function asReply({ id, model, effort = null }: NewReply, parent: string | null):
     name: offer ? nameOf(offer.info) : model.model_id,
     effort,
   }
-  return { ...asQuestion(id, parent, []), role: 'assistant', status: 'running', model: used, finished_at: null }
+  return { ...asQuestion(id, parent, [], at), role: 'assistant', status: 'running', model: used, finished_at: null }
 }
 
 function asChat(id: string, start: ChatState['start'], parts: UserPart[]): Chat {

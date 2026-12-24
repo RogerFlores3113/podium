@@ -91,8 +91,8 @@ function Entry({ item, onClose }: { item: MenuEntry; onClose(): void }) {
 
 interface MenuButtonProps extends Side {
   label: string
-  /** Asked for when the menu opens, so it can depend on what is true then. */
-  items: () => MenuItem[]
+  /** Asked for when the menu opens, so it can depend on what is true then. It gets the button. */
+  items: (button: HTMLElement) => MenuItem[]
   icon?: IconName
   small?: boolean
   className?: string
@@ -103,7 +103,7 @@ interface MenuButtonProps extends Side {
 /** A button with a menu. */
 export function MenuButton({ label, items, icon = 'more', small, className = '', children, ...where }: MenuButtonProps) {
   const [open, setOpen] = useState<{ anchor: HTMLElement; items: MenuItem[] } | null>(null)
-  const toggle = (anchor: HTMLElement) => setOpen(open ? null : { anchor, items: items() })
+  const toggle = (anchor: HTMLElement) => setOpen(open ? null : { anchor, items: items(anchor) })
   const state = { 'aria-haspopup': 'menu', 'aria-expanded': Boolean(open), className } as const
   return (
     <>

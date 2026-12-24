@@ -1,7 +1,8 @@
 import { act } from '@testing-library/react'
 import type { Frame } from '../chat/frames'
+import type { NewReply } from '../api/schema'
 import type { Message, Part } from '../api/types'
-import { message } from './chats'
+import { message, MODEL } from './chats'
 import { settled, Stream, type FakeServer } from './server'
 
 /** Plays the model: answers the messages that a test sends in the window, one piece at a time. */
@@ -33,7 +34,7 @@ export class Talk {
       title: 'A chat',
       messages: [
         ...(question ? [message(question.id, parent_id, { role: 'user', model: null, parts: question.parts })] : []),
-        ...replies.map(({ id }: { id: string }) => message(id, question?.id ?? parent_id, { role: 'assistant', status: 'running', parts })),
+        ...replies.map((reply: NewReply) => message(reply.id, question?.id ?? parent_id, { role: 'assistant', status: 'running', parts, model: by(reply) })),
       ],
     })
   }
@@ -41,7 +42,9 @@ export class Talk {
   /** The last word of the reply. */
   async ends(parts: Part[], more: Partial<Message> = {}): Promise<void> {
     const { message: question, parent_id, replies } = this.asked
-    for (const { id } of replies) await this.send({ type: 'message', message: message(id, question?.id ?? parent_id, { role: 'assistant', parts, ...more }) })
+    for (const reply of replies as NewReply[]) {
+      await this.send({ type: 'message', message: message(reply.id, question?.id ?? parent_id, { role: 'assistant', parts, model: by(reply), ...more }) })
+    }
     await this.send({ type: 'end' })
   }
 
@@ -54,3 +57,9 @@ export class Talk {
 }
 
 export const words = (text: string): Part => ({ type: 'text', text, step: 0 })
+
+/** The one model that every test has, or another one that was asked. */
+function by({ model: { connection_id, model_id }, effort = null }: NewReply): Message['model'] {
+  const usual = message('r', null).model!
+  return { ...usual, connection_id, effort, ...(model_id !== MODEL.model_id && { id: model_id, name: model_id }) }
+}
