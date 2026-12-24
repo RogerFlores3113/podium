@@ -87,6 +87,63 @@ jobs:
       - name: Build
         run: npm run build
 
+  browser:
+    name: Browser
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    services:
+      # For the tests of hosted Podium. All others keep their data in a folder of their own.
+      postgres:
+        image: pgvector/pgvector:pg16
+        env:
+          POSTGRES_USER: assistant
+          POSTGRES_PASSWORD: assistant_dev
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U assistant"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
+    defaults:
+      run:
+        working-directory: frontend
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: astral-sh/setup-uv@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: "npm"
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install dependencies
+        run: |
+          uv sync --frozen --all-extras
+          npm ci
+          npx playwright install --with-deps chromium
+
+      - name: Build
+        run: npm run build
+
+      - name: Test
+        env:
+          PODIUM_TEST_POSTGRES: postgresql+asyncpg://assistant:assistant_dev@localhost:5432/postgres
+        run: npm run e2e
+
+      - name: Keep what a failed test has seen
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: browser-tests
+          path: frontend/playwright-report
+          retention-days: 7
+
   package:
     name: Package
     runs-on: ubuntu-latest
