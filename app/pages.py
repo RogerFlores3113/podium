@@ -1,6 +1,8 @@
 """Serves the built interface. Every address the API does not own opens the same page."""
 
+import gzip
 import re
+from functools import lru_cache
 from os.path import isfile, normpath
 from pathlib import Path
 from typing import Annotated
@@ -12,6 +14,17 @@ from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse, Resp
 from app.auth import clerk_host
 from app.config import settings
 from app.errors import invalid, not_found
+
+# Not as the system knows them: on Windows any program can say there that scripts are plain text, and then no browser
+# runs them.
+_TEXTS = {
+    ".css": "text/css",
+    ".html": "text/html",
+    ".js": "text/javascript",
+    ".svg": "image/svg+xml",
+    ".webmanifest": "application/manifest+json",
+}
+_THIS_COMPUTER = {"127.0.0.1", "::1"}
 
 
 def content_policy(clerk: str = "") -> str:
@@ -81,7 +94,7 @@ def install(app: FastAPI, folder: Path) -> None:
     policy = content_policy(clerk_host() if settings.hosted else "")
 
     @app.get("/preview", include_in_schema=False)
-    def preview(site: Annotated[list[str] | None, Query(max_length=_MOST_SITES)] = None) -> Response:
+    def preview(request: Request, site: Annotated[list[str] | None, Query(max_length=_MOST_SITES)] = None) -> Response:
         """An empty page that becomes what it is sent. `site` names those it may load from."""
         sites = site or []
         if not all(_SITE.fullmatch(name) for name in sites):
@@ -89,7 +102,7 @@ def install(app: FastAPI, folder: Path) -> None:
         shell = folder / "preview.html"
         if not shell.is_file():
             raise not_found("page")
-        return FileResponse(shell, headers=preview_headers(sites))
+        return _send(shell, request, preview_headers(sites))
 
     @app.get("/{path:path}", include_in_schema=False)
     def page(path: str, request: Request) -> Response:
@@ -105,9 +118,28 @@ def install(app: FastAPI, folder: Path) -> None:
             headers = {"Cache-Control": "public, max-age=31536000, immutable" if forever else "no-cache"}
             if file.suffix.lower() == ".html":  # the page has a name of its own too, /index.html
                 headers["Content-Security-Policy"] = policy
-            return FileResponse(file, headers=headers)
+            return _send(file, request, headers)
         if path.startswith("assets/"):
             raise not_found("file")
         index = folder / "index.html"
         headers = {"Cache-Control": "no-cache", "Content-Security-Policy": policy}
-        return FileResponse(index, headers=headers) if index.is_file() else HTMLResponse(NOT_BUILT, 503)
+        return _send(index, request, headers) if index.is_file() else HTMLResponse(NOT_BUILT, 503)
+
+
+def _send(file: Path, request: Request, headers: dict[str, str]) -> Response:
+    """Texts are packed for other computers, which makes them three times smaller. Here that would only take longer."""
+    kind = _TEXTS.get(file.suffix)
+    if kind is None:
+        return FileResponse(file, headers=headers)
+    headers |= {"Vary": "Accept-Encoding"}
+    is_near = request.client is not None and request.client.host in _THIS_COMPUTER
+    if is_near or "gzip" not in request.headers.get("accept-encoding", ""):
+        return FileResponse(file, headers=headers, media_type=kind)
+    return Response(
+        _packed(file, file.stat().st_mtime_ns), media_type=kind, headers=headers | {"Content-Encoding": "gzip"}
+    )
+
+
+@lru_cache(maxsize=512)  # more than the interface has
+def _packed(file: Path, _changed: int) -> bytes:
+    return gzip.compress(file.read_bytes())

@@ -65,7 +65,7 @@ CHANGED = {"script-src", "img-src", "connect-src", "frame-src"}  # by an account
 
 
 @pytest.fixture
-async def site(tmp_path):
+def served(tmp_path):
     from fastapi import FastAPI
 
     from app import errors
@@ -75,11 +75,17 @@ async def site(tmp_path):
     (folder / "index.html").write_text("<title>Podium</title>")
     (folder / "preview.html").write_text("<title>Preview</title>")
     (folder / "assets" / "app-1234.js").write_text("let a")
+    (folder / "assets" / "icon.png").write_bytes(b"PNG")
     (tmp_path / "secret.txt").write_text("secret")
     app = FastAPI()
     errors.install(app)
     pages.install(app, folder)
-    async with httpx2.AsyncClient(transport=httpx2.ASGITransport(app), base_url="http://podium") as browser:
+    return app
+
+
+@pytest.fixture
+async def site(served):
+    async with httpx2.AsyncClient(transport=httpx2.ASGITransport(served), base_url="http://podium") as browser:
         yield browser
 
 
@@ -149,6 +155,32 @@ async def test_the_name_localhost_leads_to_the_address_where_the_browser_is_sign
 async def test_built_files_are_cached_for_good_and_missing_ones_are_errors(site):
     assert "immutable" in (await site.get("/assets/app-1234.js")).headers["cache-control"]
     assert (await site.get("/assets/app-0000.js")).status_code == 404
+
+
+async def test_scripts_are_called_scripts_whatever_the_system_says(site, monkeypatch):
+    """On Windows any program can say there that they are plain text, and then no browser runs them."""
+    monkeypatch.setattr("starlette.responses.guess_type", lambda *_: ("text/plain", None))
+    kinds = {path: (await site.get(path)).headers["content-type"] for path in ("/assets/app-1234.js", "/", "/preview")}
+    assert [kind.partition(";")[0] for kind in kinds.values()] == ["text/javascript", "text/html", "text/html"]
+
+
+@pytest.mark.parametrize(
+    ("client", "offered", "packed"),
+    [
+        ("192.168.1.7", "gzip, deflate, br", "gzip"),
+        ("192.168.1.7", "br", None),
+        ("127.0.0.1", "gzip, deflate, br", None),  # packing takes longer than sending it within one computer
+    ],
+)
+async def test_the_interface_is_packed_on_its_way_to_other_computers(served, client, offered, packed):
+    transport = httpx2.ASGITransport(served, client=(client, 1234))
+    async with httpx2.AsyncClient(transport=transport, base_url="http://podium") as browser:
+        for path, text in {"/assets/app-1234.js": "let a", "/c/1": "<title>Podium</title>"}.items():
+            answer = await browser.get(path, headers={"Accept-Encoding": offered})
+            assert (answer.text, answer.headers.get("content-encoding")) == (text, packed)
+            assert answer.headers["vary"] == "Accept-Encoding"
+        picture = await browser.get("/assets/icon.png", headers={"Accept-Encoding": offered})
+        assert (picture.content, picture.headers.get("content-encoding")) == (b"PNG", None)
 
 
 @pytest.mark.parametrize("path", ["/..%2fsecret.txt", "/assets/..%2f..%2fsecret.txt", "/%2fetc%2fpasswd"])
