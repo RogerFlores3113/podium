@@ -36,6 +36,7 @@ from app.providers.base import ErrorKind, Event, Learned, ProviderError, Target
 logger = logging.getLogger(__name__)
 
 Headers = Mapping[str, str]
+FormFile = tuple[str, str, bytes, str]  # the name of the field, the name of the file, its contents and type
 
 RETRIES = 2
 FIRST_PAUSE, LONGEST_PAUSE = 0.5, 8.0  # seconds between tries when the server does not say how long
@@ -224,12 +225,49 @@ async def post_json(
     return await _ask(http, target, "POST", url, seconds, headers=headers, content=_encode(body))
 
 
+async def post_form(
+    http: httpx2.AsyncClient,
+    target: Target,
+    url: str,
+    fields: dict[str, str],
+    files: list[FormFile],
+    *,
+    headers: Headers,
+    seconds: float,
+) -> Any:
+    """For the addresses that take files as a web page would send them. The answer is JSON all the same."""
+    parts = [(name, (file_name, data, mime)) for name, file_name, data, mime in files]
+    fields = {name: _sendable(value) for name, value in fields.items()}
+    return await _ask(http, target, "POST", url, seconds, headers=headers, data=fields, files=parts)
+
+
+async def get_bytes(
+    http: httpx2.AsyncClient, target: Target, url: str, *, headers: Headers, seconds: float = ANSWER_SECONDS
+) -> httpx2.Response:
+    """A file that the server made and only named in its answer."""
+    return await _whole(http, target, "GET", url, seconds, headers=headers)
+
+
 def _encode(body: dict) -> bytes:
     """Half an emoji cannot be sent as UTF-8. It becomes a question mark, so the rest still arrives."""
     return json.dumps(body, ensure_ascii=False, separators=(",", ":")).encode("utf-8", "replace")
 
 
+def _sendable(text: str) -> str:
+    return text.encode("utf-8", "replace").decode()
+
+
 async def _ask(http: httpx2.AsyncClient, target: Target, method: str, url: str, seconds: float, **request) -> Any:
+    response = await _whole(http, target, method, url, seconds, **request)
+    try:
+        return _read_json(response.content)
+    except ValueError as error:
+        raise _not_a_model_server(target, response) from error
+
+
+async def _whole(
+    http: httpx2.AsyncClient, target: Target, method: str, url: str, seconds: float, **request
+) -> httpx2.Response:
     async def attempt() -> httpx2.Response:
         try:
             async with asyncio.timeout(seconds):
@@ -239,11 +277,7 @@ async def _ask(http: httpx2.AsyncClient, target: Target, method: str, url: str, 
         except TimeoutError as error:
             raise ProviderError("network", f"{target.name} did not answer within {seconds:g} seconds.") from error
 
-    response = await _persist(target, attempt, loading_tries=0)
-    try:
-        return _read_json(response.content)
-    except ValueError as error:
-        raise _not_a_model_server(target, response) from error
+    return await _persist(target, attempt, loading_tries=0)
 
 
 class _Again(Exception):

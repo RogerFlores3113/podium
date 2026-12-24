@@ -41,6 +41,7 @@ from app.providers.base import (
     ToolSpec,
     Usage,
     UserTurn,
+    data_url,
     framed,
 )
 from app.providers.http import (
@@ -57,6 +58,7 @@ from app.providers.http import (
     without_refused,
 )
 from app.providers.model_lists import list_models
+from app.providers.openai_media import Media
 from app.providers.profiles import ChatProfile, chat_profile
 
 LAST_WORDS_SECONDS = 2.0  # for the count of tokens, which comes after the reason to stop
@@ -87,7 +89,7 @@ REASONS = {
 BROKEN = {"error", "insufficient_system_resource"}
 
 
-class Adapter:
+class Adapter(Media):
     def stream(self, http: httpx2.AsyncClient, target: Target, request: Request) -> AsyncGenerator[Event]:
         question = _Question(http, target, request)
         return without_refused(target.quirks.get(request.model.id, ()), question.ask, question.quirk_of)
@@ -471,10 +473,6 @@ class _Conversation:
         url = data_url(pdf.data, "application/pdf")
         value = {"filename": pdf.name, "file_data": url} if self.profile.pdf == "file" else url
         return {"type": self.profile.pdf, self.profile.pdf: value}
-
-
-def data_url(data: bytes, mime: str) -> str:
-    return f"data:{mime};base64,{base64.b64encode(data).decode()}"
 
 
 def _text(text: str) -> dict:

@@ -12,6 +12,7 @@ import pytest
 from app.providers.anthropic import Adapter
 from app.providers.base import (
     Done,
+    Drawing,
     Image,
     Learned,
     ModelInfo,
@@ -20,6 +21,7 @@ from app.providers.base import (
     ProviderSearch,
     Reasoning,
     ReasoningDelta,
+    Recording,
     ReplyTurn,
     Request,
     Source,
@@ -1077,4 +1079,12 @@ async def test_there_are_no_embeddings(server, http, texts):
     with pytest.raises(ProviderError) as caught:
         await Adapter().embed(http, server.target(), "claude-opus-5-6", texts)
     assert caught.value.kind == "invalid_request" and "Testhost" in caught.value.message
+    assert server.received == []
+
+
+async def test_pictures_and_recordings_need_another_provider(server, http):
+    with pytest.raises(ProviderError, match="Testhost has no models that make pictures"):
+        await Adapter().draw(http, server.target(), Drawing(ModelInfo(id="claude-opus-5-6"), "A fox"))
+    with pytest.raises(ProviderError, match="Testhost has no models that write down recordings"):
+        await Adapter().transcribe(http, server.target(), "claude-opus-5-6", Recording(b"RIFF", "audio/wav"))
     assert server.received == []

@@ -11,6 +11,7 @@ import json
 import re
 from collections.abc import AsyncGenerator, Iterator
 from contextlib import aclosing, contextmanager
+from dataclasses import replace
 from functools import partial
 from itertools import batched
 from typing import Any
@@ -21,6 +22,8 @@ import httpx2
 from app.providers.base import (
     Block,
     Done,
+    Drawing,
+    Drawn,
     Event,
     Image,
     ModelInfo,
@@ -28,6 +31,7 @@ from app.providers.base import (
     ProviderError,
     Reasoning,
     ReasoningDelta,
+    Recording,
     Request,
     Step,
     Target,
@@ -39,6 +43,7 @@ from app.providers.base import (
     ToolSpec,
     Usage,
     UserTurn,
+    WrittenDown,
     framed,
 )
 from app.providers.http import (
@@ -53,6 +58,7 @@ from app.providers.http import (
     refusal_in_stream,
     without_refused,
 )
+from app.providers.openai_media import Media
 
 CLOUD = "ollama-cloud"  # the preset for ollama.com. Everything else is a server that somebody runs.
 CLOUD_NAME = re.compile(r":(.+-)?cloud$")  # a model that a local Ollama passes on, like gpt-oss:120b-cloud
@@ -113,6 +119,18 @@ class Adapter:
                 answer = await _post(http, target, "embed", body, seconds=LOADING_SECONDS)
             vectors += _vectors(target, answer, len(group))
         return vectors
+
+    async def draw(self, http: httpx2.AsyncClient, target: Target, drawing: Drawing) -> Drawn:
+        text = f"{target.name} cannot make pictures. Pick a model from another connection."
+        raise ProviderError("invalid_request", text)
+
+    async def transcribe(
+        self, http: httpx2.AsyncClient, target: Target, model: str, recording: Recording
+    ) -> WrittenDown:
+        """At the address it copied from OpenAI, because Ollama has none of its own for this. It only reads WAV."""
+        copied = replace(target, base_url=_url(target, "").removesuffix("/api/") + "/v1")
+        with _in_plain_words(target, model):
+            return await Media().transcribe(http, copied, model, recording)
 
 
 async def load(http: httpx2.AsyncClient, target: Target, model_id: str) -> None:
@@ -422,7 +440,7 @@ def _described(target: Target, entry: dict, shown: dict, loaded: dict[str, dict]
         "size": entry.get("size") or None,
     }
     if can:
-        known |= {"images": "vision" in can, "tools": "tools" in can}
+        known |= {"images": "vision" in can, "tools": "tools" in can, "transcribes": "audio" in can}
     if can and "thinking" in can:
         known["reasoning"] = _reasoning(shown.get("thinking"))
     if loaded is not None and not _in_cloud(target, model_id):
@@ -432,7 +450,8 @@ def _described(target: Target, entry: dict, shown: dict, loaded: dict[str, dict]
 
 
 def _kind(can: list[str]) -> str:
-    kinds = {"completion": "chat", "embedding": "embedding", "image": "image"}
+    """Models that make pictures can be in its library, but Ollama itself refuses to run them."""
+    kinds = {"completion": "chat", "embedding": "embedding", "audio": "transcription"}
     return next((kind for ability, kind in kinds.items() if ability in can), "other")
 
 

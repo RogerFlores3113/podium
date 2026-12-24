@@ -164,25 +164,29 @@ _KINDS = {
     **dict.fromkeys(("chat", "completion_chat", "text", "text-generation", "llm", "vlm", "responses"), "chat"),
     **dict.fromkeys(("embed", "embedding", "embeddings"), "embedding"),
     **dict.fromkeys(("image", "text-to-image", "image_generation"), "image"),
+    **dict.fromkeys(
+        ("transcription", "transcribe", "audio_transcription", "automatic-speech-recognition"), "transcription"
+    ),
 }
 # For lists that have nothing but names in them. The first that fits counts.
 _NAMES = {
     "other": re.compile(
-        r"whisper|\btts|transcri|moderation|rerank|realtime|\blive\b|\baudio\b|\bsora|video|\bocr\b|decision|decider"
+        r"\btts|moderation|rerank|realtime|\blive\b|\baudio\b|diarize|\bsora|video|\bocr\b|decision|decider"
         r"|davinci|babbage|turbo-instruct"
     ),
+    "transcription": re.compile(r"whisper|transcri"),
     "embedding": re.compile(r"embed|\bbge-|\be5-|\bgte-|minilm"),
-    "image": re.compile(r"-image\b|dall-e|\bflux|stable-diffusion|imagine"),
+    "image": re.compile(r"-image\b|nano-banana|dall-e|\bflux|stable-diffusion|imagine"),
 }
 
 
 def _kind(words: Any) -> str | None:
     """What a model is, from what its list says that it does or puts out. None when the list does not say."""
     kinds = [_KINDS.get(word, "other") for word in words or [] if word]
-    return next((kind for kind in ("chat", "embedding", "image", "other") if kind in kinds), None)
+    return next((kind for kind in ("chat", "embedding", "image", "transcription", "other") if kind in kinds), None)
 
 
-def _kind_by_name(model_id: str) -> str | None:
+def kind_by_name(model_id: str) -> str | None:
     """Only what cannot chat. A name never proves that a model can."""
     return next((kind for kind, words in _NAMES.items() if words.search(model_id.lower())), None)
 
@@ -250,7 +254,7 @@ def _plain(row: Row) -> dict:
     return {
         "id": row["id"],
         "name": row.get("name") or row.get("display_name"),
-        "kind": _kind(puts_out) or _kind_by_name(row["id"]),
+        "kind": _kind(puts_out) or kind_by_name(row["id"]),
         "context": _count(row.get("context_length"), row.get("context_window"), row.get("max_model_len")),
         "max_output": _count(row.get("max_completion_tokens"), row.get("max_output_tokens")),
         "images": _has(reads, "image"),
@@ -461,7 +465,7 @@ def _llama_cpp(row: Row) -> dict:
     facts, meta, state = _plain(row), _table(row, "meta"), _table(row, "status").get("value")
     return facts | {
         "name": re.split(r"[/\\]", row["id"])[-1].removesuffix(".gguf"),
-        "kind": _kind_by_name(row["id"]) if facts["kind"] == "chat" else facts["kind"],
+        "kind": kind_by_name(row["id"]) if facts["kind"] == "chat" else facts["kind"],
         "context": _count(meta.get("n_ctx"), facts["context"]),
         "loaded": state == "loaded" if state else bool(meta),
         "size": _count(meta.get("size")),
@@ -473,7 +477,7 @@ def _litellm(row: Row) -> dict:
     thinks = Reasoning() if row.get("supports_reasoning") else None
     return {
         "id": row.get("model_group") or row["id"],
-        "kind": _kind([row.get("mode")]) or _kind_by_name(row.get("model_group") or row["id"]),
+        "kind": _kind([row.get("mode")]) or kind_by_name(row.get("model_group") or row["id"]),
         "context": _count(row.get("max_input_tokens")),
         "max_output": _count(row.get("max_output_tokens")),
         "images": row.get("supports_vision") or None,
@@ -488,7 +492,9 @@ def _litellm(row: Row) -> dict:
 PLAIN = Lists((Place("models", _plain),))
 
 LISTS = {
-    "openrouter": Lists((Place("models?output_modalities=text,embeddings", _openrouter),), proof="key"),
+    "openrouter": Lists(
+        (Place("models?output_modalities=text,embeddings,image,transcription", _openrouter),), proof="key"
+    ),
     "groq": Lists((Place("models", _groq),)),
     "mistral": Lists((Place("models", _mistral),)),
     "deepseek": Lists((Place("models", _deepseek),)),

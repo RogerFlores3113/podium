@@ -5,7 +5,7 @@ import pytest
 
 from app.providers.base import ProviderError, Target
 from app.providers.catalog import complete
-from app.providers.model_lists import MOST_MODELS, list_models
+from app.providers.model_lists import MOST_MODELS, kind_by_name, list_models
 from app.providers.presets import PRESETS
 from tests.providers.wire import KEY, Answer, reply
 
@@ -207,7 +207,7 @@ GROQ = (
             "reasoning": {},
             "price": {"input": 0.8, "output": 4, "cached": 0.4},
         },
-        {"id": "whisper-large-v3", "kind": "other", "context": 448, "images": False},
+        {"id": "whisper-large-v3", "kind": "transcription", "context": 448, "images": False},
     ],
 )
 
@@ -1153,8 +1153,31 @@ async def test_a_server_that_is_off_is_asked_only_once():
     assert asked == ["/model_group/info"]
 
 
-async def test_openrouter_is_asked_for_embedding_models_too(server, http):
+async def test_openrouter_is_asked_for_every_kind_that_podium_can_use(server, http):
     server.on("/api/v1/key", reply({"data": {}}))
     server.on("/api/v1/models", reply({"data": []}))
     await list_models(http, server.target("/api/v1", preset="openrouter"))
-    assert server.received[1].path == "/api/v1/models?output_modalities=text,embeddings"
+    assert server.received[1].path == "/api/v1/models?output_modalities=text,embeddings,image,transcription"
+
+
+@pytest.mark.parametrize(
+    ("model_id", "kind"),
+    [
+        ("gpt-transcribe", "transcription"),
+        ("whisper-large-v3-turbo", "transcription"),
+        ("Systran/faster-whisper-small", "transcription"),
+        ("voxtral-mini-transcribe-3-1", "transcription"),
+        ("gpt-4o-transcribe-diarize", "other"),
+        ("gpt-realtime-whisper", "other"),
+        ("gpt-live-transcribe", "other"),
+        ("gpt-4o-mini-tts", "other"),
+        ("gpt-image-2.6-flare", "image"),
+        ("models/gemini-nano-banana-3", "image"),
+        ("grok-imagine-video", "other"),
+        ("text-embedding-3-small", "embedding"),
+        ("gpt-6.2-sol", None),
+        ("llama-3.3-70b", None),
+    ],
+)
+def test_a_name_tells_what_cannot_chat(model_id, kind):
+    assert kind_by_name(model_id) == kind

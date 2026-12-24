@@ -7,6 +7,7 @@ import json
 import pytest
 
 from app.providers.base import (
+    Drawing,
     Image,
     ImageMade,
     Learned,
@@ -16,6 +17,7 @@ from app.providers.base import (
     ProviderSearch,
     Reasoning,
     ReasoningDelta,
+    Recording,
     ReplyTurn,
     Request,
     Source,
@@ -30,6 +32,7 @@ from app.providers.base import (
     ToolSpec,
     Usage,
     UserTurn,
+    WrittenDown,
 )
 from app.providers.gemini import Adapter
 from tests.providers.wire import KEY, Answer, calls_of, collect, event, reasoning_of, reply, sse, text_of
@@ -923,6 +926,17 @@ async def test_models_that_cannot_chat_and_broken_entries_are_skipped(server, ht
     assert await models(server, http, models=None) == []
 
 
+async def test_models_for_pictures_and_recordings_are_told_by_their_names(server, http):
+    """Google's list says that they can do the same as a chat model, or nothing at all."""
+    entries = [
+        {"name": "models/gemini-nano-banana-3", "supportedGenerationMethods": ["generateContent"]},
+        {"name": "models/gemini-3.5-transcribe", "supportedGenerationMethods": ["createInteraction"]},
+        {"name": "models/gemini-3-flash-tts", "supportedGenerationMethods": ["generateContent"]},
+    ]
+    found = await models(server, http, *entries)
+    assert [model.kind for model in found] == ["image", "transcription", "other"]
+
+
 async def test_a_list_in_another_form_is_empty_and_no_crash(server, http):
     server.will(reply([{"name": "models/m"}]))
     assert await Adapter().models(http, server.target("")) == []
@@ -978,3 +992,57 @@ async def test_a_missing_vector_is_an_error_and_not_a_wrong_match(server, http, 
     with pytest.raises(ProviderError) as caught:
         await embed(server, http, "One", "Two")
     assert caught.value.kind == "bad_response"
+
+
+# ---- pictures and recordings by themselves ----
+
+
+PAINTER = ModelInfo(id="gemini-nano-banana-3", kind="image")
+
+
+async def test_a_picture_is_drawn_in_the_shape_that_was_asked_for(server, http):
+    usage = {"total_input_tokens": 9, "total_output_tokens": 1290}
+    server.will(stream(*step(0, PICTURE, words("Here."), type="model_output"), end(usage=usage)))
+    drawn = await Adapter().draw(http, server.target(""), Drawing(PAINTER, "A fox in the snow", "wide"))
+    assert (drawn.images, drawn.usage) == ([PNG], Usage(input=9, output=1290))
+    sent = server.request.json
+    assert (server.request.path, sent["model"], sent["store"]) == (INTERACTIONS, "gemini-nano-banana-3", False)
+    assert sent["response_format"] == {"type": "image", "aspect_ratio": "3:2"}
+    assert sent["input"] == [{"type": "user_input", "content": [words("A fox in the snow")]}]
+
+
+async def test_a_picture_to_change_goes_along(server, http):
+    server.will(stream(*step(0, PICTURE, type="model_output"), end()))
+    await Adapter().draw(http, server.target(""), Drawing(PAINTER, "A red hat", given=[PNG]))
+    assert server.request.json["input"] == [{"type": "user_input", "content": [PICTURE, words("A red hat")]}]
+    assert server.request.json["response_format"] == {"type": "image"}
+
+
+async def test_words_instead_of_a_picture_are_an_error_that_quotes_them(server, http):
+    server.will(stream(*said(0, "I cannot draw that person."), end()))
+    with pytest.raises(ProviderError, match="answered without a picture") as caught:
+        await Adapter().draw(http, server.target(""), Drawing(PAINTER, "Somebody famous"))
+    assert (caught.value.kind, caught.value.detail) == ("bad_response", "I cannot draw that person.")
+
+
+async def test_a_recording_is_written_down(server, http):
+    usage = {"total_input_tokens": 64, "total_output_tokens": 3}
+    steps = [{"type": "model_output", "content": [words(" Good morning. ")]}]
+    server.will(reply({"id": "v1_abc", "status": "completed", "steps": steps, "usage": usage}))
+    recording = Recording(b"spoken", "audio/webm")
+    written = await Adapter().transcribe(http, server.target(""), "gemini-3.5-transcribe", recording)
+    assert written == WrittenDown("Good morning.", Usage(input=64, output=3))
+    assert server.request.path == INTERACTIONS
+    assert server.request.json == {
+        "model": "gemini-3.5-transcribe",
+        "stream": False,
+        "store": False,
+        "input": [{"type": "audio", "mime_type": "audio/webm", "data": "c3Bva2Vu"}],
+    }
+
+
+async def test_a_recording_that_is_refused_says_why(server, http):
+    server.will(refused("Unsupported MIME type: audio/webm"))
+    with pytest.raises(ProviderError) as caught:
+        await Adapter().transcribe(http, server.target(""), "m", Recording(b"spoken", "audio/webm"))
+    assert "Unsupported MIME type" in caught.value.detail

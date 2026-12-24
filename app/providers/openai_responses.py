@@ -39,6 +39,7 @@ from app.providers.base import (
     ToolOutcome,
     Usage,
     UserTurn,
+    data_url,
     framed,
 )
 from app.providers.http import (
@@ -53,7 +54,8 @@ from app.providers.http import (
     without_refused,
 )
 from app.providers.model_lists import list_models
-from app.providers.openai_chat import arguments_in, data_url, embed, knows_effort, tool_schema
+from app.providers.openai_chat import arguments_in, embed, knows_effort, tool_schema
+from app.providers.openai_media import Media
 from app.providers.profiles import responses_profile
 
 OURS = {"model", "stream", "store", "input", "instructions", "tools"}  # never taken from settings made by hand
@@ -67,7 +69,7 @@ THINKING = {"response.reasoning_summary_text.delta": "summary_index", "response.
 ENDS = {"response.completed", "response.done", "response.incomplete", "response.failed"}
 
 
-class Adapter:
+class Adapter(Media):
     def stream(self, http: httpx2.AsyncClient, target: Target, request: Request) -> AsyncGenerator[Event]:
         question = _Question(http, target, request)
         return without_refused(target.quirks.get(request.model.id, ()), question.ask, question.quirk_of)

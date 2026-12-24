@@ -139,8 +139,10 @@ def facts_of(model: dict, preset: Preset) -> dict:
 
 def _kind(model: dict, preset: Preset) -> str:
     kind = model.get("type", "chat")
-    if kind not in ("chat", "embedding", "image"):
+    if kind not in ("chat", "embedding", "image", "transcription"):
         return "other"
+    if kind == "transcription" and not set(model.get("api", {})) & {"transcriptions", "interactions"}:
+        return "other"  # it only listens to a conversation while it goes on
     if kind == "chat" and not all("text" in model["modalities"][way] for way in ("input", "output")):
         return "other"  # it cleans up a recording or looks at videos, and models.dev has no type for that
     # `api` lists every way to call a model. On Azure it is the person who chooses the protocol.
@@ -170,8 +172,10 @@ def _controls(reasoning: dict) -> dict | None:
 
 def _price(model: dict, kind: str) -> dict | None:
     """Dollars for an ordinary request. Long contexts, batches and rush hours can cost more or less."""
-    text = model.get("cost", {}).get("text", {})
-    read, written = text.get("input", {}), text.get("output", {})
+    costs = model.get("cost", {})
+    read, written = costs.get("text", {}).get("input", {}), costs.get("text", {}).get("output", {})
+    if kind == "image":  # what it puts out are pictures, and few of them are paid by the token
+        written = {} if "unit" in costs.get("image", {}).get("output", {}) else costs.get("image", {}).get("output", {})
     if "price" not in read or ("price" not in written and kind != "embedding"):
         return None
     cache = read.get("cache", {})

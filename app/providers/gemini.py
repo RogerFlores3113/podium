@@ -18,8 +18,11 @@ from uuid import uuid4
 import httpx2
 
 from app.providers.base import (
+    RATIOS,
     Block,
     Done,
+    Drawing,
+    Drawn,
     Event,
     Image,
     ImageMade,
@@ -29,6 +32,7 @@ from app.providers.base import (
     ProviderSearch,
     Reasoning,
     ReasoningDelta,
+    Recording,
     ReplyTurn,
     Request,
     Source,
@@ -42,6 +46,7 @@ from app.providers.base import (
     ToolOutcome,
     Usage,
     UserTurn,
+    WrittenDown,
     framed,
 )
 from app.providers.http import (
@@ -57,6 +62,7 @@ from app.providers.http import (
     whole_answer,
     without_refused,
 )
+from app.providers.model_lists import kind_by_name
 
 STREAMING = {"Accept": "text/event-stream", "Api-Revision": "2026-05-20"}  # the version of steps read here
 SAMPLING = {"temperature", "top_p", "top_k"}  # Gemini ignores the first two and refuses the third
@@ -92,7 +98,7 @@ class Adapter:
     def stream(self, http: httpx2.AsyncClient, target: Target, request: Request) -> AsyncGenerator[Event]:
         return without_refused(
             target.quirks.get(request.model.id, ()),
-            lambda left_out: _answer(http, target, request, left_out),
+            lambda left_out: _answer(http, target, request, left_out, {}),
             lambda error: _quirk_of(error, request),
         )
 
@@ -118,20 +124,59 @@ class Adapter:
             vectors += _vectors(target, answer, len(group))
         return vectors
 
+    async def draw(self, http: httpx2.AsyncClient, target: Target, drawing: Drawing) -> Drawn:
+        request = Request(drawing.model, "", [UserTurn([*drawing.given, Text(drawing.prompt)])])
+        shape = {"aspect_ratio": RATIOS[drawing.shape]} if drawing.shape else {}
+        text, images, used = await _whole(http, target, request, {"response_format": {"type": "image"} | shape})
+        if not images:
+            problem = f"{target.name} answered without a picture. It may not allow what was asked for."
+            raise ProviderError("bad_response", problem, text)
+        return Drawn(images, used)
+
+    async def transcribe(
+        self, http: httpx2.AsyncClient, target: Target, model: str, recording: Recording
+    ) -> WrittenDown:
+        sound = {"type": "audio", "mime_type": recording.mime, "data": base64.b64encode(recording.data).decode()}
+        request = Request(ModelInfo(id=model), "", [])
+        text, _, used = await _whole(http, target, request, {"input": [sound], "stream": False})
+        return WrittenDown(text.strip(), used)
+
 
 # ---- one request ----
 
 
+async def _whole(
+    http: httpx2.AsyncClient, target: Target, request: Request, more: dict
+) -> tuple[str, list[Image], Usage]:
+    """An answer nobody watches being made: its words, its pictures and its tokens."""
+    words, images, used = [], [], Usage()
+    async with aclosing(_answer(http, target, request, frozenset(), more)) as events:
+        async for event in events:
+            match event:
+                case TextDelta():
+                    words.append(event.text)
+                case ImageMade():
+                    images.append(Image(event.data, event.mime))
+                case Usage():
+                    used = event
+    return "".join(words), images, used
+
+
 async def _answer(
-    http: httpx2.AsyncClient, target: Target, request: Request, left_out: frozenset[str]
+    http: httpx2.AsyncClient,
+    target: Target,
+    request: Request,
+    left_out: frozenset[str],
+    more: dict,
 ) -> AsyncGenerator[Event]:
     """Google stops a very long answer in between and gives a token. The same request with it brings the rest.
+    `more` are fields that a chat has no use for.
 
     When Google does not accept a signature any more, the whole chat before this answer is told as text.
     """
     url, headers = _url(target, "v1/interactions"), _headers(target, STREAMING)
     steps = [step for turn in request.turns if isinstance(turn, ReplyTurn) for step in turn.steps]
-    body, alone = _body(request, left_out, _first_trusted(steps)), False
+    body, alone = _body(request, left_out, _first_trusted(steps)) | more, False
     answer = _Answer(target)
     while True:
         answer.begin_part()
@@ -146,7 +191,7 @@ async def _answer(
         except ProviderError as error:
             if alone or answer.steps or not _refuses_signature(error):
                 raise
-            body, alone = _body(request, left_out, trusted=len(steps)), True
+            body, alone = _body(request, left_out, trusted=len(steps)) | more, True
             continue
         token = answer.token_for_the_rest()
         if token is None or token == body.get("continuation_token"):
@@ -509,8 +554,16 @@ CHAT, EMBEDDINGS = {"generateContent"}, {"embedContent", "batchEmbedContents"}
 
 
 def _can_be_used(entry: Any) -> bool:
-    """The list also has models that make videos or music."""
-    return isinstance(entry, dict) and bool(entry.get("name")) and bool(_ways(entry) & (CHAT | EMBEDDINGS))
+    """The list also has models that make videos or music. Those for recordings have a way of their own."""
+    if not isinstance(entry, dict) or not entry.get("name"):
+        return False
+    return bool(_ways(entry) & (CHAT | EMBEDDINGS)) or kind_by_name(entry["name"]) == "transcription"
+
+
+def _kind(entry: dict) -> str | None:
+    """Some that say they can chat only make pictures or read texts aloud. Their names give them away."""
+    ways = _ways(entry)
+    return "embedding" if ways & EMBEDDINGS and not ways & CHAT else kind_by_name(entry["name"])
 
 
 def _ways(entry: dict) -> set[str]:
@@ -521,7 +574,7 @@ def _described(entry: dict) -> ModelInfo:
     """What the list leaves open stays unset, so that the catalog can fill it in: levels of thinking, for example."""
     facts = {
         "name": entry.get("displayName"),
-        "kind": None if _ways(entry) & CHAT else "embedding",
+        "kind": _kind(entry),
         "context": entry.get("inputTokenLimit"),
         "max_output": entry.get("outputTokenLimit"),
         "reasoning": Reasoning() if entry.get("thinking") else None,

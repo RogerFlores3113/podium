@@ -4,6 +4,7 @@ An adapter translates between these types and one wire protocol. It never touche
 and it knows nothing about chats, tools or people. The rest of Podium knows nothing about wire formats.
 """
 
+import base64
 from collections.abc import AsyncIterator
 from dataclasses import dataclass, field
 from typing import Any, Literal, Protocol
@@ -38,7 +39,7 @@ class ModelInfo(BaseModel):
 
     id: str
     name: str = ""
-    kind: Literal["chat", "embedding", "image", "other"] = "chat"
+    kind: Literal["chat", "embedding", "image", "transcription", "other"] = "chat"
     context: int | None = None
     max_output: int | None = None
     images: bool | None = None  # reads pictures
@@ -46,6 +47,7 @@ class ModelInfo(BaseModel):
     tools: bool | None = None
     reasoning: Reasoning | None = None
     web_search: bool = False  # the provider can search the web by itself
+    transcribes: bool | None = None  # writes down recordings, although it is for something else
     price: Price | None = None
     released: str | None = None  # 2026-12-24
     ends: str | None = None  # the day the provider stops serving it
@@ -78,6 +80,10 @@ class Pdf:
 
 
 Block = Text | Image | Pdf
+
+
+def data_url(data: bytes, mime: str) -> str:
+    return f"data:{mime};base64,{base64.b64encode(data).decode()}"
 
 
 def framed(name: str, text: str) -> str:
@@ -265,6 +271,40 @@ Event = (
     | Done
 )
 
+# ---- pictures and recordings ----
+
+Shape = Literal["square", "wide", "tall"]
+RATIOS = {"square": "1:1", "wide": "3:2", "tall": "2:3"}  # what most providers call them
+
+
+@dataclass(frozen=True, slots=True)
+class Drawing:
+    """A picture to make. What is `given` is changed, or shows how it should look."""
+
+    model: ModelInfo
+    prompt: str
+    shape: Shape | None = None  # None: what the model finds best
+    given: list[Image] = field(default_factory=list)
+
+
+@dataclass(frozen=True, slots=True)
+class Drawn:
+    images: list[Image]  # at least one
+    usage: Usage = Usage()
+
+
+@dataclass(frozen=True, slots=True)
+class Recording:
+    data: bytes
+    mime: str
+
+
+@dataclass(frozen=True, slots=True)
+class WrittenDown:
+    text: str  # empty when nobody spoke
+    usage: Usage = Usage()
+
+
 # ---- failures ----
 
 ErrorKind = Literal[
@@ -322,4 +362,14 @@ class Adapter(Protocol):
 
     async def embed(self, http: httpx2.AsyncClient, target: Target, model: str, texts: list[str]) -> list[list[float]]:
         """One vector per text, in the same order."""
+        ...
+
+    async def draw(self, http: httpx2.AsyncClient, target: Target, drawing: Drawing) -> Drawn:
+        """The picture, made by a model of the kind "image"."""
+        ...
+
+    async def transcribe(
+        self, http: httpx2.AsyncClient, target: Target, model: str, recording: Recording
+    ) -> WrittenDown:
+        """What is said in it, in the language it is said in."""
         ...

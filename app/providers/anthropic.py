@@ -21,6 +21,8 @@ import httpx2
 from app.providers.base import (
     Block,
     Done,
+    Drawing,
+    Drawn,
     Event,
     Image,
     ModelInfo,
@@ -29,6 +31,7 @@ from app.providers.base import (
     ProviderSearch,
     Reasoning,
     ReasoningDelta,
+    Recording,
     ReplyTurn,
     Request,
     Source,
@@ -42,6 +45,7 @@ from app.providers.base import (
     ToolOutcome,
     Usage,
     UserTurn,
+    WrittenDown,
     framed,
 )
 from app.providers.http import (
@@ -118,6 +122,16 @@ class Adapter:
 
     async def embed(self, http: httpx2.AsyncClient, target: Target, model: str, texts: list[str]) -> list[list[float]]:
         text = f"{target.name} has no embedding models. Pick one from another connection."
+        raise ProviderError("invalid_request", text)
+
+    async def draw(self, http: httpx2.AsyncClient, target: Target, drawing: Drawing) -> Drawn:
+        text = f"{target.name} has no models that make pictures. Pick one from another connection."
+        raise ProviderError("invalid_request", text)
+
+    async def transcribe(
+        self, http: httpx2.AsyncClient, target: Target, model: str, recording: Recording
+    ) -> WrittenDown:
+        text = f"{target.name} has no models that write down recordings. Pick one from another connection."
         raise ProviderError("invalid_request", text)
 
 

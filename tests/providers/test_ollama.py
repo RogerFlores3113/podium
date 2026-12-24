@@ -7,12 +7,15 @@ import pytest
 
 from app.providers.base import (
     Done,
+    Drawing,
     Image,
     Learned,
     ModelInfo,
     Pdf,
+    ProviderError,
     Reasoning,
     ReasoningDelta,
+    Recording,
     ReplyTurn,
     Request,
     Step,
@@ -500,14 +503,15 @@ async def test_the_list_says_what_each_model_can_do(server, http):
     thinking = {"values": [False, "low", "medium", "high"], "default": "medium"}
     about = {
         "gpt-oss:20b": shown(131_072, thinking=thinking),
-        "gemma4:latest": shown(8_192, can=("completion", "vision")),
+        "gemma4:latest": shown(8_192, can=("completion", "vision", "audio")),
         "embeddinggemma:latest": shown(2_048, can=("embedding",)),
         "whisper:latest": shown(None, can=("audio",)),
+        "z-image:latest": shown(None, can=("image",)),
     }
     server.on("/api/tags", listed(*about))
     server.on("/api/show", lambda request: about[request.json["model"]])
     server.on("/api/ps", reply({"models": [{"name": "gemma4:latest", "size": 5, "size_vram": 5}]}))
-    gpt_oss, gemma, embedding, whisper = await Adapter().models(http, at(server))
+    gpt_oss, gemma, embedding, whisper, painter = await Adapter().models(http, at(server))
     assert gpt_oss == ModelInfo(
         id="gpt-oss:20b",
         context=32_768,
@@ -515,12 +519,14 @@ async def test_the_list_says_what_each_model_can_do(server, http):
         pdfs=False,
         tools=True,
         reasoning=Reasoning(efforts=["low", "medium", "high"], default="medium", can_turn_off=True),
+        transcribes=False,
         loaded=False,
         size=4_683,
     )
     assert (gemma.context, gemma.images, gemma.tools, gemma.loaded, gemma.note) == (8_192, True, False, True, "")
     assert gemma.reasoning is None
-    assert (embedding.kind, whisper.kind) == ("embedding", "other")
+    assert (embedding.kind, whisper.kind, painter.kind) == ("embedding", "transcription", "other")
+    assert (gemma.kind, gemma.transcribes, gpt_oss.transcribes) == ("chat", True, False)
 
 
 @pytest.mark.parametrize(
@@ -675,3 +681,25 @@ async def test_a_missing_vector_is_an_error_and_not_a_wrong_match(server, http, 
 async def test_a_server_that_hangs_up_is_asked_again(server, http, no_waiting):
     server.will(NOTHING, ndjson(*O01))
     assert text_of(await ask(server, http)) == "Hello"
+
+
+# ---- recordings and pictures ----
+
+
+@pytest.mark.parametrize("base", ["", "/v1", "/api"])
+async def test_recordings_go_to_the_address_that_ollama_copied(server, http, base):
+    server.will(reply({"text": " Good morning. "}))
+    written = await Adapter().transcribe(http, at(server, base=base), "gemma4", Recording(b"RIFF", "audio/wav"))
+    assert (written.text, server.request.path) == ("Good morning.", "/v1/audio/transcriptions")
+
+
+async def test_a_model_for_recordings_that_is_not_there_gets_the_same_advice_as_in_a_chat(server, http):
+    server.will(reply({"error": "model 'gemma4' not found"}, 404))
+    with pytest.raises(ProviderError, match="ollama pull gemma4"):
+        await Adapter().transcribe(http, at(server), "gemma4", Recording(b"RIFF", "audio/wav"))
+
+
+async def test_ollama_makes_no_pictures(server, http):
+    with pytest.raises(ProviderError, match="Ollama cannot make pictures"):
+        await Adapter().draw(http, at(server), Drawing(ModelInfo(id="z-image"), "A fox"))
+    assert server.received == []
