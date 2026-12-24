@@ -324,6 +324,23 @@ async def test_everything_a_provider_says_about_the_tokens_is_kept(server, http)
     ]
 
 
+@pytest.mark.parametrize(
+    ("told", "cost"),
+    [
+        ({"cost_in_usd_ticks": 200_000_000}, 0.02),  # the example in the documentation of xAI
+        ({"cost_in_usd_ticks": 200_000_000, "cost": 0.5}, 0.5),
+        ({"cost_in_usd_ticks": "many"}, None),
+        ({"cost": "0.0125"}, None),
+        ({"cost": -1}, None),
+        ({"cost": True}, None),
+    ],
+)
+async def test_what_a_provider_says_about_the_price_is_only_believed_when_it_is_one(server, http, told, cost):
+    server.will(sse(piece({"content": "Hi"}, "stop", **tokens(100, 9, **told)), END))
+    [usage] = [event for event in await ask(server, http) if isinstance(event, Usage)]
+    assert usage == Usage(input=100, output=9, cost=cost)
+
+
 @pytest.mark.parametrize("stream", [C04, [HEL], [HEL, piece({}, "")]])
 async def test_a_stream_without_a_reason_to_stop_was_interrupted(server, http, every_way, stream):
     server.will(sse(*stream))

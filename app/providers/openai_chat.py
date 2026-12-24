@@ -43,6 +43,7 @@ from app.providers.base import (
     UserTurn,
     data_url,
     framed,
+    told_cost,
 )
 from app.providers.http import (
     bearer,
@@ -773,7 +774,7 @@ def _usage(usage: dict) -> Usage:
         cached=asked.get("cached_tokens") or usage.get("prompt_cache_hit_tokens") or 0,
         cache_write=asked.get("cache_write_tokens") or 0,
         reasoning=told.get("reasoning_tokens") or 0,
-        cost=usage.get("cost"),
+        cost=told_cost(usage),
     )
 
 

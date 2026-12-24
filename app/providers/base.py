@@ -5,6 +5,7 @@ and it knows nothing about chats, tools or people. The rest of Podium knows noth
 """
 
 import base64
+import math
 from collections.abc import AsyncIterator
 from dataclasses import dataclass, field
 from typing import Any, Literal, Protocol
@@ -234,6 +235,23 @@ class Usage:
     cache_write: int = 0
     reasoning: int = 0
     cost: float | None = None  # dollars, only when the provider says so itself
+
+
+def amount(value: Any) -> int | float | None:
+    """A number that can be added to others. No answer may be lost, and no sum be spoiled, over anything else."""
+    is_one = isinstance(value, int | float) and not isinstance(value, bool)
+    return value if is_one and 0 <= value < math.inf else None
+
+
+def told_cost(usage: dict) -> float | None:
+    """What the provider itself says that the answer cost, in dollars."""
+    cost = usage.get("cost")
+    if isinstance(cost, dict):  # Perplexity names the parts of it as well
+        cost = cost.get("total_cost")
+    ticks = amount(usage.get("cost_in_usd_ticks"))
+    if cost is None and ticks is not None:  # xAI
+        cost = ticks / 10_000_000_000
+    return amount(cost)
 
 
 @dataclass(frozen=True, slots=True)

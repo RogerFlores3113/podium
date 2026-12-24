@@ -393,6 +393,14 @@ async def test_the_searches_of_perplexity_are_shown_once(server, http, every_way
     ]
 
 
+async def test_xai_says_the_price_in_a_unit_of_its_own(server, http, every_way):
+    server.will(
+        sse(text("Hi"), done(0, message("Hi")), ended(usage={"input_tokens": 1, "cost_in_usd_ticks": 37_756_000}))
+    )
+    events = await ask(server, http, preset="xai")
+    assert [event for event in events if isinstance(event, Usage)] == [Usage(input=1, cost=0.0037756)]
+
+
 # ---- what goes out ----
 
 FUNCTION = {

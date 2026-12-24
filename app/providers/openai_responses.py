@@ -41,6 +41,7 @@ from app.providers.base import (
     UserTurn,
     data_url,
     framed,
+    told_cost,
 )
 from app.providers.http import (
     bearer,
@@ -496,12 +497,11 @@ def _ready(item: dict) -> ToolCallReady:
 
 def _usage(usage: dict) -> Usage:
     asked, told = usage.get("input_tokens_details") or {}, usage.get("output_tokens_details") or {}
-    cost = usage.get("cost")
     return Usage(
         input=usage.get("input_tokens") or 0,
         output=usage.get("output_tokens") or 0,
         cached=asked.get("cached_tokens") or asked.get("cache_read_input_tokens") or 0,
         cache_write=asked.get("cache_write_tokens") or asked.get("cache_creation_input_tokens") or 0,
         reasoning=told.get("reasoning_tokens") or 0,
-        cost=cost.get("total_cost") if isinstance(cost, dict) else None,
+        cost=told_cost(usage),
     )

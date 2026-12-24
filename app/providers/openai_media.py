@@ -5,7 +5,6 @@ provider wants differently is a small function here. What comes back is read tol
 """
 
 import base64
-import math
 import re
 from dataclasses import dataclass, field, replace
 from typing import Any
@@ -24,7 +23,9 @@ from app.providers.base import (
     Target,
     Usage,
     WrittenDown,
+    amount,
     data_url,
+    told_cost,
 )
 from app.providers.http import FormFile, Moved, bearer, get_bytes, is_local, post_form, post_json
 
@@ -223,10 +224,10 @@ def _usage(told: Any) -> Usage:
     told = _table(told)
     details = _table(told.get("input_tokens_details") or told.get("prompt_tokens_details"))
     return Usage(
-        input=int(_number(told.get("input_tokens") or told.get("prompt_tokens")) or 0),
-        output=int(_number(told.get("output_tokens") or told.get("completion_tokens")) or 0),
-        cached=int(_number(details.get("cached_tokens")) or 0),
-        cost=_number(told.get("cost")),
+        input=int(amount(told.get("input_tokens") or told.get("prompt_tokens")) or 0),
+        output=int(amount(told.get("output_tokens") or told.get("completion_tokens")) or 0),
+        cached=int(amount(details.get("cached_tokens")) or 0),
+        cost=told_cost(told),
     )
 
 
@@ -236,9 +237,3 @@ def _table(value: Any) -> dict:
 
 def _text(value: Any) -> str:
     return value if isinstance(value, str) else ""
-
-
-def _number(value: Any) -> int | float | None:
-    """One that can be added to others. A picture must not be lost, and no sum be spoiled, over anything else."""
-    is_one = isinstance(value, int | float) and not isinstance(value, bool)
-    return value if is_one and 0 <= value < math.inf else None

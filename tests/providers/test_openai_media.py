@@ -83,6 +83,12 @@ async def test_openrouter_names_the_type_and_the_price(server, http):
     assert (drawn.usage.input, drawn.usage.output, drawn.usage.cost) == (9, 1290, 0.0387)
 
 
+async def test_xai_names_no_tokens_but_says_the_price(server, http):
+    server.will(reply({"data": [{"b64_json": ENCODED}], "usage": {"cost_in_usd_ticks": 200_000_000}}))
+    drawn = await Adapter().draw(http, server.target(preset="xai"), FOX)
+    assert drawn.usage == Usage(cost=0.02)
+
+
 async def test_half_an_emoji_in_the_wish_does_not_stop_it(server, http):
     server.will(reply({"data": [{"b64_json": ENCODED}]}), reply({"data": [{"b64_json": ENCODED}]}))
     wish = replace(FOX, prompt="A fox \ud83e")
