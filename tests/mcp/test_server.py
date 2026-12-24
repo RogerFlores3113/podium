@@ -18,9 +18,9 @@ from app.db import now
 from app.mcp import server, tokens
 from app.mcp.server import Caller
 from app.models import Connection, Conversation, File, Memory, Message, Prompt
-from app.providers.base import Done, ProviderError, TextDelta
+from app.providers.base import Done, ProviderError, TextDelta, Usage
 from app.runtime import Runtime
-from app.services import ask, memories, user_settings
+from app.services import ask, memories, usage, user_settings
 from app.tools.base import ToolFailed
 from tests.fakes.scripted import ScriptedAdapter
 from tests.mcp.server_helpers import connect, let_in, served, switch, write_chat
@@ -560,15 +560,19 @@ async def test_the_models_are_the_chat_models_of_connections_in_use(caller, runt
 
 
 async def test_a_model_gets_the_question_and_nothing_else(caller, runtime, model):
+    """What it costs is counted, like everything else the person pays for."""
     await add(runtime, a_connection())
     async with runtime.db.write() as session:
         await user_settings.change(session, "local", {"about": "A baker", "instructions": "Be brief"})
-    model.will(TextDelta("Feed "), TextDelta("it."), Done("stop"))
+    model.will(TextDelta("Feed "), TextDelta("it."), Usage(input=12, output=4), Done("stop"))
     answered = await server.ask_model(caller, "My starter smells.", model="big")
     assert (answered.model, answered.answer) == ("Big", "Feed it.")
     [request] = model.requests
     assert (request.model.id, request.system, request.tools) == ("big", "", [])
     assert [block.text for turn in request.turns for block in turn.blocks] == ["My starter smells."]
+    async with runtime.db.read() as session:
+        [used] = await usage.totals(session, "local")
+    assert (used.model, used.input, used.output) == ("Big", 12, 4)
 
 
 async def test_without_a_name_the_persons_usual_model_is_asked(caller, runtime, model):

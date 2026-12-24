@@ -367,7 +367,7 @@ async def ask_model(
             raise ToolFailed(f"{problem.message} Another model from list_models may work.") from problem
     name = info.name or info.id
     try:
-        text = await ask(caller.runtime, target, info, "", question, ANSWER_SECONDS)
+        text = await ask(caller.runtime, caller.me, target, info, "", question, ANSWER_SECONDS)
     except TimeoutError as error:
         raise ToolFailed(f"{name} took too long to answer. Ask something shorter, or another model.") from error
     except ProviderError as error:
