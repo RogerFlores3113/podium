@@ -4,7 +4,8 @@ import { chat, message } from '../../testing/chats'
 import { settled } from '../../testing/server'
 import { Talk, words } from '../../testing/talk'
 import { withWindow } from '../../testing/window'
-import { tell, when, type When } from './tell'
+import { unseen } from '../../chat/open'
+import { startTelling, tell, when, type When } from './tell'
 
 const window = withWindow()
 let shown: Notice[]
@@ -97,4 +98,16 @@ test('switching it on asks the browser first, and says when it refuses', async (
   Notice.answer = 'granted'
   await user.selectOptions(select, 'While I am elsewhere')
   expect([select.value, when.get()]).toEqual(['away', 'away'])
+})
+
+test('the count on the icon goes when notifications are switched off', () => {
+  const icon = { setAppBadge: vi.fn(async () => {}), clearAppBadge: vi.fn(async () => {}) }
+  vi.stubGlobal('navigator', Object.assign(Object.create(navigator), icon))
+  const stop = startTelling()
+  unseen.set(['c1', 'c2'])
+  expect(icon.setAppBadge).toHaveBeenLastCalledWith(2)
+  icon.clearAppBadge.mockClear()
+  stop()
+  expect(icon.clearAppBadge).toHaveBeenCalledOnce()
+  unseen.set([])
 })

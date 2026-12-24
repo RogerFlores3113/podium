@@ -39,11 +39,10 @@ export function startTheme(): () => void {
   const apply = () => {
     if (!me.get()) return
     const choice = { ...USUAL, ...ui<Partial<ThemeChoice>>('theme', {}) }
-    const [light, dark] = [themeOf(choice, false), themeOf(choice, true)]
-    remember('theme', { light: light && inCss(light), dark: dark && inCss(dark) })
-    const { matches: isDark } = darkness()
     // One from the person's folder comes a moment later, or not at all.
-    const theme = (isDark ? dark : light) ?? another(choice, isDark)
+    const [light, dark] = [themeOf(choice, false) ?? another(choice, false), themeOf(choice, true) ?? another(choice, true)]
+    remember('theme', { light: light && inCss(light), dark: dark && inCss(dark) })
+    const theme = darkness().matches ? dark : light
     if (theme) show(theme)
   }
   apply()

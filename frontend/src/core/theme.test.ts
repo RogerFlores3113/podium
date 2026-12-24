@@ -76,3 +76,10 @@ test('a theme that is gone is replaced by one as light or dark as it has to be',
   stop = startTheme()
   expect(page.dataset.theme).toBe('podium-dark')
 })
+
+test('the next visit begins with what is shown now, also when the chosen theme is not there', () => {
+  page.dataset.theme = 'podium-dark'
+  choose({ follows: false, light: 'plum' })
+  stop = startTheme()
+  expect(recall('theme')).toEqual({ light: 'podium-dark', dark: 'podium-dark' })
+})

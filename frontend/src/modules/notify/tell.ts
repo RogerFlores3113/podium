@@ -26,7 +26,10 @@ export function startTelling(): () => void {
     unseen.subscribe(showCount),
   ]
   showCount()
-  return () => stop.forEach(end => end())
+  return () => {
+    stop.forEach(end => end())
+    mark(0)
+  }
 }
 
 export async function tell(chat: string, text: string): Promise<void> {
@@ -65,7 +68,8 @@ function textOf(replies: Message[] | null): string {
 }
 
 /** On the icon of the installed app. */
-function showCount(): void {
-  const count = unseen.get().length
+const showCount = (): void => mark(unseen.get().length)
+
+function mark(count: number): void {
   void (count ? navigator.setAppBadge?.(count) : navigator.clearAppBadge?.())?.catch(() => {})
 }
