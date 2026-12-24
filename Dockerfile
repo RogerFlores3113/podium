@@ -18,10 +18,10 @@ ENV UV_COMPILE_BYTECODE=1 UV_LINK_MODE=copy
 WORKDIR /podium
 COPY pyproject.toml uv.lock README.md ./
 COPY scripts/ scripts/
-RUN uv sync --frozen --no-dev --no-install-project --extra hosted --extra python
+RUN uv sync --frozen --no-dev --no-install-project --extra hosted
 COPY app/ app/
 COPY --from=interface /podium/app/web app/web
-RUN uv sync --frozen --no-dev --no-editable --extra hosted --extra python
+RUN uv sync --frozen --no-dev --no-editable --extra hosted
 
 FROM base
 COPY --from=package /opt/python /opt/python

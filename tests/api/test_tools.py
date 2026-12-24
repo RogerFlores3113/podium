@@ -1,9 +1,5 @@
 """The built-in tools, the search engines and the keys, as the settings show them."""
 
-import sys
-from importlib.machinery import ModuleSpec
-from types import ModuleType
-
 import pytest
 from sqlalchemy import select
 
@@ -11,7 +7,7 @@ from app.auth import Identity
 from app.db import new_id
 from app.models import Connection, Conversation, File, Secret
 from app.services import keys, skills, user_settings
-from app.tools import python, tools_for
+from app.tools import tools_for
 from app.tools.base import ToolScope
 
 ME, OTHER = Identity("local"), Identity("someone-else")
@@ -69,11 +65,8 @@ def offered(runtime):
 
 
 @pytest.fixture
-async def everything(runtime, monkeypatch):
-    """All that any tool needs: a file in the library, a skill, a model for pictures, and Python."""
-    module = ModuleType(python.PACKAGE)
-    module.__spec__ = ModuleSpec(python.PACKAGE, None)
-    monkeypatch.setitem(sys.modules, python.PACKAGE, module)
+async def everything(runtime):
+    """All that any tool needs: a file in the library, a skill, a model for pictures, and a key for Python."""
     await keys.store(runtime, ME, "e2b", "e2b_0123456789abcdef")
     async with runtime.db.write() as session:
         session.add(a_file("local"))

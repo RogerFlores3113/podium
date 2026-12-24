@@ -2,14 +2,16 @@
 
 import asyncio
 import base64
+import importlib
 import sys
 import uuid
 from collections.abc import AsyncIterator, Awaitable, Callable
 from dataclasses import dataclass, field, replace
 from datetime import timedelta
 from enum import Enum
-from importlib.machinery import ModuleSpec
+from inspect import signature
 from types import ModuleType, SimpleNamespace
+from typing import get_type_hints
 
 import httpx2
 import pytest
@@ -769,9 +771,8 @@ class FakeSandbox:
 
 @pytest.fixture
 def e2b(monkeypatch) -> Sandboxes:
-    """The package is installed, and E2B answers."""
+    """E2B answers, and there is a key for it."""
     module = ModuleType("e2b_code_interpreter")
-    module.__spec__ = ModuleSpec("e2b_code_interpreter", None)
     sandboxes = Sandboxes()
     module.AsyncSandbox = type("AsyncSandbox", (FakeSandbox,), {"e2b": sandboxes})
     module.AuthenticationException = E2BRefusesKey
@@ -786,7 +787,7 @@ async def kept(runtime) -> dict[str, File]:
         return {file.name: file for file in await session.scalars(select(File))}
 
 
-async def test_python_is_offered_only_with_the_package_and_a_key(scope, e2b, monkeypatch):
+async def test_python_is_offered_only_with_a_key(scope, e2b, monkeypatch):
     async def missing():
         async with scope.runtime.db.read() as session:
             return await python.missing(session, ME)
@@ -798,9 +799,17 @@ async def test_python_is_offered_only_with_the_package_and_a_key(scope, e2b, mon
     assert "key for E2B" in await missing()
     await keys.store(scope.runtime, ME, "e2b", "e2b_entered-by-hand")
     assert "run_python" in await offered(scope)
-    monkeypatch.setattr(python, "PACKAGE", "a_package_that_nobody_has")
-    assert "run_python" not in await offered(scope)
-    assert "podium-chat[python]" in await missing()
+
+
+def test_the_package_of_e2b_takes_what_podium_gives_it():
+    e2b = importlib.import_module("e2b_code_interpreter")
+    signature(e2b.AsyncSandbox.create).bind(api_key="e2b_1", timeout=600, allow_internet_access=False)
+    signature(e2b.AsyncSandbox.run_code).bind(None, "1", timeout=0, on_stdout=print, on_stderr=print, on_result=print)
+    files = get_type_hints(e2b.AsyncSandbox.files.fget)["return"]
+    signature(files.write).bind(None, "/home/user/a.txt", b"", request_timeout=0)
+    signature(files.read).bind(None, "/home/user/a.txt", format="stream")
+    signature(files.list).bind(None, "/home/user")
+    assert issubclass(e2b.AuthenticationException, Exception) and issubclass(e2b.RateLimitException, Exception)
 
 
 async def test_code_runs_as_it_was_written_in_a_sandbox_without_a_network(run, runtime, e2b, shown):

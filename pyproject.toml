@@ -8,6 +8,7 @@ dependencies = [
     "aiosqlite>=0.21",
     "alembic>=1.18.4",
     "cryptography>=46.0.5",
+    "e2b-code-interpreter>=2.6.0", # only loaded when a model runs Python
     "fastapi>=0.168",
     "filelock>=3.20",
     "httptools>=0.7",
@@ -32,7 +33,6 @@ hosted = [
     "boto3>=1.42.64",
     "pyjwt[crypto]>=2.12.1",
 ]
-python = ["e2b-code-interpreter>=2.6.0"]
 
 [project.scripts]
 podium = "app.cli:main"

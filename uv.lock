@@ -1095,6 +1095,7 @@ dependencies = [
     { name = "aiosqlite" },
     { name = "alembic" },
     { name = "cryptography" },
+    { name = "e2b-code-interpreter" },
     { name = "fastapi" },
     { name = "filelock" },
     { name = "httptools" },
@@ -1119,9 +1120,6 @@ hosted = [
     { name = "boto3" },
     { name = "pyjwt", extra = ["crypto"] },
 ]
-python = [
-    { name = "e2b-code-interpreter" },
-]
 
 [package.dev-dependencies]
 dev = [
@@ -1140,7 +1138,7 @@ requires-dist = [
     { name = "asyncpg", marker = "extra == 'hosted'", specifier = ">=0.31.0" },
     { name = "boto3", marker = "extra == 'hosted'", specifier = ">=1.42.64" },
     { name = "cryptography", specifier = ">=46.0.5" },
-    { name = "e2b-code-interpreter", marker = "extra == 'python'", specifier = ">=2.6.0" },
+    { name = "e2b-code-interpreter", specifier = ">=2.6.0" },
     { name = "fastapi", specifier = ">=0.168" },
     { name = "filelock", specifier = ">=3.20" },
     { name = "httptools", specifier = ">=0.7" },
@@ -1159,7 +1157,7 @@ requires-dist = [
     { name = "uvicorn", specifier = ">=0.58" },
     { name = "uvloop", marker = "sys_platform != 'win32'", specifier = ">=0.22" },
 ]
-provides-extras = ["hosted", "python"]
+provides-extras = ["hosted"]
 
 [package.metadata.requires-dev]
 dev = [

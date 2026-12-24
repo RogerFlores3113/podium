@@ -10,7 +10,6 @@ from contextlib import aclosing, asynccontextmanager
 from dataclasses import dataclass, field
 from datetime import datetime
 from functools import partial
-from importlib.util import find_spec
 from typing import Any
 
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -27,7 +26,6 @@ from app.tools.web import ruled, text_of
 
 logger = logging.getLogger(__name__)
 
-PACKAGE = "e2b_code_interpreter"
 SECONDS = 120  # for the code
 SENDING = 240  # seconds for the files of the person on their way there
 LIFETIME = 600  # seconds after which E2B removes a sandbox that Podium could not remove
@@ -51,8 +49,6 @@ async def offer(scope: ToolScope, session: AsyncSession) -> list[Tool]:
 
 async def missing(session: AsyncSession, me: Identity) -> str | None:
     """What this person needs before Python can run."""
-    if find_spec(PACKAGE) is None:
-        return "Python runs at E2B, and the package for that is not installed. Install podium-chat[python] first."
     if "e2b" in await keys.available(session, me):
         return None
     return "Python runs at E2B, not on this computer. Add a key for E2B first. You get one at e2b.dev."
@@ -189,7 +185,7 @@ def _storable(text: str) -> str:
 @asynccontextmanager
 async def _sandbox(runtime: Runtime, me: Identity) -> AsyncIterator[Any]:
     """An AsyncSandbox that is removed afterwards. Whatever fails inside is told as a failure of E2B."""
-    e2b = await asyncio.to_thread(importlib.import_module, PACKAGE)
+    e2b = await asyncio.to_thread(importlib.import_module, "e2b_code_interpreter")  # takes most of a second
     try:
         key = await keys.value_of(runtime, me, "e2b")
     except Problem as problem:
