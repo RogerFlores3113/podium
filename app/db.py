@@ -1,10 +1,12 @@
 """The database: a file in the data folder, or Postgres when hosted. Same code for both."""
 
+import sqlite3
 import uuid
-from collections.abc import AsyncIterator
-from contextlib import asynccontextmanager
+from collections.abc import AsyncIterator, Callable
+from contextlib import asynccontextmanager, closing
 from datetime import UTC, datetime
 
+import aiosqlite
 from sqlalchemy import JSON, BigInteger, DateTime, Integer, MetaData, event
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.engine import make_url
@@ -99,6 +101,42 @@ class Database:
             await self.writer.dispose()
 
 
+class _Cursor:
+    """Runs a statement and reads its rows in one trip to the thread of its connection.
+
+    The cursor of aiosqlite makes four: to open, run, read and close. Each trip waits until two threads have changed
+    places, and that takes longer than most of our statements.
+    """
+
+    def __init__(self, connection: aiosqlite.Connection):
+        self._connection = connection
+        self._rows: list = []
+        self.description, self.rowcount, self.lastrowid, self.arraysize = None, -1, None, 1
+
+    async def __aenter__(self) -> "_Cursor":
+        return self
+
+    async def execute(self, statement: str, parameters=()) -> None:
+        await self._trip(sqlite3.Connection.execute, statement, parameters)
+
+    async def executemany(self, statement: str, parameters) -> None:
+        await self._trip(sqlite3.Connection.executemany, statement, parameters)
+
+    async def fetchall(self) -> list:
+        return self._rows
+
+    async def close(self) -> None:
+        """It was closed at the end of the trip, also when nobody waited for that."""
+
+    async def _trip(self, run: Callable, statement: str, parameters) -> None:
+        def there():
+            with closing(run(self._connection._conn, statement, parameters)) as cursor:
+                rows = cursor.fetchall() if cursor.description else []
+                return rows, cursor.description, cursor.rowcount, cursor.lastrowid  # the count is right after the rows
+
+        self._rows, self.description, self.rowcount, self.lastrowid = await self._connection._execute(there)
+
+
 def _engine(url: str, **options) -> AsyncEngine:
     """Its errors do not quote the values of a statement. They go to the log, and the values are chats and files."""
     return create_async_engine(url, hide_parameters=True, **options)
@@ -109,6 +147,8 @@ def _sqlite_engine(url: str, *, begin: str, pool_size: int, read_only: bool) -> 
 
     @event.listens_for(engine.sync_engine, "connect")
     def configure(connection, _record):
+        driver = connection.driver_connection
+        driver.cursor = lambda: _Cursor(driver)
         connection.isolation_level = None  # the "begin" hook below chooses the lock, not the driver
         cursor = connection.cursor()
         for name, value in SQLITE_PRAGMAS.items():
