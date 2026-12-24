@@ -1,6 +1,6 @@
 import { act, renderHook } from '@testing-library/react'
 import { expect, test, vi } from 'vitest'
-import { createKept, createStore, recall, remember, useStore } from './store'
+import { createKept, createStore, forgetAll, recall, remember, useStore } from './store'
 
 test('listeners hear about a change, and about nothing when the value stays the same', () => {
   const store = createStore(1)
@@ -45,6 +45,16 @@ test('a full storage does not stop anything', () => {
     throw new DOMException('full', 'QuotaExceededError')
   })
   expect(() => remember('draft', 'text')).not.toThrow()
+})
+
+test('when everything is forgotten, kept stores begin anew as well', () => {
+  const width = createKept('width', 200)
+  width.set(300)
+  localStorage.setItem('other', 'stays')
+  forgetAll()
+  expect(width.get()).toBe(200)
+  expect(createKept('width', 100).get()).toBe(100)
+  expect(localStorage.getItem('other')).toBe('stays')
 })
 
 test('remembering undefined forgets', () => {

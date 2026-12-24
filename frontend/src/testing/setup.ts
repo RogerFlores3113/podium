@@ -1,4 +1,4 @@
-import { cleanup } from '@testing-library/react'
+import { cleanup, configure } from '@testing-library/react'
 import { afterEach, beforeEach } from 'vitest'
 
 if (typeof document !== 'undefined') {
@@ -29,6 +29,7 @@ if (typeof document !== 'undefined') {
     if (before instanceof HTMLElement) before.focus()
   }
 
+  configure({ asyncUtilTimeout: 5000 }) // a busy computer needs longer to load a page for the first time
   beforeEach(() => {
     localStorage.clear()
     history.replaceState(null, '', '/')

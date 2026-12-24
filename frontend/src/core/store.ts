@@ -31,9 +31,12 @@ export function useStore<T, S>(store: Store<T>, pick?: (value: T) => S): T | S {
   return useSyncExternalStore(store.subscribe, () => (pick ? pick(store.get()) : store.get()))
 }
 
+const resets = new Set<() => void>()
+
 /** A store that this browser remembers: widths, the last model, what was folded. */
 export function createKept<T>(name: string, fallback: T): Store<T> {
   const store = createStore<T>(recall(name) ?? fallback)
+  resets.add(() => store.set(() => fallback))
   return {
     ...store,
     set(next) {
@@ -57,6 +60,7 @@ export function forgetAll(): void {
   try {
     for (const name of Object.keys(localStorage)) if (name.startsWith('podium.')) localStorage.removeItem(name)
   } catch {}
+  for (const reset of resets) reset()
 }
 
 /** `undefined` forgets it. A full or blocked storage is not worth stopping for. */

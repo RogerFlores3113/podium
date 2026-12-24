@@ -1,6 +1,6 @@
-import { act, render } from '@testing-library/react'
+import { act, render, waitFor } from '@testing-library/react'
 import userEvent, { type UserEvent } from '@testing-library/user-event'
-import { afterEach, beforeEach } from 'vitest'
+import { afterEach, beforeEach, expect } from 'vitest'
 import { forgetEverything } from '../api/data'
 import type { Connection, Me, ModelInfo } from '../api/types'
 import { current } from '../chat/open'
@@ -10,6 +10,7 @@ import { navigate } from '../core/router'
 import { session } from '../core/session'
 import { me } from '../core/me'
 import { settings } from '../core/settings'
+import { forgetAll } from '../core/store'
 import { toasts } from '../core/toasts'
 import { builtIn } from '../modules'
 import { App } from '../shell/app'
@@ -64,6 +65,7 @@ export function withWindow(): { readonly server: FakeServer; visit(path: string,
     leaving.set(new Set())
     modules.set([])
     forgetEverything()
+    forgetAll()
   })
   return {
     get server() {
@@ -76,6 +78,7 @@ export function withWindow(): { readonly server: FakeServer; visit(path: string,
       navigate(path)
       render(<App />)
       await act(settled)
+      await waitFor(() => expect(document.querySelector('main *')).toBeTruthy()) // most pages are loaded when they are first shown
       return user
     },
   }
