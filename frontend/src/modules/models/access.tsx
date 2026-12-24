@@ -1,11 +1,12 @@
 import { useState } from 'react'
-import { ApiError, sentence } from '../../api/client'
+import type { ConnectionChanges } from '../../api/schema'
 import type { Connection } from '../../api/types'
 import { toast } from '../../core/toasts'
 import { Button } from '../../ui/button'
 import { Dialog } from '../../ui/dialog'
 import { TextField } from '../../ui/fields'
 import { Problem } from '../../ui/page'
+import { useAsking } from './asking'
 import { changeConnection, headersIn, HEADERS_WRONG } from './connections'
 
 /** Another address, another key, or both. They are tried out before they replace the old ones. */
@@ -13,33 +14,31 @@ export function AccessDialog({ connection, onClose }: { connection: Connection; 
   const [address, setAddress] = useState(connection.base_url)
   const [key, setKey] = useState('')
   const [lines, setLines] = useState('')
-  const [isBusy, setBusy] = useState(false)
-  const [error, setError] = useState<unknown>(null)
+  const [isWrong, setWrong] = useState(false)
+  const task = useAsking((changes: ConnectionChanges) => changeConnection(connection.id, changes), () => {
+    toast('Saved.')
+    onClose()
+  })
   const isMoved = address.trim() !== connection.base_url
   const ready = address.trim() && (isMoved || key.trim())
   const needsHeaders = isMoved && connection.header_names.length > 0
-  const save = async (save_anyway = false) => {
+  const problem = isWrong ? HEADERS_WRONG : task.problem
+  const save = () => {
     const headers = needsHeaders && lines.trim() ? headersIn(lines) : undefined
-    if (headers === null) return setError(HEADERS_WRONG)
-    setBusy(true)
-    setError(null)
-    try {
-      await changeConnection(connection.id, { ...(isMoved && { base_url: address }), ...(key.trim() && { key }), ...(headers && { headers }), save_anyway })
-      toast('Saved.')
-      onClose()
-    } catch (problem) {
-      setError(problem)
-      setBusy(false)
-    }
+    setWrong(headers === null)
+    if (headers !== null) void task.begin({ ...(isMoved && { base_url: address }), ...(key.trim() && { key }), ...(headers && { headers }) })
   }
-  const isRefused = error instanceof ApiError && error.status === 422 && !['invalid', 'key_needed'].includes(error.kind)
   return (
     <Dialog title={connection.name} onClose={onClose}>
       <form
         className="form"
+        onChange={() => {
+          setWrong(false)
+          task.forget()
+        }}
         onSubmit={event => {
           event.preventDefault()
-          if (ready) void save()
+          if (ready) save()
         }}
       >
         <TextField label="API key" type="password" code placeholder={placeholderFor(connection)} value={key} onChange={setKey} autoFocus />
@@ -47,10 +46,10 @@ export function AccessDialog({ connection, onClose }: { connection: Connection; 
         {needsHeaders && (
           <TextField label="Headers" lines={2} code placeholder={connection.header_names.map(name => `${name}: …`).join('\n')} value={lines} onChange={setLines} hint="A new address needs them again. One per line." />
         )}
-        {error !== null && (
-          <Problem error={error instanceof ApiError || typeof error === 'string' ? error : sentence(error)}>
-            {isRefused && (
-              <Button small disabled={isBusy} onClick={() => void save(true)}>
+        {problem && (
+          <Problem error={problem}>
+            {task.canSaveAnyway && (
+              <Button small disabled={task.isBusy} onClick={() => void task.saveAnyway()}>
                 Save anyway
               </Button>
             )}
@@ -58,7 +57,7 @@ export function AccessDialog({ connection, onClose }: { connection: Connection; 
         )}
         <div className="connect-end">
           <Button onClick={onClose}>Cancel</Button>
-          <Button submit kind="primary" disabled={!ready} busy={isBusy}>
+          <Button submit kind="primary" disabled={!ready} busy={task.isBusy}>
             Save
           </Button>
         </div>

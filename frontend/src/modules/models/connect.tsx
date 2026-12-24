@@ -1,5 +1,4 @@
 import { useState, type FormEvent, type ReactNode } from 'react'
-import { ApiError, sentence } from '../../api/client'
 import { useData } from '../../api/data'
 import type { NewConnection } from '../../api/schema'
 import type { Connection, Preset } from '../../api/types'
@@ -10,6 +9,7 @@ import { Button } from '../../ui/button'
 import { Dialog } from '../../ui/dialog'
 import { SelectField, TextField } from '../../ui/fields'
 import { Problem, Row, Rows } from '../../ui/page'
+import { useAsking } from './asking'
 import { connect, presetForKey } from './connections'
 
 export const PROTOCOLS = [
@@ -28,7 +28,7 @@ export function Connect({ onDone, focus = false }: { onDone(connection: Connecti
   const { data: presets = [] } = useData('GET /presets')
   const { data: found = [] } = useData('GET /connections/detect')
   const [byHand, setByHand] = useState<{ key: string } | null>(null)
-  const task = useConnecting(onDone)
+  const task = useAsking(connectAloud, onDone)
   const change = (next: typeof byHand) => {
     task.forget()
     setByHand(next)
@@ -79,34 +79,11 @@ function foundNote(key_env: string | null, models: number | null): string {
   return `Running on this computer${models === null ? '' : ` · ${many(models, 'model')}`}`
 }
 
-function useConnecting(onDone: (connection: Connection) => void) {
-  const [isBusy, setBusy] = useState(false)
-  const [refused, setRefused] = useState<{ wanted: NewConnection; error: unknown } | null>(null)
-  const begin = async (wanted: NewConnection) => {
-    setBusy(true)
-    setRefused(null)
-    try {
-      const made = await connect(wanted)
-      const count = made.models.filter(model => model.kind === 'chat').length
-      toast(`${made.name} is connected${count ? ` with ${many(count, 'model')}` : ''}.`)
-      onDone(made)
-    } catch (error) {
-      setRefused({ wanted, error })
-    } finally {
-      setBusy(false)
-    }
-  }
-  const error = refused?.error
-  return {
-    isBusy,
-    begin,
-    /** What was refused is not what stands in the form any more. */
-    forget: () => setRefused(null),
-    problem: error ? (error instanceof ApiError ? error : sentence(error)) : null,
-    // The provider said no. Anything else, such as a missing address, has to be put right first.
-    canSaveAnyway: error instanceof ApiError && error.status === 422 && error.kind !== 'invalid',
-    saveAnyway: () => begin({ ...refused!.wanted, save_anyway: true }),
-  }
+async function connectAloud(wanted: NewConnection): Promise<Connection> {
+  const made = await connect(wanted)
+  const count = made.models.filter(model => model.kind === 'chat').length
+  toast(`${made.name} is connected${count ? ` with ${many(count, 'model')}` : ''}.`)
+  return made
 }
 
 interface FormProps {

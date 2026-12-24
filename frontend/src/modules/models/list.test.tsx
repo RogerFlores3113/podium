@@ -38,6 +38,13 @@ test('a search marks its best match, wherever the mark was before', async () => 
   expect(marked()).toMatch(/^beans/)
 })
 
+test('the mark stays at its model when another one becomes the first favourite', async () => {
+  const user = await window.visit('/', someone({ default_model: ref('home', 'peas') }))
+  await user.click(button())
+  await user.click(within(screen.getByRole('option', { name: /kale/ })).getByRole('button', { name: 'Add to favourites' }))
+  expect(marked()).toMatch(/^peas/)
+})
+
 test('models with the same name are told apart by their connection, and the one that is picked is sent', async () => {
   const talk = new Talk(window.server)
   const user = await window.visit('/')

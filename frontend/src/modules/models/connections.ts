@@ -25,14 +25,16 @@ function keep(saved: Connection): Connection {
   return saved
 }
 
-/** For changes that hardly ever fail: shown before the server has answered. */
-export async function changeAtOnce(id: string, changes: Pick<ConnectionChanges, 'name' | 'enabled' | 'options'>): Promise<void> {
+/** For changes that hardly ever fail: shown before the server has answered. False when it did not work. */
+export async function changeAtOnce(id: string, changes: Pick<ConnectionChanges, 'name' | 'enabled' | 'options'>): Promise<boolean> {
   setData('GET /connections', undefined, now => now.map(one => (one.id === id ? ({ ...one, ...changes } as Connection) : one)))
   try {
     await changeConnection(id, changes)
+    return true
   } catch (error) {
     changed('/connections')
     toast(sentence(error), { bad: true })
+    return false
   }
 }
 

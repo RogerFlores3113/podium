@@ -46,7 +46,7 @@ function Details({ connection }: { connection: Connection }) {
       {last_error && <Problem error={new ApiError(0, last_error.kind, last_error.message, last_error.detail)} again={() => void lookAgain(id)} />}
       <Rows>
         <Row title="Name">
-          <KeptField label="Name" hideLabel value={name} onSave={value => value.trim() && changeAtOnce(id, { name: value.trim() })} />
+          <KeptField label="Name" hideLabel value={name} onSave={value => value.trim() !== '' && changeAtOnce(id, { name: value.trim() })} />
         </Row>
         <Row title="API key" note={keyNote(connection)}>
           {isOwnAddress && (has_key || key_env) && (
@@ -144,7 +144,7 @@ function Models({ connection }: { connection: Connection }) {
         </Button>
       }
     >
-      {usable.length > 12 && <TextField label="Search models" hideLabel placeholder="Search models" value={text} onChange={setText} />}
+      {(usable.length > 12 || text) && <TextField label="Search models" hideLabel placeholder="Search models" value={text} onChange={setText} />}
       {!usable.length && <p className="section-note">This server does not say which models it has. Check the address, or add a model by its name.</p>}
       <Rows label="Models">
         {found.slice(0, SHOWN).map(model => {
@@ -177,11 +177,11 @@ function Models({ connection }: { connection: Connection }) {
 
 const toggled = (all: readonly string[], key: string) => (all.includes(key) ? all.filter(one => one !== key) : [...all, key])
 
-function AddModel({ onAdd }: { onAdd(id: string): Promise<void> }) {
+/** `onAdd` says whether it worked. */
+function AddModel({ onAdd }: { onAdd(id: string): Promise<boolean> }) {
   const [id, setId] = useState('')
   const add = async () => {
-    await onAdd(id.trim())
-    setId('')
+    if (await onAdd(id.trim())) setId('')
   }
   return (
     <form

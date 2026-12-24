@@ -5,7 +5,7 @@ import { Floating } from '../../ui/floating'
 import { Icon } from '../../ui/icon'
 import { useList } from '../../ui/list'
 import type { Side } from '../../ui/place'
-import { facts, groupsFor } from './groups'
+import { facts, groupsFor, type Group } from './groups'
 
 interface ModelListProps extends Side {
   label: string
@@ -28,10 +28,9 @@ export function ModelList({ label, offers, chosen, several = false, noteOf, anch
   const [favourites, setFavourites] = useUi<string[]>('favourites', [])
   const [hidden] = useUi<string[]>('hidden_models', [])
   const [first] = useState(chosen) // what was chosen at the start stays in the list, so nothing moves while it is open
-  // Found lines are others than those before: the mark goes to the best match, not to where it was.
-  const idOf = (group: number, offer: Offer) => `${text.trim() ? 'found' : group}/${offer.key}`
+  const idOf = (group: Group, offer: Offer) => `${group.id}/${offer.key}`
   const groups = useMemo(() => groupsFor(offers, { text, favourites, hidden, chosen: first }), [offers, text, favourites, hidden, first])
-  const lines = groups.flatMap((group, index) => group.offers.map(offer => ({ id: idOf(index, offer), offer })))
+  const lines = groups.flatMap(group => group.offers.map(offer => ({ id: idOf(group, offer), offer })))
   const list = useList(lines, line => onChoose(line.offer))
   const beginAtChosen = useEffectEvent(() => {
     const line = lines.find(({ offer }) => chosen.includes(offer.key))
@@ -53,8 +52,8 @@ export function ModelList({ label, offers, chosen, several = false, noteOf, anch
         {...list.input}
       />
       <div {...list.list} aria-label="Models" aria-multiselectable={several} className="models-list">
-        {groups.map((group, index) => (
-          <div key={index} role="group" aria-label={group.name || 'Found'}>
+        {groups.map(group => (
+          <div key={group.id} role="group" aria-label={group.name || 'Found'}>
             {group.name && (
               <div className="menu-title" role="presentation">
                 {group.name}
@@ -64,7 +63,7 @@ export function ModelList({ label, offers, chosen, several = false, noteOf, anch
               <Line
                 key={offer.key}
                 offer={offer}
-                option={list.option(lines.find(({ id }) => id === idOf(index, offer))!)}
+                option={list.option(lines.find(({ id }) => id === idOf(group, offer))!)}
                 isChosen={chosen.includes(offer.key)}
                 isLiked={favourites.includes(offer.key)}
                 note={noteOf?.(offer) || (text ? offer.connection.name : group.name === offer.connection.name ? facts(offer) : aboutFavourite(offer, offers))}

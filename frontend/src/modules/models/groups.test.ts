@@ -15,6 +15,11 @@ test('of hundreds of models only the first are listed, and what is chosen', () =
   expect(groups[0]!.offers.at(-1)!.info.id).toBe('maker/model-300')
 })
 
+test('a connection that is called like the group of favourites keeps all its models', () => {
+  const mine = offersOf([connection({ id: 'c', name: 'Favourites', models: [model('one'), model('two')] })])
+  expect(groupsFor(mine, { favourites: ['c/one'] }).map(group => group.offers.length)).toEqual([1, 2])
+})
+
 test('a search looks at all of them, and finds nothing without a match', () => {
   expect(groupsFor(offers, { text: 'model-399' })[0]!.offers[0]!.info.id).toBe('maker/model-399')
   expect(groupsFor(offers, { text: 'qqq' })).toEqual([])
