@@ -4,6 +4,8 @@ A page on any website can make a browser send requests to 127.0.0.1. Two headers
 give it away: `Host` (after DNS rebinding it still names the attacker's site) and `Origin`.
 """
 
+from ipaddress import ip_address
+
 from starlette.datastructures import Headers, MutableHeaders
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
@@ -48,10 +50,20 @@ class Guard:
 
     def _problem(self, headers: Headers) -> Problem | None:
         host = headers.get("host", "")
-        if self.hosts is not None and host_name(host) not in self.hosts:
-            message = f"Podium does not answer to the name {host_name(host)!r}. Add it to PODIUM_ALLOWED_HOSTS."
+        name = host_name(host)
+        if self.hosts is not None and name not in self.hosts and not _is_address(name):
+            message = f"Podium does not answer to the name {name!r}. Add it to PODIUM_ALLOWED_HOSTS."
             return Problem(421, "wrong_host", message)
         origin = headers.get("origin")
         if origin and origin.partition("://")[2].lower() != host.lower():
             return Problem(403, "wrong_origin", "Podium refused a request from another website.")
         return None
+
+
+def _is_address(name: str) -> bool:
+    """Whether it is an IP address. Nobody can make one lead to another computer, as they can with their own name."""
+    try:
+        ip_address(name.strip("[]"))
+    except ValueError:
+        return False
+    return True

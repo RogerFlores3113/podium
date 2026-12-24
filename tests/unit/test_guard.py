@@ -13,11 +13,18 @@ async def test_this_computers_own_names_are_answered(visitor, host):
     assert (await visitor.get("/api/welcome", headers={"Host": host})).status_code == 200
 
 
-@pytest.mark.parametrize("host", ["evil.example", "evil.example:7635", "127.0.0.1.evil.example", ""])
+@pytest.mark.parametrize("host", ["evil.example", "evil.example:7635", "127.0.0.1.evil.example", "2130706433", ""])
 async def test_any_other_name_is_refused(visitor, host):
     answer = await visitor.get("/api/welcome", headers={"Host": host})
     assert answer.status_code == 421
     assert answer.json()["error"]["kind"] == "wrong_host"
+
+
+@pytest.mark.parametrize("host", ["192.168.1.20:7635", "100.101.102.103", "[fd7a:115c::1]:7635"])
+async def test_an_ip_address_needs_no_setting_because_no_website_can_take_it_over(visitor, host):
+    assert (await visitor.get("/api/welcome", headers={"Host": host})).status_code == 200
+    foreign = {"Host": host, "Origin": "https://evil.example"}
+    assert (await visitor.get("/api/welcome", headers=foreign)).status_code == 403
 
 
 async def test_a_name_from_the_settings_is_answered(runtime, monkeypatch):

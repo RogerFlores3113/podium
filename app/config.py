@@ -27,7 +27,7 @@ class Settings(BaseSettings):
     podium_host: str = "127.0.0.1"
     podium_port: int = 7635
     podium_password: str = ""  # needed before Podium listens on anything but this computer
-    podium_allowed_hosts: str = ""  # extra names this Podium is reached by, comma separated
+    podium_allowed_hosts: str = ""  # names this Podium is reached by, comma separated. IP addresses need no entry.
     podium_database_url: str = ""  # another database than the file in the data folder
     podium_secret_key: str = ""  # replaces the key file, for installs that share one database
 
