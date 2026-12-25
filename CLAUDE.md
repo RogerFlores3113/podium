@@ -111,6 +111,8 @@ Phase order and dependencies:
 - How it fits together: `docs/ARCHITECTURE.md`. Why: `docs/plans/podium-harness.md`.
 - Checks: `uv run pytest -n auto`, `uv run ruff check app scripts tests`, and in
   `frontend/` `npm test` and `npm run check`. No test needs a key or the network.
+- A test waits for what has to happen, with a limit of five seconds or more, and
+  not for a number of milliseconds. GitHub's machines stand still now and then.
 - After a change of the HTTP API run `npm run types` in `frontend/`. CI compares.
 - `app/web` is the built interface. Git ignores it, `npm run build` makes it.
 - Rules of the interface: colours only through the tokens in `ui/`, colour marks
