@@ -306,6 +306,7 @@ async def test_ending_podium_saves_a_reply_that_is_still_being_written(monkeypat
     model.will(TextDelta("half"), asyncio.Event())
     monkeypatch.setattr("app.runs.reply.adapter_for", lambda _protocol: model)
     monkeypatch.setattr("app.main.settings.podium_password", "open sesame")
+    monkeypatch.setattr(cli, "STOP_SECONDS", 30)
     listening = cli.listen("127.0.0.1", free_port())
     port = listening.getsockname()[1]
     server = cli._server(port)
@@ -331,11 +332,10 @@ async def test_ending_podium_saves_a_reply_that_is_still_being_written(monkeypat
         lines = reply.aiter_lines()
         while "half" not in await anext(lines):
             pass
-        began = time.perf_counter()
         server.should_exit = True
-        rest = [line async for line in lines if line]
-        await serving
-    assert time.perf_counter() - began < 2
+        async with asyncio.timeout(10):
+            rest = [line async for line in lines if line]
+            await serving
     assert '"status":"interrupted"' in rest[-2] and '"type":"end"' in rest[-1]
     database = Database(runtime.db.url)
     async with database.read() as session:

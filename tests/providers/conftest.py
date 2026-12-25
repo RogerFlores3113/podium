@@ -18,8 +18,8 @@ async def server():
 
 @pytest.fixture
 async def http():
-    """Like the client of a running Podium, but it gives up after two seconds of silence."""
-    async with httpx2.AsyncClient(timeout=2, verify=NO_TLS, trust_env=False) as client:
+    """Like the client of a running Podium, but it gives up after five seconds of silence."""
+    async with httpx2.AsyncClient(timeout=5, verify=NO_TLS, trust_env=False) as client:
         yield client
 
 

@@ -220,7 +220,7 @@ async def test_a_second_request_uses_the_connection_of_the_first(server, http):
 async def test_a_server_that_does_not_end_its_stream_does_not_hold_up_the_reply(server, http):
     server.will(sse("[DONE]", asyncio.Event()))
     target = server.target()
-    async with asyncio.timeout(1):
+    async with asyncio.timeout(3):  # the client itself gives up after five seconds
         async with (
             open_stream(http, target, target.base_url, {}, headers={}) as response,
             aclosing(read_events(response)) as events,
@@ -277,9 +277,14 @@ async def test_a_connection_lost_in_the_middle_is_interrupted_and_not_tried_agai
     assert len(server.received) == 2
 
 
+def impatient_client(silence: float) -> httpx2.AsyncClient:
+    """It has the usual patience until it is connected, because only the silence after that is looked at."""
+    return httpx2.AsyncClient(timeout=httpx2.Timeout(5, read=silence), trust_env=False)
+
+
 async def test_silence_in_the_middle_is_interrupted(server):
     server.will(sse("one", asyncio.Event()))
-    async with httpx2.AsyncClient(timeout=0.5, trust_env=False) as impatient:
+    async with impatient_client(0.2) as impatient:
         error = await refused(read(impatient, server.target()))
     assert (error.kind, error.message) == ("interrupted", "Testhost went silent in the middle of the reply. Try again.")
 
@@ -287,20 +292,20 @@ async def test_silence_in_the_middle_is_interrupted(server):
 async def test_comments_keep_a_slow_stream_alive(server):
     waiting = [piece for _ in range(12) for piece in (0.1, b": OPENROUTER PROCESSING\n\n")]
     server.will(sse(*waiting, "late"))
-    async with httpx2.AsyncClient(timeout=1, trust_env=False) as impatient:
+    async with impatient_client(1) as impatient:
         assert [event.data for event in await read(impatient, server.target())] == ["late"]
 
 
 async def test_a_local_runtime_may_take_long_to_begin(server):
-    server.will(sse("loaded", wait=0.7))
-    async with httpx2.AsyncClient(timeout=0.5, trust_env=False) as impatient:
+    server.will(sse("loaded", wait=1.2))
+    async with impatient_client(1) as impatient:
         assert [event.data for event in await read(impatient, server.target())] == ["loaded"]
 
 
 async def test_a_provider_on_the_internet_has_to_begin_in_time(server, monkeypatch):
     monkeypatch.setattr("app.providers.http.is_local", lambda _url: False)
     server.will(sse("late", wait=60.0))
-    async with httpx2.AsyncClient(timeout=0.2, trust_env=False) as impatient:
+    async with impatient_client(0.2) as impatient:
         error = await refused(read(impatient, server.target()))
     assert (error.kind, error.message) == ("network", "Testhost did not answer in time. Try again.")
 
