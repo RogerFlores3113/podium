@@ -1,0 +1,32 @@
+.side-head-row {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  padding-right: 3px;
+}
+.side-head-row > .icon-button {
+  opacity: 0;
+}
+.projects:hover .side-head-row > .icon-button,
+.projects:not(:has(.side-row)) .side-head-row > .icon-button,
+.side-head-row > .icon-button:focus-visible {
+  opacity: 1;
+}
+@media (pointer: coarse) {
+  .side-head-row > .icon-button {
+    opacity: 1;
+  }
+}
+.side-row.takes {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+.project-link {
+  max-width: 14rem;
+  color: var(--muted);
+  font-size: var(--fs-sm);
+}
+.project-box {
+  position: relative;
+  margin-bottom: var(--space-6);
+}

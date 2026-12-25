@@ -1,87 +1,74 @@
+"""Encryption of stored secrets: provider keys, tool server credentials, search keys."""
+
 import base64
-import logging
+import binascii
 from functools import lru_cache
 
-import boto3
-from botocore.exceptions import ClientError
+from cryptography.fernet import Fernet, InvalidToken
 
+from app import appkey
 from app.config import settings
+from app.errors import Problem
 
-logger = logging.getLogger(__name__)
+_LOCAL = b"v1:"
+# What KMS says when it will never open a secret again. Everything else passes: no network, too many requests.
+_GONE = {
+    "InvalidCiphertextException",
+    "IncorrectKeyException",
+    "NotFoundException",
+    "DisabledException",
+    "KMSInvalidStateException",
+    "ValidationException",
+}
 
 
-def _get_kms_client():
+class UnreadableSecret(Exception):
+    """The secret was encrypted with a key that is gone. The person has to enter it again."""
+
+
+@lru_cache(maxsize=1)
+def _kms():
+    import boto3
+
     return boto3.client("kms", region_name=settings.aws_default_region)
 
 
-def encrypt_api_key(plaintext_key: str) -> bytes:
-    """
-    Encrypt an API key using AWS KMS.
+def _fernet() -> Fernet:
+    return Fernet(base64.urlsafe_b64encode(appkey.derive("secrets")))
 
-    Returns the ciphertext as bytes (store directly in DB).
-    For local dev without KMS, falls back to base64 encoding (NOT SECURE —
-    only for local development convenience).
-    """
-    if not settings.kms_key_id:
-        # Local dev fallback — NOT SECURE, just for testing
-        logger.warning("KMS not configured — using base64 encoding (NOT SECURE)")
-        return base64.b64encode(plaintext_key.encode())
+
+def encrypt(secret: str) -> bytes:
+    """Encrypt with KMS when hosted, else with this install's app key."""
+    if settings.kms_key_id:
+        return _kms().encrypt(KeyId=settings.kms_key_id, Plaintext=secret.encode())["CiphertextBlob"]
+    return _LOCAL + _fernet().encrypt(secret.encode())
+
+
+def decrypt(cipher: bytes) -> str:
+    """The secret, whichever way it was stored. Raises UnreadableSecret when its key is gone, and a Problem when
+    KMS does not answer now: nobody should enter a key again because of that."""
+    try:
+        if cipher.startswith(_LOCAL):
+            return _fernet().decrypt(cipher[len(_LOCAL) :]).decode()
+        if settings.kms_key_id:
+            return _opened_by_kms(cipher).decode()
+        return base64.b64decode(cipher, validate=True).decode()  # local rows from before the app key existed
+    except (InvalidToken, binascii.Error, UnicodeDecodeError) as error:
+        raise UnreadableSecret from error
+
+
+def _opened_by_kms(cipher: bytes) -> bytes:
+    from botocore.exceptions import BotoCoreError, ClientError
 
     try:
-        kms = _get_kms_client()
-        response = kms.encrypt(
-            KeyId=settings.kms_key_id,
-            Plaintext=plaintext_key.encode(),
-        )
-        return response["CiphertextBlob"]
-    except ClientError as e:
-        logger.error(f"KMS encryption failed: {e}")
-        raise
+        return _kms().decrypt(CiphertextBlob=cipher)["Plaintext"]
+    except (BotoCoreError, ClientError) as error:
+        if isinstance(error, ClientError) and error.response["Error"]["Code"] in _GONE:
+            raise UnreadableSecret from error
+        message = "Podium cannot open your saved keys at the moment. Try again in a minute."
+        raise Problem(503, "keys_unreachable", message) from error
 
 
-def decrypt_api_key(ciphertext: bytes) -> str:
-    """
-    Decrypt an API key using AWS KMS.
-
-    For local dev without KMS, falls back to base64 decoding.
-    """
-    if not settings.kms_key_id:
-        return base64.b64decode(ciphertext).decode()
-
-    try:
-        kms = _get_kms_client()
-        response = kms.decrypt(
-            CiphertextBlob=ciphertext,
-        )
-        return response["Plaintext"].decode()
-    except ClientError as e:
-        logger.error(f"KMS decryption failed: {e}")
-        raise
-
-
-# Simple in-memory cache for decrypted keys (TTL managed by caller)
-_key_cache: dict[str, tuple[str, float]] = {}
-CACHE_TTL_SECONDS = 300  # 5 minutes
-
-
-def get_cached_key(cache_key: str) -> str | None:
-    """Get a decrypted key from cache if it hasn't expired."""
-    import time
-    if cache_key in _key_cache:
-        value, timestamp = _key_cache[cache_key]
-        if time.time() - timestamp < CACHE_TTL_SECONDS:
-            return value
-        else:
-            del _key_cache[cache_key]
-    return None
-
-
-def set_cached_key(cache_key: str, value: str) -> None:
-    """Cache a decrypted key."""
-    import time
-    _key_cache[cache_key] = (value, time.time())
-
-
-def clear_cached_key(cache_key: str) -> None:
-    """Remove a key from cache (call on deletion/update)."""
-    _key_cache.pop(cache_key, None)
+def hint(secret: str) -> str:
+    """The last four characters, to tell keys apart. Nothing for a secret short enough to guess from it."""
+    return secret[-4:] if len(secret) >= 12 else ""

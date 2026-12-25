@@ -1,52 +1,83 @@
 [project]
-name = "podium"
-version = "0.1.0"
-description = "Add your description here"
+name = "podium-chat" # "podium" belongs to another project on PyPI
+version = "1.0.0"
+description = "Your own chat app for any model: cloud providers, local runtimes and MCP tools."
 readme = "README.md"
-requires-python = ">=3.10"
+requires-python = ">=3.12"
 dependencies = [
+    "aiosqlite>=0.21",
     "alembic>=1.18.4",
-    "arc>=1.0",
-    "arq>=0.25.0",
-    "asyncpg>=0.31.0",
-    "boto3>=1.42.64",
     "cryptography>=46.0.5",
-    "e2b-code-interpreter>=2.6.0",
-    "fastapi>=0.128.8",
-    "httpx>=0.28.1",
-    "litellm>=1.81.10",
+    "e2b-code-interpreter>=2.6.0", # only loaded when a model runs Python
+    "fastapi>=0.168",
+    "filelock>=3.20",
+    "httptools>=0.7",
+    "httpx2>=2.18",
+    "mcp>=2.4.1,<3",
     "numpy>=2.2.6",
-    "pgvector>=0.4.2",
+    "pgvector>=0.4.2", # only imported by the oldest migrations, which Alembic always loads
+    "platformdirs>=4.5",
     "pydantic>=2.12.5",
     "pydantic-settings>=2.12.0",
-    "pyjwt[crypto]>=2.12.1",
-    "pymupdf>=1.27.1",
+    "pypdfium2>=5.0",
     "python-dotenv>=1.2.1",
     "python-multipart>=0.0.22",
-    "redis[hiredis]>=7.1.1",
-    "slowapi>=0.1.9",
-    "sqlalchemy>=2.0.46",
-    "sse-starlette>=3.2.0",
-    "tavily-python>=0.7.23",
-    "tiktoken>=0.12.0",
-    "uvicorn>=0.40.0",
+    "sqlalchemy[asyncio]>=2.1",
+    "uvicorn>=0.58",
+    "uvloop>=0.22; sys_platform != 'win32'",
+]
+
+[project.optional-dependencies]
+hosted = [
+    "asyncpg>=0.31.0",
+    "boto3>=1.42.64",
+    "pyjwt[crypto]>=2.12.1",
+]
+
+[project.scripts]
+podium = "app.cli:main"
+
+[dependency-groups]
+dev = [
+    "hatchling>=1.27", # scripts/build_interface.py is a part of it
+    "pytest>=8.0.0",
+    "pytest-asyncio>=0.24.0",
+    "pytest-timeout>=2.4",
+    "pytest-xdist>=3.8",
+    "ruff>=0.14",
 ]
 
 [build-system]
-requires = ["setuptools>=61.0"]
-build-backend = "setuptools.build_meta"
+requires = ["hatchling"]
+build-backend = "hatchling.build"
 
-[project.optional-dependencies]
-dev = [
-    "pytest>=8.0.0",
-    "pytest-asyncio>=0.24.0",
-    "httpx>=0.28.1",
-]
+[tool.hatch.build]
+artifacts = ["app/web/**"] # the built interface, which git ignores
+
+[tool.hatch.build.targets.wheel]
+packages = ["app"]
+
+[tool.hatch.build.targets.sdist]
+include = ["app", "scripts/build_interface.py", "README.md"]
+
+[tool.hatch.build.hooks.custom]
+path = "scripts/build_interface.py"
 
 [tool.pytest.ini_options]
+timeout = 60  # seconds for one test, so that one that waits for ever is named instead of holding up all others
 asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
 testpaths = ["tests"]
+pythonpath = ["."]
+addopts = "--import-mode=importlib" # two folders may hold a test_files.py each
 
-[tool.setuptools.packages.find]
-where = ["."]
-include = ["app*"]
+[tool.ruff]
+line-length = 120
+extend-exclude = ["app/migrations/versions"] # the old ones stay exactly as they ran
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "ASYNC", "RUF100", "SIM"]
+ignore = ["SIM905"] # a long list of words reads better as one string
+
+[tool.ruff.lint.per-file-ignores]
+"tests/*" = ["ASYNC110"] # waiting for a condition in a loop is what a test with a time limit does

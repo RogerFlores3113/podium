@@ -1,0 +1,256 @@
+/* A theme names all of these colours and nothing else. themes.test.ts checks that, and that every text can be read.
+   It counts for whatever has its name, so Settings can show all of them side by side. */
+:root,
+[data-theme='podium'] {
+  color-scheme: light;
+  --bg: #faf6ee;
+  --side: #f3ecdf;
+  --surface: #fffdf8;
+  --surface-2: #f1e9da;
+  --text: #2e2018;
+  --muted: #6b5846;
+  --line: #e0d5c1;
+  --accent: #8f5a10;
+  --accent-text: #fffaf0;
+  --fill: #d4a04a;
+  --fill-text: #2c1810;
+  --mark: #f7e2ad;
+  --ok: #2f6b3c;
+  --ok-bg: #e4efdf;
+  --warn: #7d5208;
+  --warn-bg: #fbeccb;
+  --bad: #a8321f;
+  --bad-bg: #fae3dc;
+  --code-key: #8a3b12;
+  --code-text: #466719;
+  --code-number: #7a4f9a;
+  --code-name: #1f5f7a;
+  --code-comment: #6f5f4b;
+  --shadow-rgb: 74 46 20;
+}
+
+[data-theme='podium-dark'] {
+  color-scheme: dark;
+  --bg: #1b1712;
+  --side: #16120e;
+  --surface: #231e17;
+  --surface-2: #2d271e;
+  --text: #eee5d3;
+  --muted: #b0a18b;
+  --line: #3a3227;
+  --accent: #ddb163;
+  --accent-text: #1d1408;
+  --fill: #d9ab58;
+  --fill-text: #1d1408;
+  --mark: #574314;
+  --ok: #93c98e;
+  --ok-bg: #24321f;
+  --warn: #e6bd6b;
+  --warn-bg: #3b2f15;
+  --bad: #f0958a;
+  --bad-bg: #43211b;
+  --code-key: #e8a06a;
+  --code-text: #b5c880;
+  --code-number: #c9a6e0;
+  --code-name: #8fc3d6;
+  --code-comment: #a39480;
+  --shadow-rgb: 0 0 0;
+}
+
+[data-theme='sunset'] {
+  color-scheme: light;
+  --bg: #fbf6ec;
+  --side: #f5eddc;
+  --surface: #fffdf8;
+  --surface-2: #f6eedd;
+  --text: #1f2a1c;
+  --muted: #566250;
+  --line: #ddd0ae;
+  --accent: #a8481f;
+  --accent-text: #fffaf0;
+  --fill: #a8481f;
+  --fill-text: #fffaf0;
+  --mark: #fbe3b4;
+  --ok: #2f6b3c;
+  --ok-bg: #e4efdf;
+  --warn: #7d5208;
+  --warn-bg: #fbeccb;
+  --bad: #a3271f;
+  --bad-bg: #fae3dc;
+  --code-key: #a33f18;
+  --code-text: #44671f;
+  --code-number: #7a4f9a;
+  --code-name: #1f5f7a;
+  --code-comment: #626b57;
+  --shadow-rgb: 60 46 20;
+}
+
+[data-theme='forest'] {
+  color-scheme: dark;
+  --bg: #121a12;
+  --side: #0e150e;
+  --surface: #1a241a;
+  --surface-2: #223022;
+  --text: #f4ead0;
+  --muted: #b9b29c;
+  --line: #2f3d2e;
+  --accent: #f0a15e;
+  --accent-text: #1a1208;
+  --fill: #f0a15e;
+  --fill-text: #1a1208;
+  --mark: #4f3f14;
+  --ok: #93c98e;
+  --ok-bg: #22371f;
+  --warn: #e6bd6b;
+  --warn-bg: #3a3216;
+  --bad: #f2998e;
+  --bad-bg: #41241c;
+  --code-key: #f0a15e;
+  --code-text: #b5c880;
+  --code-number: #cfaee4;
+  --code-name: #8fc9d6;
+  --code-comment: #a2a289;
+  --shadow-rgb: 0 0 0;
+}
+
+[data-theme='ocean'] {
+  color-scheme: light;
+  --bg: #f3f7fa;
+  --side: #e9f0f6;
+  --surface: #ffffff;
+  --surface-2: #e9f0f6;
+  --text: #142233;
+  --muted: #4b5d70;
+  --line: #cbd8e2;
+  --accent: #1b659f;
+  --accent-text: #ffffff;
+  --fill: #1b659f;
+  --fill-text: #ffffff;
+  --mark: #fbe6a6;
+  --ok: #22683a;
+  --ok-bg: #ddefe2;
+  --warn: #7a5200;
+  --warn-bg: #fbedc8;
+  --bad: #a92a2a;
+  --bad-bg: #f9e0df;
+  --code-key: #a03a1a;
+  --code-text: #2f6b2f;
+  --code-number: #6f479c;
+  --code-name: #1b5f8a;
+  --code-comment: #546779;
+  --shadow-rgb: 20 34 51;
+}
+
+[data-theme='midnight'] {
+  color-scheme: dark;
+  --bg: #0f1220;
+  --side: #0b0e1a;
+  --surface: #171b2e;
+  --surface-2: #1e2340;
+  --text: #e8eaf6;
+  --muted: #a3a9c7;
+  --line: #2a3050;
+  --accent: #8ea2ff;
+  --accent-text: #0c1024;
+  --fill: #8ea2ff;
+  --fill-text: #0c1024;
+  --mark: #4a4015;
+  --ok: #8fd0a0;
+  --ok-bg: #18332a;
+  --warn: #e6c172;
+  --warn-bg: #373017;
+  --bad: #f59a9a;
+  --bad-bg: #402030;
+  --code-key: #f2a17a;
+  --code-text: #a9d08e;
+  --code-number: #cdaaf0;
+  --code-name: #86c5e8;
+  --code-comment: #979ec0;
+  --shadow-rgb: 0 0 0;
+}
+
+[data-theme='classic'] {
+  color-scheme: light;
+  --bg: #f7f7f5;
+  --side: #efefeb;
+  --surface: #ffffff;
+  --surface-2: #efefeb;
+  --text: #1c1c1a;
+  --muted: #60605b;
+  --line: #dcdbd4;
+  --accent: #2f5bd3;
+  --accent-text: #ffffff;
+  --fill: #2f5bd3;
+  --fill-text: #ffffff;
+  --mark: #fbe9a8;
+  --ok: #2a6a3b;
+  --ok-bg: #e0efe3;
+  --warn: #7a5200;
+  --warn-bg: #faedc9;
+  --bad: #ad2c2c;
+  --bad-bg: #f9e1df;
+  --code-key: #a03a1a;
+  --code-text: #3c6b1f;
+  --code-number: #6f479c;
+  --code-name: #1f5f8a;
+  --code-comment: #686862;
+  --shadow-rgb: 28 28 26;
+}
+
+[data-theme='classic-dark'] {
+  color-scheme: dark;
+  --bg: #161615;
+  --side: #11110f;
+  --surface: #1f1f1d;
+  --surface-2: #272725;
+  --text: #ecebe6;
+  --muted: #a3a29b;
+  --line: #33322f;
+  --accent: #8ba7ff;
+  --accent-text: #0d1330;
+  --fill: #8ba7ff;
+  --fill-text: #0d1330;
+  --mark: #4d4215;
+  --ok: #93c98e;
+  --ok-bg: #203322;
+  --warn: #e6bd6b;
+  --warn-bg: #38301a;
+  --bad: #f29a92;
+  --bad-bg: #402320;
+  --code-key: #eda27a;
+  --code-text: #b1cb86;
+  --code-number: #c9a9e6;
+  --code-name: #8cc4de;
+  --code-comment: #9b9a92;
+  --shadow-rgb: 0 0 0;
+}
+
+@media (prefers-contrast: more) {
+  :root {
+    --muted: color-mix(in oklab, var(--text) 88%, var(--bg));
+    --line: color-mix(in oklab, var(--text) 50%, var(--bg));
+    --button-line: var(--text);
+    --input-line: var(--text);
+  }
+}
+
+/* Paper is white, whatever the window looks like. */
+@media print {
+  :root {
+    color-scheme: light !important;
+    --bg: #ffffff !important;
+    --surface: #ffffff !important;
+    --surface-2: #f2f2f2 !important;
+    --text: #000000 !important;
+    --muted: #4a4a4a !important;
+    --line: #c4c4c4 !important;
+    --accent: #000000 !important;
+    --bad: #8f1d10 !important;
+    --bad-bg: #ffffff !important;
+    --code-key: #8a3b12 !important;
+    --code-text: #466719 !important;
+    --code-number: #7a4f9a !important;
+    --code-name: #1f5f7a !important;
+    --code-comment: #6f5f4b !important;
+  }
+}

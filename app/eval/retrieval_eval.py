@@ -1,81 +1,60 @@
-"""Offline numpy-cosine ranker over frozen embeddings (EVAL-01, 20-02).
+"""Asks the real search every question of the set, and scores what it finds.
 
-This is the deterministic core that runs in CI. It ranks corpus ids for a query
-by *exact* cosine similarity over committed frozen vectors and scores those
-rankings with the pure metrics from Plan 20-01. It imports ONLY numpy + stdlib +
-``app.eval`` — no OpenAI, no DB, no app.services, no app.config. That isolation
-is what lets the regression gate collect and run under a fake key with no
-Postgres.
-
-Exact cosine here intentionally approximates pgvector's ordering: the live
-HNSW index is *approximate*, so the offline gate measures embedding+ranking
-quality in isolation while the live runner (scripts/eval_retrieval.py) measures
-the real index path. Determinism comes from L2-normalization and a stable
-argsort, so tied similarities resolve in a fixed order.
-
-frozen_vectors.json schema::
-
-    {
-      "embedding_model": str,
-      "dimensions": int,
-      "synthetic": bool,            # True => placeholder vectors, not real OpenAI
-      "corpus": {id: [float, ...]},
-      "queries": {query_text: [float, ...]},
-      "baseline": {"mrr": float, "hit_rate_at_5": float}
-    }
+The vectors come out of a file, so the numbers are the same every time and need no key and no server. A change that
+makes the search worse shows as a number below the ones that were frozen together with the vectors.
 """
 
-import json
-from pathlib import Path
+import uuid
 from statistics import mean
 
-import numpy as np
-
+from app.db import Database
 from app.eval.dataset import EvalCase
 from app.eval.metrics import hit_rate_at_k, reciprocal_rank
+from app.models import Chunk, File, User
+from app.services import retrieval
+from app.services.embeddings import Embedder
+
+READER = "eval"  # who asks
 
 
-def rank_by_cosine(
-    query_vec: list[float],
-    corpus_vecs: list[list[float]],
-    corpus_ids: list[str],
-) -> list[str]:
-    """Rank corpus ids by exact cosine similarity to the query (best first).
+def frozen_embedder(frozen: dict, corpus: dict[str, str]) -> Embedder:
+    """Answers with the vectors of the file, as if the model had just made them."""
+    vectors = {corpus[name]: vector for name, vector in frozen["corpus"].items()} | frozen["queries"]
 
-    L2-normalizes the query and every corpus row with a 1e-12 guard against
-    zero vectors, then sorts by descending similarity with a stable argsort so
-    ties resolve deterministically. Returns a full permutation of corpus_ids.
-    """
-    q = np.asarray(query_vec, dtype=np.float64)
-    matrix = np.asarray(corpus_vecs, dtype=np.float64)
-    q_norm = q / (np.linalg.norm(q) + 1e-12)
-    matrix_norm = matrix / (np.linalg.norm(matrix, axis=1, keepdims=True) + 1e-12)
-    sims = matrix_norm @ q_norm
-    order = np.argsort(-sims, kind="stable")
-    return [corpus_ids[i] for i in order]
+    async def ask(texts: list[str]) -> list[list[float]]:
+        return [vectors[text] for text in texts]
+
+    return Embedder(frozen["embedding_model"], ask)
 
 
-def load_frozen(path: Path) -> dict:
-    """Load frozen_vectors.json (corpus/query vectors + baseline + provenance)."""
-    return json.loads(Path(path).read_text())
+async def store(db: Database, corpus: dict[str, str], embedder: Embedder) -> dict[uuid.UUID, str]:
+    """Puts every passage into a file of its own that is named like its id. Returns the names by file."""
+    vectors = await embedder(list(corpus.values()))
+    names = {uuid.uuid4(): name for name in corpus}
+    async with db.write() as session:
+        session.add(User(clerk_id=READER))
+        await session.flush()
+        for file_id, name in names.items():
+            session.add(File(id=file_id, user_id=READER, name=name, storage_path=name, status="ready"))
+        await session.flush()
+        for file_id, text, vector in zip(names, corpus.values(), vectors, strict=True):
+            made = {"embedding": vector, "embedding_model": embedder.name}
+            session.add(Chunk(file_id=file_id, user_id=READER, content=text, chunk_index=0, **made))
+    return names
 
 
-def rank_case(frozen: dict, case: EvalCase) -> list[str]:
-    """Rank the frozen corpus ids for one golden case using its frozen query vector."""
-    corpus_ids = list(frozen["corpus"])
-    corpus_vecs = [frozen["corpus"][cid] for cid in corpus_ids]
-    return rank_by_cosine(frozen["queries"][case.query], corpus_vecs, corpus_ids)
+async def rank(db: Database, names: dict[uuid.UUID, str], question: str, embedder: Embedder | None) -> list[str]:
+    """The ids of the passages the search finds, best first. Without an embedder it only goes by words."""
+    passages, _ = await retrieval.find(db, READER, question, names, embedder, limit=len(names))
+    return [passage.file_name for passage in passages]
 
 
-def evaluate(frozen: dict, golden: list[EvalCase]) -> dict[str, float]:
-    """Rank every golden query over the frozen corpus and return mean metrics.
-
-    Returns mean hit-rate@3, hit-rate@5, and MRR across all cases. MRR is the
-    mean reciprocal rank; the metric functions themselves live in Plan 20-01.
-    """
-    rankings = [(rank_case(frozen, case), case.relevant_ids) for case in golden]
+async def evaluate(
+    db: Database, names: dict[uuid.UUID, str], golden: list[EvalCase], embedder: Embedder | None
+) -> dict[str, float]:
+    rankings = [(await rank(db, names, case.query, embedder), case.relevant_ids) for case in golden]
     return {
-        "hit_rate_at_3": mean(hit_rate_at_k(r, rel, 3) for r, rel in rankings),
-        "hit_rate_at_5": mean(hit_rate_at_k(r, rel, 5) for r, rel in rankings),
-        "mrr": mean(reciprocal_rank(r, rel) for r, rel in rankings),
+        "hit_rate_at_3": mean(hit_rate_at_k(ranked, relevant, 3) for ranked, relevant in rankings),
+        "hit_rate_at_5": mean(hit_rate_at_k(ranked, relevant, 5) for ranked, relevant in rankings),
+        "mrr": mean(reciprocal_rank(ranked, relevant) for ranked, relevant in rankings),
     }

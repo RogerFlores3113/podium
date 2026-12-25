@@ -1,0 +1,13 @@
+# Only what the image is made of. Keys in .env and local data can never get into it this way.
+*
+!app
+!frontend
+!scripts/build_interface.py
+!pyproject.toml
+!uv.lock
+!README.md
+app/web
+frontend/node_modules
+frontend/test-results
+frontend/playwright-report
+**/__pycache__

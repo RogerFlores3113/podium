@@ -1,0 +1,27 @@
+/* Pages count on the white sheet that a browser gives them. */
+.sandbox {
+  flex: 1;
+  min-height: 0;
+  width: 100%;
+  border: 0;
+  color-scheme: light;
+  background: Canvas;
+}
+.page-news {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  flex: none;
+  padding: var(--space-3) var(--space-4);
+  border-top: 1px solid var(--line);
+  font-size: var(--fs-sm);
+  overflow-wrap: anywhere;
+}
+.page-news p {
+  flex: 1;
+  max-height: 8em;
+  overflow: auto;
+}
+.page-news .button {
+  flex: none;
+}

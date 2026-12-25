@@ -223,6 +223,9 @@ alembic/versions/__pycache__/
 # Build artifacts
 dist/
 build/
+app/web/
+frontend/test-results/
+frontend/playwright-report/
 
 # Windows download metadata
 *:Zone.Identifier

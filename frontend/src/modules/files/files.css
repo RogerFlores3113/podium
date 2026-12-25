@@ -1,0 +1,142 @@
+.files-place {
+  position: relative;
+}
+.files-place.whole {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+.files-place .row-link {
+  max-width: 100%;
+}
+.files-place .segments {
+  margin-bottom: var(--space-4);
+}
+.file-mark {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  overflow: hidden;
+  border-radius: var(--radius-sm);
+  background: var(--hover);
+  color: var(--muted);
+  font-size: 10px;
+  font-weight: 600;
+  text-transform: uppercase;
+}
+.file-mark img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.row .file-mark {
+  margin-right: calc(-1 * var(--space-1));
+}
+.search-list .menu-item.file-choice {
+  align-items: center;
+}
+.file-choice .file-mark {
+  width: 28px;
+  height: 28px;
+  font-size: 9px;
+}
+.file-choice .note {
+  max-width: 45%;
+}
+.file-error {
+  display: block;
+}
+.passages {
+  display: grid;
+  gap: var(--space-3);
+  margin: 0;
+  padding-left: var(--space-4);
+  font-size: var(--fs-sm);
+}
+.passages p {
+  display: -webkit-box;
+  overflow: hidden;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 4;
+}
+.file-remark {
+  flex: none;
+  padding: 0 var(--space-4) var(--space-2);
+  font-size: var(--fs-sm);
+}
+.file-frame {
+  flex: 1;
+  width: 100%;
+  min-height: 0;
+  border: 0;
+  border-top: 1px solid var(--line);
+}
+.file-picture {
+  flex: 1;
+  display: grid;
+  place-items: center;
+  min-height: 0;
+  padding: var(--space-3);
+  overflow: hidden;
+}
+.file-picture img {
+  max-width: 100%;
+  max-height: 100%;
+  min-height: 0;
+  border-radius: var(--radius-sm);
+}
+.panel-body audio,
+.panel-body video {
+  width: 100%;
+  margin-bottom: var(--space-3);
+}
+.file-table {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  border-top: 1px solid var(--line);
+  font-size: var(--fs-sm);
+}
+.file-table :is(h3, p) {
+  position: sticky;
+  left: 0;
+  width: fit-content;
+  padding: var(--space-4) var(--space-4) var(--space-2);
+}
+.file-table table {
+  width: max-content;
+  min-width: 100%;
+  border-spacing: 0;
+}
+.file-table :is(th, td) {
+  max-width: 24rem;
+  padding: var(--space-2) var(--space-3);
+  border-bottom: 1px solid var(--line);
+  overflow-wrap: anywhere;
+  text-align: start;
+  vertical-align: top;
+  white-space: pre-wrap;
+}
+.file-table :is(th, td):first-child {
+  padding-inline-start: var(--space-4);
+}
+.file-table th {
+  position: sticky;
+  top: 0;
+  background: var(--surface);
+  color: var(--muted);
+  font-weight: 600;
+}
+.file-table .number {
+  font-variant-numeric: tabular-nums;
+  text-align: end;
+}
+.file-text {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}

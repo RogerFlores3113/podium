@@ -1,43 +1,15 @@
-import logging
+"""The tools a reply can use. Each area of Podium offers its own."""
 
-from app.tools.base import Tool, ToolContext
+from app.tools import chats, files, memory, pictures, python, servers, skills, web
+from app.tools.base import Tool, ToolScope, ToolSource
 
-logger = logging.getLogger(__name__)
-
-# Module-level registry. Tools register themselves on import.
-_TOOLS: dict[str, Tool] = {}
+BUILT_IN: list[ToolSource] = [area.offer for area in (web, files, chats, memory, skills, pictures, python)]
 
 
-def register_tool(tool: Tool) -> None:
-    """Register a tool instance in the global registry."""
-    if tool.name in _TOOLS:
-        logger.warning(f"Tool {tool.name} already registered, overwriting")
-    _TOOLS[tool.name] = tool
-    logger.info(f"Registered tool: {tool.name}")
-
-
-def get_tool(name: str) -> Tool:
-    """Get a tool by name. Raises KeyError if not found."""
-    if name not in _TOOLS:
-        raise KeyError(f"Unknown tool: {name}")
-    return _TOOLS[name]
-
-
-def all_tools() -> list[Tool]:
-    """Return all registered tools."""
-    return list(_TOOLS.values())
-
-
-def get_tool_schemas() -> list[dict]:
-    """Return the OpenAI-format schema for all registered tools."""
-    return [t.to_openai_schema() for t in all_tools()]
-
-
-# Import tool modules to trigger their registration.
-# Each module calls register_tool() at import time.
-from app.tools import web_search  # noqa: E402, F401
-from app.tools import document_search  # noqa: E402, F401
-from app.tools import python_executor  # noqa: E402, F401
-from app.tools import memory_search  # noqa: E402, F401
-from app.tools import url_reader  # noqa: E402, F401
-from app.tools import memory_save  # noqa: E402, F401
+async def tools_for(scope: ToolScope) -> list[Tool]:
+    """Everything the model may call, in a fixed order: a changed order would empty the provider's cache."""
+    async with scope.runtime.db.read() as session:
+        tools = [tool for offer in BUILT_IN for tool in await offer(scope, session)]
+    tools += await servers.offer(scope)
+    wanted = [tool for tool in tools if tool.name not in scope.off]
+    return sorted(wanted, key=lambda tool: (tool.server is not None, tool.name))

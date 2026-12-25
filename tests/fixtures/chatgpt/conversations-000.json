@@ -1,0 +1,1318 @@
+[
+ {
+  "title": "Sourdough starter",
+  "create_time": 1761000000.0,
+  "update_time": 1761000900.0,
+  "mapping": {
+   "b-root": {
+    "id": "b-root",
+    "message": null,
+    "parent": null,
+    "children": [
+     "b-system"
+    ]
+   },
+   "b-system": {
+    "id": "b-system",
+    "message": {
+     "id": "b-system",
+     "author": {
+      "role": "system",
+      "name": null,
+      "metadata": {}
+     },
+     "create_time": null,
+     "update_time": null,
+     "content": {
+      "content_type": "text",
+      "parts": [
+       ""
+      ]
+     },
+     "status": "finished_successfully",
+     "end_turn": true,
+     "weight": 0.0,
+     "metadata": {
+      "is_visually_hidden_from_conversation": true
+     },
+     "recipient": "all",
+     "channel": null
+    },
+    "parent": "b-root",
+    "children": [
+     "b-context"
+    ]
+   },
+   "b-context": {
+    "id": "b-context",
+    "message": {
+     "id": "b-context",
+     "author": {
+      "role": "user",
+      "name": null,
+      "metadata": {}
+     },
+     "create_time": null,
+     "update_time": null,
+     "content": {
+      "content_type": "user_editable_context",
+      "user_profile": "The user provided the following information about themselves. This user profile is shown to you in all conversations they have.\nUser profile:\n```Bakes on weekends.```",
+      "user_instructions": "The user provided the additional info about how they would like you to respond:\n```Answer briefly.```"
+     },
+     "status": "finished_successfully",
+     "end_turn": null,
+     "weight": 1.0,
+     "metadata": {
+      "is_visually_hidden_from_conversation": true,
+      "user_context_message_data": {
+       "about_user_message": "Bakes on weekends.",
+       "about_model_message": "Answer briefly."
+      },
+      "is_user_system_message": true
+     },
+     "recipient": "all",
+     "channel": null
+    },
+    "parent": "b-system",
+    "children": [
+     "b-u1",
+     "b-u1x"
+    ]
+   },
+   "b-u1": {
+    "id": "b-u1",
+    "message": {
+     "id": "b-u1",
+     "author": {
+      "role": "user",
+      "name": null,
+      "metadata": {}
+     },
+     "create_time": 1761000001.0,
+     "update_time": null,
+     "content": {
+      "content_type": "text",
+      "parts": [
+       "How often do I feed a sourdough starter?"
+      ]
+     },
+     "status": "finished_successfully",
+     "end_turn": null,
+     "weight": 1.0,
+     "metadata": {},
+     "recipient": "all",
+     "channel": null
+    },
+    "parent": "b-context",
+    "children": [
+     "b-a1",
+     "b-a2"
+    ]
+   },
+   "b-a1": {
+    "id": "b-a1",
+    "message": {
+     "id": "b-a1",
+     "author": {
+      "role": "assistant",
+      "name": null,
+      "metadata": {}
+     },
+     "create_time": 1761000005.0,
+     "update_time": null,
+     "content": {
+      "content_type": "text",
+      "parts": [
+       "Every day at room temperature."
+      ]
+     },
+     "status": "finished_successfully",
+     "end_turn": true,
+     "weight": 1.0,
+     "metadata": {
+      "model_slug": "gpt-4o",
+      "default_model_slug": "gpt-4o",
+      "citations": [],
+      "content_references": [],
+      "finish_details": {
+       "type": "stop",
+       "stop_tokens": [
+        200002
+       ]
+      },
+      "is_complete": true
+     },
+     "recipient": "all",
+     "channel": "final"
+    },
+    "parent": "b-u1",
+    "children": []
+   },
+   "b-a2": {
+    "id": "b-a2",
+    "message": {
+     "id": "b-a2",
+     "author": {
+      "role": "assistant",
+      "name": null,
+      "metadata": {}
+     },
+     "create_time": 1761000060.0,
+     "update_time": null,
+     "content": {
+      "content_type": "text",
+      "parts": [
+       "Once a day, or once a week in the fridge."
+      ]
+     },
+     "status": "finished_successfully",
+     "end_turn": true,
+     "weight": 1.0,
+     "metadata": {
+      "model_slug": "o3",
+      "default_model_slug": "gpt-4o",
+      "citations": [],
+      "content_references": [],
+      "finish_details": {
+       "type": "stop",
+       "stop_tokens": [
+        200002
+       ]
+      },
+      "is_complete": true
+     },
+     "recipient": "all",
+     "channel": "final"
+    },
+    "parent": "b-u1",
+    "children": [
+     "b-u2"
+    ]
+   },
+   "b-u2": {
+    "id": "b-u2",
+    "message": {
+     "id": "b-u2",
+     "author": {
+      "role": "user",
+      "name": null,
+      "metadata": {}
+     },
+     "create_time": 1761000090.0,
+     "update_time": null,
+     "content": {
+      "content_type": "text",
+      "parts": [
+       "What if it smells of acetone?"
+      ]
+     },
+     "status": "finished_successfully",
+     "end_turn": null,
+     "weight": 1.0,
+     "metadata": {},
+     "recipient": "all",
+     "channel": null
+    },
+    "parent": "b-a2",
+    "children": [
+     "b-a3"
+    ]
+   },
+   "b-a3": {
+    "id": "b-a3",
+    "message": {
+     "id": "b-a3",
+     "author": {
+      "role": "assistant",
+      "name": null,
+      "metadata": {}
+     },
+     "create_time": 1761000095.0,
+     "update_time": null,
+     "content": {
+      "content_type": "text",
+      "parts": [
+       "It is hungry. Feed it twice a day until the smell is"
+      ]
+     },
+     "status": "finished_successfully",
+     "end_turn": false,
+     "weight": 1.0,
+     "metadata": {
+      "model_slug": "gpt-4o",
+      "default_model_slug": "gpt-4o",
+      "citations": [],
+      "content_references": [],
+      "finish_details": {
+       "type": "max_tokens"
+      },
+      "is_complete": true
+     },
+     "recipient": "all",
+     "channel": "final"
+    },
+    "parent": "b-u2",
+    "children": [
+     "b-a4"
+    ]
+   },
+   "b-a4": {
+    "id": "b-a4",
+    "message": {
+     "id": "b-a4",
+     "author": {
+      "role": "assistant",
+      "name": null,
+      "metadata": {}
+     },
+     "create_time": 1761000099.0,
+     "update_time": null,
+     "content": {
+      "content_type": "text",
+      "parts": [
+       " gone."
+      ]
+     },
+     "status": "finished_successfully",
+     "end_turn": true,
+     "weight": 1.0,
+     "metadata": {
+      "model_slug": "gpt-4o",
+      "default_model_slug": "gpt-4o",
+      "citations": [],
+      "content_references": [],
+      "finish_details": {
+       "type": "stop",
+       "stop_tokens": [
+        200002
+       ]
+      },
+      "is_complete": true
+     },
+     "recipient": "all",
+     "channel": "final"
+    },
+    "parent": "b-a3",
+    "children": []
+   },
+   "b-u1x": {
+    "id": "b-u1x",
+    "message": {
+     "id": "b-u1x",
+     "author": {
+      "role": "user",
+      "name": null,
+      "metadata": {}
+     },
+     "create_time": 1761000200.0,
+     "update_time": null,
+     "content": {
+      "content_type": "text",
+      "parts": [
+       "How often do I feed a rye starter?"
+      ]
+     },
+     "status": "finished_successfully",
+     "end_turn": null,
+     "weight": 1.0,
+     "metadata": {},
+     "recipient": "all",
+     "channel": null
+    },
+    "parent": "b-context",
+    "children": [
+     "b-a5"
+    ]
+   },
+   "b-a5": {
+    "id": "b-a5",
+    "message": {
+     "id": "b-a5",
+     "author": {
+      "role": "assistant",
+      "name": null,
+      "metadata": {}
+     },
+     "create_time": 1761000205.0,
+     "update_time": null,
+     "content": {
+      "content_type": "text",
+      "parts": [
+       "Rye is quicker, so twice"
+      ]
+     },
+     "status": "finished_partial_completion",
+     "end_turn": null,
+     "weight": 1.0,
+     "metadata": {
+      "model_slug": "gpt-4o",
+      "default_model_slug": "gpt-4o",
+      "citations": [],
+      "content_references": [],
+      "finish_details": {
+       "type": "interrupted"
+      },
+      "is_complete": false
+     },
+     "recipient": "all",
+     "channel": "final"
+    },
+    "parent": "b-u1x",
+    "children": []
+   }
+  },
+  "moderation_results": [],
+  "current_node": "b-a4",
+  "plugin_ids": null,
+  "conversation_id": "6900aaaa-0000-8000-8000-000000000001",
+  "conversation_template_id": null,
+  "gizmo_id": null,
+  "gizmo_type": null,
+  "is_archived": false,
+  "is_starred": null,
+  "safe_urls": [],
+  "blocked_urls": [],
+  "default_model_slug": "gpt-5",
+  "conversation_origin": null,
+  "voice": null,
+  "async_status": null,
+  "disabled_tool_ids": [],
+  "id": "6900aaaa-0000-8000-8000-000000000001"
+ },
+ {
+  "title": "Weather in Lisbon",
+  "create_time": 1761001000.0,
+  "update_time": 1761001900.0,
+  "mapping": {
+   "w-root": {
+    "id": "w-root",
+    "message": null,
+    "parent": null,
+    "children": [
+     "w-system"
+    ]
+   },
+   "w-system": {
+    "id": "w-system",
+    "message": {
+     "id": "w-system",
+     "author": {
+      "role": "system",
+      "name": null,
+      "metadata": {}
+     },
+     "create_time": null,
+     "update_time": null,
+     "content": {
+      "content_type": "text",
+      "parts": [
+       ""
+      ]
+     },
+     "status": "finished_successfully",
+     "end_turn": true,
+     "weight": 0.0,
+     "metadata": {
+      "is_visually_hidden_from_conversation": true
+     },
+     "recipient": "all",
+     "channel": null
+    },
+    "parent": "w-root",
+    "children": [
+     "w-context"
+    ]
+   },
+   "w-context": {
+    "id": "w-context",
+    "message": {
+     "id": "w-context",
+     "author": {
+      "role": "user",
+      "name": null,
+      "metadata": {}
+     },
+     "create_time": null,
+     "update_time": null,
+     "content": {
+      "content_type": "user_editable_context",
+      "user_profile": "The user provided the following information about themselves. This user profile is shown to you in all conversations they have.\nUser profile:\n```Bakes on weekends.```",
+      "user_instructions": "The user provided the additional info about how they would like you to respond:\n```Short answers, metric units.```"
+     },
+     "status": "finished_successfully",
+     "end_turn": null,
+     "weight": 1.0,
+     "metadata": {
+      "is_visually_hidden_from_conversation": true,
+      "user_context_message_data": {
+       "about_user_message": "Bakes on weekends.",
+       "about_model_message": "Short answers, metric units."
+      },
+      "is_user_system_message": true
+     },
+     "recipient": "all",
+     "channel": null
+    },
+    "parent": "w-system",
+    "children": [
+     "w-u1"
+    ]
+   },
+   "w-u1": {
+    "id": "w-u1",
+    "message": {
+     "id": "w-u1",
+     "author": {
+      "role": "user",
+      "name": null,
+      "metadata": {}
+     },
+     "create_time": 1761001000.0,
+     "update_time": null,
+     "content": {
+      "content_type": "text",
+      "parts": [
+       "Do I need an umbrella in Lisbon tomorrow?"
+      ]
+     },
+     "status": "finished_successfully",
+     "end_turn": null,
+     "weight": 1.0,
+     "metadata": {},
+     "recipient": "all",
+     "channel": null
+    },
+    "parent": "w-context",
+    "children": [
+     "w-t1"
+    ]
+   },
+   "w-t1": {
+    "id": "w-t1",
+    "message": {
+     "id": "w-t1",
+     "author": {
+      "role": "assistant",
+      "name": null,
+      "metadata": {}
+     },
+     "create_time": 1761001001.0,
+     "update_time": null,
+     "content": {
+      "content_type": "thoughts",
+      "thoughts": [
+       {
+        "summary": "Checking the forecast",
+        "content": "I should look up the weather.",
+        "chunks": [],
+        "finished": true
+       },
+       {
+        "summary": "Choosing a source",
+        "content": "",
+        "chunks": [],
+        "finished": true
+       }
+      ],
+      "source_analysis_msg_id": "w-c1"
+     },
+     "status": "finished_successfully",
+     "end_turn": null,
+     "weight": 1.0,
+     "metadata": {
+      "reasoning_status": "is_reasoning",
+      "model_slug": "gpt-5-thinking",
+      "default_model_slug": "gpt-5",
+      "citations": [],
+      "content_references": []
+     },
+     "recipient": "all",
+     "channel": null
+    },
+    "parent": "w-u1",
+    "children": [
+     "w-c1"
+    ]
+   },
+   "w-c1": {
+    "id": "w-c1",
+    "message": {
+     "id": "w-c1",
+     "author": {
+      "role": "assistant",
+      "name": null,
+      "metadata": {}
+     },
+     "create_time": 1761001002.0,
+     "update_time": null,
+     "content": {
+      "content_type": "code",
+      "language": "unknown",
+      "response_format_name": null,
+      "text": "{\"search_query\":[{\"q\":\"Lisbon weather tomorrow\"}]}"
+     },
+     "status": "finished_successfully",
+     "end_turn": false,
+     "weight": 1.0,
+     "metadata": {
+      "model_slug": "gpt-5-thinking",
+      "default_model_slug": "gpt-5",
+      "citations": [],
+      "content_references": []
+     },
+     "recipient": "web.run",
+     "channel": "commentary"
+    },
+    "parent": "w-t1",
+    "children": [
+     "w-r1"
+    ]
+   },
+   "w-r1": {
+    "id": "w-r1",
+    "message": {
+     "id": "w-r1",
+     "author": {
+      "role": "tool",
+      "name": "web.run",
+      "metadata": {}
+     },
+     "create_time": 1761001004.0,
+     "update_time": null,
+     "content": {
+      "content_type": "text",
+      "parts": [
+       ""
+      ]
+     },
+     "status": "finished_successfully",
+     "end_turn": null,
+     "weight": 1.0,
+     "metadata": {
+      "search_result_groups": [
+       {
+        "type": "search_result_group",
+        "domain": "weather.example",
+        "entries": [
+         {
+          "type": "search_result",
+          "url": "https://weather.example/lisbon",
+          "title": "Lisbon weather",
+          "snippet": "Sunny, 24 degrees",
+          "ref_id": {
+           "turn_index": 0,
+           "ref_type": "search",
+           "ref_index": 0
+          },
+          "pub_date": null,
+          "attribution": "weather.example"
+         }
+        ]
+       },
+       {
+        "type": "search_result_group",
+        "domain": "news.example",
+        "entries": [
+         {
+          "type": "search_result",
+          "url": "https://news.example/heat",
+          "title": "Warm week ahead",
+          "snippet": "No rain in sight",
+          "ref_id": {
+           "turn_index": 0,
+           "ref_type": "search",
+           "ref_index": 2
+          },
+          "pub_date": null,
+          "attribution": "news.example"
+         }
+        ]
+       }
+      ]
+     },
+     "recipient": "all",
+     "channel": null
+    },
+    "parent": "w-c1",
+    "children": [
+     "w-p1"
+    ]
+   },
+   "w-p1": {
+    "id": "w-p1",
+    "message": {
+     "id": "w-p1",
+     "author": {
+      "role": "assistant",
+      "name": null,
+      "metadata": {}
+     },
+     "create_time": 1761001013.0,
+     "update_time": null,
+     "content": {
+      "content_type": "reasoning_recap",
+      "content": "Thought for 12 seconds"
+     },
+     "status": "finished_successfully",
+     "end_turn": null,
+     "weight": 1.0,
+     "metadata": {
+      "reasoning_status": "reasoning_ended",
+      "finished_duration_sec": 12,
+      "model_slug": "gpt-5-thinking",
+      "default_model_slug": "gpt-5",
+      "citations": [],
+      "content_references": []
+     },
+     "recipient": "all",
+     "channel": null
+    },
+    "parent": "w-r1",
+    "children": [
+     "w-a1"
+    ]
+   },
+   "w-a1": {
+    "id": "w-a1",
+    "message": {
+     "id": "w-a1",
+     "author": {
+      "role": "assistant",
+      "name": null,
+      "metadata": {}
+     },
+     "create_time": 1761001014.0,
+     "update_time": null,
+     "content": {
+      "content_type": "text",
+      "parts": [
+       "No. \ue200entity\ue202[\"city\",\"Lisbon\",\"capital of Portugal\"]\ue201 stays sunny, up to 24 degrees. \ue200cite\ue202turn0search0\ue202turn0search2\ue201\ue206"
+      ]
+     },
+     "status": "finished_successfully",
+     "end_turn": true,
+     "weight": 1.0,
+     "metadata": {
+      "model_slug": "gpt-5-thinking",
+      "default_model_slug": "gpt-5",
+      "citations": [],
+      "content_references": [
+       {
+        "matched_text": "\ue200entity\ue202[\"city\",\"Lisbon\",\"capital of Portugal\"]\ue201",
+        "start_idx": 4,
+        "end_idx": 60,
+        "refs": [],
+        "alt": "Lisbon",
+        "prompt_text": null,
+        "type": "entity",
+        "name": "Lisbon"
+       },
+       {
+        "matched_text": "\ue200cite\ue202turn0search0\ue202turn0search2\ue201",
+        "start_idx": 96,
+        "end_idx": 140,
+        "safe_urls": [
+         "https://weather.example/lisbon"
+        ],
+        "refs": [],
+        "alt": "([weather.example](https://weather.example/lisbon))",
+        "prompt_text": null,
+        "type": "grouped_webpages",
+        "items": [
+         {
+          "title": "Lisbon weather",
+          "url": "https://weather.example/lisbon",
+          "pub_date": null,
+          "snippet": "Sunny, 24 degrees",
+          "attribution_segments": null,
+          "supporting_websites": [
+           {
+            "title": "Warm week ahead",
+            "url": "https://news.example/heat",
+            "attribution": "news.example"
+           }
+          ],
+          "refs": [
+           {
+            "turn_index": 0,
+            "ref_type": "search",
+            "ref_index": 0
+           }
+          ],
+          "attribution": "weather.example"
+         }
+        ],
+        "fallback_items": null,
+        "status": "done",
+        "error": null
+       },
+       {
+        "matched_text": "\ue206",
+        "start_idx": 141,
+        "end_idx": 142,
+        "refs": [],
+        "alt": null,
+        "type": "hidden",
+        "invalid": true
+       }
+      ]
+     },
+     "recipient": "all",
+     "channel": "final"
+    },
+    "parent": "w-p1",
+    "children": [
+     "w-u2"
+    ]
+   },
+   "w-u2": {
+    "id": "w-u2",
+    "message": {
+     "id": "w-u2",
+     "author": {
+      "role": "user",
+      "name": null,
+      "metadata": {}
+     },
+     "create_time": 1761001100.0,
+     "update_time": null,
+     "content": {
+      "content_type": "text",
+      "parts": [
+       "Remember that I travel light."
+      ]
+     },
+     "status": "finished_successfully",
+     "end_turn": null,
+     "weight": 1.0,
+     "metadata": {},
+     "recipient": "all",
+     "channel": null
+    },
+    "parent": "w-a1",
+    "children": [
+     "w-m1"
+    ]
+   },
+   "w-m1": {
+    "id": "w-m1",
+    "message": {
+     "id": "w-m1",
+     "author": {
+      "role": "assistant",
+      "name": null,
+      "metadata": {}
+     },
+     "create_time": 1761001101.0,
+     "update_time": null,
+     "content": {
+      "content_type": "text",
+      "parts": [
+       "User prefers to travel light."
+      ]
+     },
+     "status": "finished_successfully",
+     "end_turn": null,
+     "weight": 1.0,
+     "metadata": {
+      "model_slug": "gpt-5-thinking",
+      "default_model_slug": "gpt-5",
+      "citations": [],
+      "content_references": []
+     },
+     "recipient": "bio",
+     "channel": "commentary"
+    },
+    "parent": "w-u2",
+    "children": [
+     "w-m2"
+    ]
+   },
+   "w-m2": {
+    "id": "w-m2",
+    "message": {
+     "id": "w-m2",
+     "author": {
+      "role": "tool",
+      "name": "bio",
+      "metadata": {}
+     },
+     "create_time": 1761001102.0,
+     "update_time": null,
+     "content": {
+      "content_type": "text",
+      "parts": [
+       "Model set context updated."
+      ]
+     },
+     "status": "finished_successfully",
+     "end_turn": null,
+     "weight": 1.0,
+     "metadata": {},
+     "recipient": "all",
+     "channel": null
+    },
+    "parent": "w-m1",
+    "children": [
+     "w-a2"
+    ]
+   },
+   "w-a2": {
+    "id": "w-a2",
+    "message": {
+     "id": "w-a2",
+     "author": {
+      "role": "assistant",
+      "name": null,
+      "metadata": {}
+     },
+     "create_time": 1761001103.0,
+     "update_time": null,
+     "content": {
+      "content_type": "text",
+      "parts": [
+       "Noted."
+      ]
+     },
+     "status": "finished_successfully",
+     "end_turn": true,
+     "weight": 1.0,
+     "metadata": {
+      "model_slug": "gpt-5-thinking",
+      "default_model_slug": "gpt-5",
+      "citations": [],
+      "content_references": []
+     },
+     "recipient": "all",
+     "channel": "final"
+    },
+    "parent": "w-m2",
+    "children": []
+   }
+  },
+  "moderation_results": [],
+  "current_node": "w-a2",
+  "plugin_ids": null,
+  "conversation_id": "6900aaaa-0000-8000-8000-000000000002",
+  "conversation_template_id": null,
+  "gizmo_id": null,
+  "gizmo_type": null,
+  "is_archived": false,
+  "is_starred": true,
+  "safe_urls": [],
+  "blocked_urls": [],
+  "default_model_slug": "gpt-5",
+  "conversation_origin": null,
+  "voice": null,
+  "async_status": null,
+  "disabled_tool_ids": [],
+  "id": "6900aaaa-0000-8000-8000-000000000002"
+ },
+ {
+  "title": "A fox in the snow",
+  "create_time": 1761002000.0,
+  "update_time": 1761002900.0,
+  "mapping": {
+   "f-root": {
+    "id": "f-root",
+    "message": null,
+    "parent": null,
+    "children": [
+     "f-u1"
+    ]
+   },
+   "f-u1": {
+    "id": "f-u1",
+    "message": {
+     "id": "f-u1",
+     "author": {
+      "role": "user",
+      "name": null,
+      "metadata": {}
+     },
+     "create_time": 1761002000.0,
+     "update_time": null,
+     "content": {
+      "content_type": "multimodal_text",
+      "parts": [
+       {
+        "content_type": "image_asset_pointer",
+        "asset_pointer": "file-service://file-Upload1234567890abcdef",
+        "size_bytes": 68,
+        "width": 1,
+        "height": 1,
+        "fovea": null,
+        "metadata": null
+       },
+       "Paint this fox in the snow."
+      ]
+     },
+     "status": "finished_successfully",
+     "end_turn": null,
+     "weight": 1.0,
+     "metadata": {
+      "attachments": [
+       {
+        "id": "file-Upload1234567890abcdef",
+        "size": 68,
+        "name": "fox.png",
+        "mime_type": "image/png",
+        "width": 1,
+        "height": 1,
+        "source": "local"
+       },
+       {
+        "id": "file-Notes1234567890abcdefg",
+        "size": 21,
+        "name": "notes.txt",
+        "mimeType": "text/plain",
+        "source": "local"
+       },
+       {
+        "id": "file-Gone12345678901234567",
+        "size": 9000,
+        "name": "lost.pdf",
+        "mime_type": "application/pdf",
+        "source": "local"
+       }
+      ]
+     },
+     "recipient": "all",
+     "channel": null
+    },
+    "parent": "f-root",
+    "children": [
+     "f-c1"
+    ]
+   },
+   "f-c1": {
+    "id": "f-c1",
+    "message": {
+     "id": "f-c1",
+     "author": {
+      "role": "assistant",
+      "name": null,
+      "metadata": {}
+     },
+     "create_time": 1761002001.0,
+     "update_time": null,
+     "content": {
+      "content_type": "code",
+      "language": "json",
+      "response_format_name": null,
+      "text": "{\"size\":\"1024x1024\",\"n\":1,\"prompt\":\"A fox in the snow, watercolour\"}"
+     },
+     "status": "finished_successfully",
+     "end_turn": false,
+     "weight": 1.0,
+     "metadata": {
+      "model_slug": "gpt-4o",
+      "default_model_slug": "gpt-4o",
+      "citations": [],
+      "content_references": [],
+      "finish_details": {
+       "type": "stop",
+       "stop_tokens": [
+        200002
+       ]
+      },
+      "is_complete": true
+     },
+     "recipient": "dalle.text2im",
+     "channel": null
+    },
+    "parent": "f-u1",
+    "children": [
+     "f-r1"
+    ]
+   },
+   "f-r1": {
+    "id": "f-r1",
+    "message": {
+     "id": "f-r1",
+     "author": {
+      "role": "tool",
+      "name": "dalle.text2im",
+      "metadata": {}
+     },
+     "create_time": 1761002020.0,
+     "update_time": null,
+     "content": {
+      "content_type": "multimodal_text",
+      "parts": [
+       {
+        "content_type": "image_asset_pointer",
+        "asset_pointer": "sediment://file_00000000aaaa61f7bbbbccccdddd0001",
+        "size_bytes": 68,
+        "width": 1,
+        "height": 1,
+        "fovea": null,
+        "metadata": {
+         "dalle": {
+          "gen_id": "g1",
+          "prompt": "A fox in the snow, watercolour",
+          "seed": 1
+         }
+        }
+       }
+      ]
+     },
+     "status": "finished_successfully",
+     "end_turn": null,
+     "weight": 1.0,
+     "metadata": {},
+     "recipient": "all",
+     "channel": null
+    },
+    "parent": "f-c1",
+    "children": [
+     "f-h1"
+    ]
+   },
+   "f-h1": {
+    "id": "f-h1",
+    "message": {
+     "id": "f-h1",
+     "author": {
+      "role": "tool",
+      "name": "dalle.text2im",
+      "metadata": {}
+     },
+     "create_time": 1761002021.0,
+     "update_time": null,
+     "content": {
+      "content_type": "text",
+      "parts": [
+       "DALL-E displayed 1 images. Do not list them again."
+      ]
+     },
+     "status": "finished_successfully",
+     "end_turn": null,
+     "weight": 0.0,
+     "metadata": {
+      "is_visually_hidden_from_conversation": true
+     },
+     "recipient": "all",
+     "channel": null
+    },
+    "parent": "f-r1",
+    "children": [
+     "f-a1"
+    ]
+   },
+   "f-a1": {
+    "id": "f-a1",
+    "message": {
+     "id": "f-a1",
+     "author": {
+      "role": "assistant",
+      "name": null,
+      "metadata": {}
+     },
+     "create_time": 1761002022.0,
+     "update_time": null,
+     "content": {
+      "content_type": "text",
+      "parts": [
+       "Here is your fox."
+      ]
+     },
+     "status": "finished_successfully",
+     "end_turn": true,
+     "weight": 1.0,
+     "metadata": {
+      "model_slug": "gpt-4o",
+      "default_model_slug": "gpt-4o",
+      "citations": [],
+      "content_references": [],
+      "finish_details": {
+       "type": "stop",
+       "stop_tokens": [
+        200002
+       ]
+      },
+      "is_complete": true
+     },
+     "recipient": "all",
+     "channel": null
+    },
+    "parent": "f-h1",
+    "children": [
+     "f-u2"
+    ]
+   },
+   "f-u2": {
+    "id": "f-u2",
+    "message": {
+     "id": "f-u2",
+     "author": {
+      "role": "user",
+      "name": null,
+      "metadata": {}
+     },
+     "create_time": 1761002100.0,
+     "update_time": null,
+     "content": {
+      "content_type": "text",
+      "parts": [
+       "Plot how cold foxes sleep."
+      ]
+     },
+     "status": "finished_successfully",
+     "end_turn": null,
+     "weight": 1.0,
+     "metadata": {},
+     "recipient": "all",
+     "channel": null
+    },
+    "parent": "f-a1",
+    "children": [
+     "f-c2"
+    ]
+   },
+   "f-c2": {
+    "id": "f-c2",
+    "message": {
+     "id": "f-c2",
+     "author": {
+      "role": "assistant",
+      "name": null,
+      "metadata": {}
+     },
+     "create_time": 1761002101.0,
+     "update_time": null,
+     "content": {
+      "content_type": "code",
+      "language": "python",
+      "response_format_name": null,
+      "text": "plt.plot([1, 2])\nprint('done')"
+     },
+     "status": "finished_successfully",
+     "end_turn": null,
+     "weight": 1.0,
+     "metadata": {
+      "model_slug": "gpt-4o",
+      "default_model_slug": "gpt-4o",
+      "citations": [],
+      "content_references": [],
+      "finish_details": {
+       "type": "stop",
+       "stop_tokens": [
+        200002
+       ]
+      },
+      "is_complete": true
+     },
+     "recipient": "python",
+     "channel": null
+    },
+    "parent": "f-u2",
+    "children": [
+     "f-r2"
+    ]
+   },
+   "f-r2": {
+    "id": "f-r2",
+    "message": {
+     "id": "f-r2",
+     "author": {
+      "role": "tool",
+      "name": "python",
+      "metadata": {}
+     },
+     "create_time": 1761002103.0,
+     "update_time": null,
+     "content": {
+      "content_type": "execution_output",
+      "text": "done"
+     },
+     "status": "finished_successfully",
+     "end_turn": null,
+     "weight": 1.0,
+     "metadata": {
+      "aggregate_result": {
+       "status": "success",
+       "code": "plt.plot([1, 2])",
+       "messages": [
+        {
+         "message_type": "stream",
+         "text": "done"
+        },
+        {
+         "message_type": "image",
+         "time": 1.0,
+         "sender": "server",
+         "image_url": "file-service://file-Chart1234567890abcdefg",
+         "width": 1,
+         "height": 1
+        }
+       ]
+      }
+     },
+     "recipient": "all",
+     "channel": null
+    },
+    "parent": "f-c2",
+    "children": [
+     "f-a2"
+    ]
+   },
+   "f-a2": {
+    "id": "f-a2",
+    "message": {
+     "id": "f-a2",
+     "author": {
+      "role": "assistant",
+      "name": null,
+      "metadata": {}
+     },
+     "create_time": 1761002105.0,
+     "update_time": null,
+     "content": {
+      "content_type": "text",
+      "parts": [
+       "They sleep down to minus forty."
+      ]
+     },
+     "status": "finished_successfully",
+     "end_turn": true,
+     "weight": 1.0,
+     "metadata": {
+      "model_slug": "gpt-4o",
+      "default_model_slug": "gpt-4o",
+      "citations": [],
+      "content_references": [],
+      "finish_details": {
+       "type": "stop",
+       "stop_tokens": [
+        200002
+       ]
+      },
+      "is_complete": true
+     },
+     "recipient": "all",
+     "channel": null
+    },
+    "parent": "f-r2",
+    "children": []
+   }
+  },
+  "moderation_results": [],
+  "current_node": "f-a2",
+  "plugin_ids": null,
+  "conversation_id": "6900aaaa-0000-8000-8000-000000000003",
+  "conversation_template_id": null,
+  "gizmo_id": null,
+  "gizmo_type": null,
+  "is_archived": false,
+  "is_starred": null,
+  "safe_urls": [],
+  "blocked_urls": [],
+  "default_model_slug": "gpt-4o",
+  "conversation_origin": null,
+  "voice": null,
+  "async_status": null,
+  "disabled_tool_ids": [],
+  "id": "6900aaaa-0000-8000-8000-000000000003"
+ }
+]

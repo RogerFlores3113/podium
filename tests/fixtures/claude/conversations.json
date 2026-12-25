@@ -1,0 +1,544 @@
+[
+ {
+  "uuid": "7a7a7a7a-0000-4000-8000-00000000c001",
+  "name": "Rye bread schedule",
+  "summary": "",
+  "created_at": "2025-11-02T09:00:00.123456Z",
+  "updated_at": "2025-11-02T09:50:00.123456Z",
+  "account": {
+   "uuid": "0f0f0f0f-0000-4000-8000-00000000acc0"
+  },
+  "chat_messages": [
+   {
+    "uuid": "7a7a7a7a-0000-4000-8001-000000000001",
+    "text": "How long does rye dough rise?",
+    "content": [
+     {
+      "start_timestamp": "2025-11-02T09:01:00.123456Z",
+      "stop_timestamp": "2025-11-02T09:01:09.123456Z",
+      "flags": null,
+      "type": "text",
+      "text": "How long does rye dough rise?",
+      "citations": []
+     }
+    ],
+    "sender": "human",
+    "created_at": "2025-11-02T09:01:00.123456Z",
+    "updated_at": "2025-11-02T09:01:30.123456Z",
+    "attachments": [
+     {
+      "file_name": "recipe.pdf",
+      "file_size": 2048,
+      "file_type": "pdf",
+      "extracted_content": "Rye 500 g\nWater 400 g"
+     }
+    ],
+    "files": [
+     {
+      "file_name": "loaf.png"
+     }
+    ],
+    "parent_message_uuid": "00000000-0000-4000-8000-000000000000"
+   },
+   {
+    "uuid": "7a7a7a7a-0000-4000-8001-000000000002",
+    "text": "Let me look that up.\n\n```\nThis block is not supported on your current device yet.\n```\n\nAbout two hours in a warm place.",
+    "content": [
+     {
+      "start_timestamp": "2025-11-02T09:02:00.123456Z",
+      "stop_timestamp": "2025-11-02T09:02:08.123456Z",
+      "flags": null,
+      "type": "thinking",
+      "thinking": "The recipe has a lot of water.\nLet me check.",
+      "summaries": [
+       {
+        "summary": "Reading the recipe"
+       },
+       {
+        "summary": "Checking the times"
+       }
+      ],
+      "cut_off": false,
+      "alternative_display_type": null
+     },
+     {
+      "start_timestamp": "2025-11-02T09:02:00.123456Z",
+      "stop_timestamp": "2025-11-02T09:02:09.123456Z",
+      "flags": null,
+      "type": "text",
+      "text": "Let me look that up.",
+      "citations": []
+     },
+     {
+      "start_timestamp": "2025-11-02T09:03:00.123456Z",
+      "stop_timestamp": "2025-11-02T09:03:01.123456Z",
+      "flags": null,
+      "type": "tool_use",
+      "id": "toolu_01",
+      "name": "web_search",
+      "input": {
+       "query": "rye dough rising time"
+      },
+      "message": null,
+      "integration_name": null,
+      "integration_icon_url": null,
+      "context": null,
+      "display_content": null,
+      "approval_options": null,
+      "approval_key": null
+     },
+     {
+      "start_timestamp": "2025-11-02T09:03:00.123456Z",
+      "stop_timestamp": "2025-11-02T09:03:02.123456Z",
+      "flags": null,
+      "type": "tool_result",
+      "tool_use_id": "toolu_01",
+      "name": "web_search",
+      "content": [
+       {
+        "type": "knowledge",
+        "title": "Rye basics",
+        "url": "https://bread.example/rye",
+        "metadata": {
+         "type": "webpage_metadata",
+         "site_domain": "bread.example"
+        },
+        "is_missing": false,
+        "text": "Two hours at 28 degrees."
+       },
+       {
+        "type": "text",
+        "text": "1 result",
+        "uuid": "u"
+       }
+      ],
+      "is_error": false,
+      "structured_content": null,
+      "meta": null,
+      "message": null,
+      "integration_name": null,
+      "integration_icon_url": null,
+      "display_content": null
+     },
+     {
+      "start_timestamp": "2025-11-02T09:04:00.123456Z",
+      "stop_timestamp": "2025-11-02T09:04:09.123456Z",
+      "flags": null,
+      "type": "text",
+      "text": "About two hours in a warm place.",
+      "citations": [
+       {
+        "uuid": "c",
+        "start_index": 6,
+        "end_index": 15,
+        "details": {
+         "type": "web_search_citation",
+         "url": "https://bread.example/rye"
+        }
+       }
+      ]
+     },
+     {
+      "type": "token_budget",
+      "start_timestamp": null,
+      "stop_timestamp": null,
+      "flags": null
+     }
+    ],
+    "sender": "assistant",
+    "created_at": "2025-11-02T09:02:00.123456Z",
+    "updated_at": "2025-11-02T09:02:30.123456Z",
+    "attachments": [],
+    "files": [],
+    "parent_message_uuid": "7a7a7a7a-0000-4000-8001-000000000001"
+   },
+   {
+    "uuid": "7a7a7a7a-0000-4000-8001-000000000003",
+    "text": "And in the fridge?",
+    "content": [
+     {
+      "start_timestamp": "2025-11-02T09:05:00.123456Z",
+      "stop_timestamp": "2025-11-02T09:05:09.123456Z",
+      "flags": null,
+      "type": "text",
+      "text": "And in the fridge?",
+      "citations": []
+     }
+    ],
+    "sender": "human",
+    "created_at": "2025-11-02T09:05:00.123456Z",
+    "updated_at": "2025-11-02T09:05:30.123456Z",
+    "attachments": [],
+    "files": [],
+    "parent_message_uuid": "7a7a7a7a-0000-4000-8001-000000000002"
+   },
+   {
+    "uuid": "7a7a7a7a-0000-4000-8001-000000000004",
+    "text": "Overnight.",
+    "content": [
+     {
+      "start_timestamp": "2025-11-02T09:06:00.123456Z",
+      "stop_timestamp": "2025-11-02T09:06:09.123456Z",
+      "flags": null,
+      "type": "text",
+      "text": "Overnight.",
+      "citations": []
+     }
+    ],
+    "sender": "assistant",
+    "created_at": "2025-11-02T09:06:00.123456Z",
+    "updated_at": "2025-11-02T09:06:30.123456Z",
+    "attachments": [],
+    "files": [],
+    "parent_message_uuid": "7a7a7a7a-0000-4000-8001-000000000003"
+   },
+   {
+    "uuid": "7a7a7a7a-0000-4000-8001-000000000005",
+    "text": "And at 20 degrees?",
+    "content": [
+     {
+      "start_timestamp": "2025-11-02T09:07:00.123456Z",
+      "stop_timestamp": "2025-11-02T09:07:09.123456Z",
+      "flags": null,
+      "type": "text",
+      "text": "And at 20 degrees?",
+      "citations": []
+     }
+    ],
+    "sender": "human",
+    "created_at": "2025-11-02T09:07:00.123456Z",
+    "updated_at": "2025-11-02T09:07:30.123456Z",
+    "attachments": [],
+    "files": [],
+    "parent_message_uuid": "7a7a7a7a-0000-4000-8001-000000000002"
+   },
+   {
+    "uuid": "7a7a7a7a-0000-4000-8001-000000000006",
+    "text": "Three to four hours.",
+    "content": [
+     {
+      "start_timestamp": "2025-11-02T09:08:00.123456Z",
+      "stop_timestamp": "2025-11-02T09:08:09.123456Z",
+      "flags": null,
+      "type": "text",
+      "text": "Three to four hours.",
+      "citations": []
+     }
+    ],
+    "sender": "assistant",
+    "created_at": "2025-11-02T09:08:00.123456Z",
+    "updated_at": "2025-11-02T09:08:30.123456Z",
+    "attachments": [],
+    "files": [],
+    "parent_message_uuid": "7a7a7a7a-0000-4000-8001-000000000005"
+   }
+  ],
+  "project": {
+   "uuid": "7a7a7a7a-0000-4000-8000-00000000b001",
+   "name": "Baking"
+  }
+ },
+ {
+  "uuid": "7a7a7a7a-0000-4000-8000-00000000c002",
+  "name": "",
+  "summary": "",
+  "created_at": "2025-11-02T09:00:00.123456Z",
+  "updated_at": "2025-11-02T09:50:00.123456Z",
+  "account": {
+   "uuid": "0f0f0f0f-0000-4000-8000-00000000acc0"
+  },
+  "chat_messages": [
+   {
+    "uuid": "7a7a7a7a-0000-4000-8002-000000000001",
+    "text": "Name three rivers.",
+    "sender": "human",
+    "created_at": "2025-11-02T09:10:00.123456Z",
+    "updated_at": "2025-11-02T09:10:00.123456Z",
+    "attachments": [],
+    "files": []
+   },
+   {
+    "uuid": "7a7a7a7a-0000-4000-8002-000000000002",
+    "text": "Rhine, Elbe, Oder.",
+    "sender": "assistant",
+    "created_at": "2025-11-02T09:11:00.123456Z",
+    "updated_at": "2025-11-02T09:11:00.123456Z",
+    "attachments": [],
+    "files": []
+   },
+   {
+    "uuid": "7a7a7a7a-0000-4000-8002-000000000003",
+    "text": "Nile, Amazon, Danube.",
+    "sender": "assistant",
+    "created_at": "2025-11-02T09:12:00.123456Z",
+    "updated_at": "2025-11-02T09:12:00.123456Z",
+    "attachments": [],
+    "files": []
+   },
+   {
+    "uuid": "7a7a7a7a-0000-4000-8002-000000000004",
+    "text": "",
+    "sender": "human",
+    "created_at": "2025-11-02T09:13:00.123456Z",
+    "updated_at": "2025-11-02T09:13:00.123456Z",
+    "attachments": [
+     {
+      "file_name": "",
+      "file_size": 11,
+      "file_type": "txt",
+      "extracted_content": "a long list"
+     }
+    ],
+    "files": []
+   }
+  ]
+ },
+ {
+  "uuid": "7a7a7a7a-0000-4000-8000-00000000c003",
+  "name": "A page about bread",
+  "summary": "",
+  "created_at": "2025-11-02T09:00:00.123456Z",
+  "updated_at": "2025-11-02T09:50:00.123456Z",
+  "account": {
+   "uuid": "0f0f0f0f-0000-4000-8000-00000000acc0"
+  },
+  "chat_messages": [
+   {
+    "uuid": "7a7a7a7a-0000-4000-8003-000000000001",
+    "text": "Make a page about bread.",
+    "content": [
+     {
+      "start_timestamp": "2025-11-02T09:20:00.123456Z",
+      "stop_timestamp": "2025-11-02T09:20:09.123456Z",
+      "flags": null,
+      "type": "text",
+      "text": "Make a page about bread.",
+      "citations": []
+     }
+    ],
+    "sender": "human",
+    "created_at": "2025-11-02T09:20:00.123456Z",
+    "updated_at": "2025-11-02T09:20:30.123456Z",
+    "attachments": [],
+    "files": [],
+    "parent_message_uuid": "00000000-0000-4000-8000-000000000000"
+   },
+   {
+    "uuid": "7a7a7a7a-0000-4000-8003-000000000002",
+    "text": "Done.",
+    "content": [
+     {
+      "start_timestamp": "2025-11-02T09:21:00.123456Z",
+      "stop_timestamp": "2025-11-02T09:21:01.123456Z",
+      "flags": null,
+      "type": "tool_use",
+      "id": null,
+      "name": "artifacts",
+      "input": {
+       "id": "loaf-page",
+       "type": "text/html",
+       "title": "Loaf",
+       "command": "create",
+       "content": "<!doctype html>\n<title>Loaf</title>",
+       "version_uuid": "v1"
+      },
+      "message": null,
+      "integration_name": null,
+      "integration_icon_url": null,
+      "context": null,
+      "display_content": null,
+      "approval_options": null,
+      "approval_key": null
+     },
+     {
+      "start_timestamp": "2025-11-02T09:21:00.123456Z",
+      "stop_timestamp": "2025-11-02T09:21:02.123456Z",
+      "flags": null,
+      "type": "tool_result",
+      "tool_use_id": null,
+      "name": "artifacts",
+      "content": [
+       {
+        "type": "text",
+        "text": "OK",
+        "uuid": "u"
+       }
+      ],
+      "is_error": false,
+      "structured_content": null,
+      "meta": null,
+      "message": null,
+      "integration_name": null,
+      "integration_icon_url": null,
+      "display_content": null
+     },
+     {
+      "start_timestamp": "2025-11-02T09:22:00.123456Z",
+      "stop_timestamp": "2025-11-02T09:22:01.123456Z",
+      "flags": null,
+      "type": "tool_use",
+      "id": null,
+      "name": "artifacts",
+      "input": {
+       "id": "loaf-page",
+       "command": "update",
+       "old_str": "Loaf",
+       "new_str": "Bread",
+       "version_uuid": "v2"
+      },
+      "message": null,
+      "integration_name": null,
+      "integration_icon_url": null,
+      "context": null,
+      "display_content": null,
+      "approval_options": null,
+      "approval_key": null
+     },
+     {
+      "start_timestamp": "2025-11-02T09:22:00.123456Z",
+      "stop_timestamp": "2025-11-02T09:22:02.123456Z",
+      "flags": null,
+      "type": "tool_result",
+      "tool_use_id": null,
+      "name": "artifacts",
+      "content": [
+       {
+        "type": "text",
+        "text": "No match",
+        "uuid": "u"
+       }
+      ],
+      "is_error": true,
+      "structured_content": null,
+      "meta": null,
+      "message": null,
+      "integration_name": null,
+      "integration_icon_url": null,
+      "display_content": null
+     },
+     {
+      "start_timestamp": "2025-11-02T09:23:00.123456Z",
+      "stop_timestamp": "2025-11-02T09:23:01.123456Z",
+      "flags": null,
+      "type": "tool_use",
+      "id": "toolu_02",
+      "name": "create_file",
+      "input": {
+       "description": "The recipe",
+       "path": "/mnt/user-data/outputs/recipe.md",
+       "file_text": "# Recipe\n\nFlour"
+      },
+      "message": null,
+      "integration_name": null,
+      "integration_icon_url": null,
+      "context": null,
+      "display_content": null,
+      "approval_options": null,
+      "approval_key": null
+     },
+     {
+      "start_timestamp": "2025-11-02T09:23:00.123456Z",
+      "stop_timestamp": "2025-11-02T09:23:02.123456Z",
+      "flags": null,
+      "type": "tool_result",
+      "tool_use_id": "toolu_02",
+      "name": "create_file",
+      "content": [
+       {
+        "type": "text",
+        "text": "File created",
+        "uuid": "u"
+       }
+      ],
+      "is_error": false,
+      "structured_content": null,
+      "meta": null,
+      "message": null,
+      "integration_name": null,
+      "integration_icon_url": null,
+      "display_content": null
+     },
+     {
+      "start_timestamp": "2025-11-02T09:24:00.123456Z",
+      "stop_timestamp": "2025-11-02T09:24:09.123456Z",
+      "flags": null,
+      "type": "text",
+      "text": "Done.",
+      "citations": []
+     }
+    ],
+    "sender": "assistant",
+    "created_at": "2025-11-02T09:21:00.123456Z",
+    "updated_at": "2025-11-02T09:21:30.123456Z",
+    "attachments": [],
+    "files": [],
+    "parent_message_uuid": "7a7a7a7a-0000-4000-8003-000000000001"
+   }
+  ]
+ },
+ {
+  "uuid": "7a7a7a7a-0000-4000-8000-00000000c004",
+  "name": null,
+  "created_at": "long ago",
+  "chat_messages": [
+   {
+    "uuid": "7a7a7a7a-0000-4000-8004-000000000001",
+    "sender": "human",
+    "text": null,
+    "content": [
+     {
+      "type": "text",
+      "text": "Anyone here?"
+     },
+     null,
+     {
+      "type": "text"
+     }
+    ],
+    "attachments": null,
+    "files": null
+   },
+   {
+    "uuid": "7a7a7a7a-0000-4000-8004-000000000002",
+    "sender": "assistant",
+    "content": [
+     {
+      "type": "hologram",
+      "beams": 3
+     },
+     {
+      "type": "voice_note",
+      "title": "Note",
+      "text": "Yes, me."
+     },
+     {
+      "type": "tool_result",
+      "content": "loose end"
+     }
+    ]
+   },
+   {
+    "uuid": "7a7a7a7a-0000-4000-8004-000000000003",
+    "sender": "poltergeist",
+    "content": [
+     {
+      "type": "text",
+      "text": "never seen"
+     }
+    ]
+   },
+   "not a message"
+  ]
+ },
+ {
+  "uuid": "7a7a7a7a-0000-4000-8000-00000000c005",
+  "name": "Nothing in it",
+  "summary": "",
+  "created_at": "2025-11-02T09:00:00.123456Z",
+  "updated_at": "2025-11-02T09:50:00.123456Z",
+  "account": {
+   "uuid": "0f0f0f0f-0000-4000-8000-00000000acc0"
+  },
+  "chat_messages": []
+ }
+]

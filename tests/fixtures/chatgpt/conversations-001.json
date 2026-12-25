@@ -1,0 +1,536 @@
+[
+ {
+  "title": "Older forms",
+  "create_time": 1761003000.0,
+  "update_time": 1761003900.0,
+  "mapping": {
+   "o-root": {
+    "id": "o-root",
+    "message": null,
+    "parent": null,
+    "children": [
+     "o-u1"
+    ]
+   },
+   "o-u1": {
+    "id": "o-u1",
+    "message": {
+     "id": "o-u1",
+     "author": {
+      "role": "user",
+      "name": null,
+      "metadata": {}
+     },
+     "create_time": 1761003000.0,
+     "update_time": null,
+     "content": {
+      "content_type": "text",
+      "parts": [
+       "Who wrote Moby Dick?"
+      ]
+     },
+     "status": "finished_successfully",
+     "end_turn": null,
+     "weight": 1.0,
+     "metadata": {},
+     "recipient": "all",
+     "channel": null
+    },
+    "parent": "o-root",
+    "children": [
+     "o-c1"
+    ]
+   },
+   "o-c1": {
+    "id": "o-c1",
+    "message": {
+     "id": "o-c1",
+     "author": {
+      "role": "assistant",
+      "name": null,
+      "metadata": {}
+     },
+     "create_time": 1761003001.0,
+     "update_time": null,
+     "content": {
+      "content_type": "code",
+      "language": "unknown",
+      "text": "search(\"Moby Dick author\")"
+     },
+     "status": "finished_successfully",
+     "end_turn": null,
+     "weight": 1.0,
+     "metadata": {
+      "model_slug": "gpt-4-browsing"
+     },
+     "recipient": "browser",
+     "channel": null
+    },
+    "parent": "o-u1",
+    "children": [
+     "o-r1"
+    ]
+   },
+   "o-r1": {
+    "id": "o-r1",
+    "message": {
+     "id": "o-r1",
+     "author": {
+      "role": "tool",
+      "name": "browser",
+      "metadata": {}
+     },
+     "create_time": 1761003002.0,
+     "update_time": null,
+     "content": {
+      "content_type": "tether_browsing_display",
+      "result": "# [0] Moby Dick - books.example",
+      "summary": null,
+      "assets": null,
+      "tether_id": null
+     },
+     "status": "finished",
+     "end_turn": null,
+     "weight": 0.0,
+     "metadata": {
+      "command": "search",
+      "args": [
+       "Moby Dick author"
+      ],
+      "_cite_metadata": {
+       "citation_format": {
+        "name": "tether_og"
+       },
+       "metadata_list": [
+        {
+         "type": "webpage",
+         "title": "Moby Dick",
+         "url": "https://books.example/moby",
+         "text": "A novel",
+         "pub_date": null
+        }
+       ],
+       "original_query": null
+      }
+     },
+     "recipient": "all",
+     "channel": null
+    },
+    "parent": "o-c1",
+    "children": [
+     "o-r2"
+    ]
+   },
+   "o-r2": {
+    "id": "o-r2",
+    "message": {
+     "id": "o-r2",
+     "author": {
+      "role": "tool",
+      "name": "browser",
+      "metadata": {}
+     },
+     "create_time": 1761003003.0,
+     "update_time": null,
+     "content": {
+      "content_type": "tether_quote",
+      "url": "https://books.example/moby",
+      "domain": "books.example",
+      "text": "By Herman Melville, 1851.",
+      "title": "Moby Dick"
+     },
+     "status": "finished_successfully",
+     "end_turn": null,
+     "weight": 1.0,
+     "metadata": {},
+     "recipient": "all",
+     "channel": null
+    },
+    "parent": "o-r1",
+    "children": [
+     "o-a1"
+    ]
+   },
+   "o-a1": {
+    "id": "o-a1",
+    "message": {
+     "id": "o-a1",
+     "author": {
+      "role": "assistant",
+      "name": null,
+      "metadata": {}
+     },
+     "create_time": 1761003004.0,
+     "update_time": null,
+     "content": {
+      "content_type": "text",
+      "parts": [
+       "Herman Melville\u30103\u2020source\u3011."
+      ]
+     },
+     "status": "finished_successfully",
+     "end_turn": true,
+     "weight": 1.0,
+     "metadata": {
+      "model_slug": "gpt-4-browsing",
+      "citations": [
+       {
+        "start_ix": 15,
+        "end_ix": 25,
+        "citation_format_type": "tether_og",
+        "metadata": {
+         "type": "webpage",
+         "title": "Moby Dick",
+         "url": "https://books.example/moby",
+         "text": "",
+         "pub_date": null
+        }
+       }
+      ]
+     },
+     "recipient": "all",
+     "channel": null
+    },
+    "parent": "o-r2",
+    "children": [
+     "o-u2"
+    ]
+   },
+   "o-u2": {
+    "id": "o-u2",
+    "message": {
+     "id": "o-u2",
+     "author": {
+      "role": "user",
+      "name": null,
+      "metadata": {}
+     },
+     "create_time": 1761003100.0,
+     "update_time": null,
+     "content": {
+      "content_type": "text",
+      "parts": [
+       "Write a page about it."
+      ]
+     },
+     "status": "finished_successfully",
+     "end_turn": null,
+     "weight": 1.0,
+     "metadata": {},
+     "recipient": "all",
+     "channel": null
+    },
+    "parent": "o-a1",
+    "children": [
+     "o-c2"
+    ]
+   },
+   "o-c2": {
+    "id": "o-c2",
+    "message": {
+     "id": "o-c2",
+     "author": {
+      "role": "assistant",
+      "name": null,
+      "metadata": {}
+     },
+     "create_time": 1761003101.0,
+     "update_time": null,
+     "content": {
+      "content_type": "code",
+      "language": "json",
+      "text": "{\"name\":\"whale\",\"type\":\"document\",\"content\":\"# The whale\\n\\nCall me Ishmael.\"}"
+     },
+     "status": "finished_successfully",
+     "end_turn": null,
+     "weight": 1.0,
+     "metadata": {
+      "model_slug": "gpt-4o"
+     },
+     "recipient": "canmore.create_textdoc",
+     "channel": null
+    },
+    "parent": "o-u2",
+    "children": [
+     "o-r3"
+    ]
+   },
+   "o-r3": {
+    "id": "o-r3",
+    "message": {
+     "id": "o-r3",
+     "author": {
+      "role": "tool",
+      "name": "canmore.create_textdoc",
+      "metadata": {}
+     },
+     "create_time": 1761003102.0,
+     "update_time": null,
+     "content": {
+      "content_type": "text",
+      "parts": [
+       "Successfully created text document with textdoc_id \"abc\"."
+      ]
+     },
+     "status": "finished_successfully",
+     "end_turn": null,
+     "weight": 1.0,
+     "metadata": {
+      "canvas": {
+       "textdoc_id": "abc",
+       "textdoc_type": "document",
+       "version": 1,
+       "title": "whale"
+      }
+     },
+     "recipient": "all",
+     "channel": null
+    },
+    "parent": "o-c2",
+    "children": [
+     "o-a2"
+    ]
+   },
+   "o-a2": {
+    "id": "o-a2",
+    "message": {
+     "id": "o-a2",
+     "author": {
+      "role": "assistant",
+      "name": null,
+      "metadata": {}
+     },
+     "create_time": 1761003103.0,
+     "update_time": null,
+     "content": {
+      "content_type": "text",
+      "parts": [
+       "Written."
+      ]
+     },
+     "status": "finished_successfully",
+     "end_turn": true,
+     "weight": 1.0,
+     "metadata": {
+      "model_slug": "gpt-4o"
+     },
+     "recipient": "all",
+     "channel": null
+    },
+    "parent": "o-r3",
+    "children": [
+     "o-u3"
+    ]
+   },
+   "o-u3": {
+    "id": "o-u3",
+    "message": {
+     "id": "o-u3",
+     "author": {
+      "role": "user",
+      "name": null,
+      "metadata": {}
+     },
+     "create_time": 1761003200.0,
+     "update_time": null,
+     "content": {
+      "content_type": "multimodal_text",
+      "parts": [
+       {
+        "content_type": "audio_transcription",
+        "text": "And who is Ahab?",
+        "direction": "in",
+        "decoding_id": null
+       },
+       {
+        "content_type": "real_time_user_audio_video_asset_pointer",
+        "frames_asset_pointers": [],
+        "video_container_asset_pointer": null,
+        "audio_asset_pointer": {
+         "content_type": "audio_asset_pointer",
+         "asset_pointer": "sediment://file_00000000eeee61f7",
+         "size_bytes": 5,
+         "format": "wav",
+         "metadata": {
+          "start": 0.0,
+          "end": 2.0
+         }
+        },
+        "audio_start_timestamp": 1.0
+       }
+      ]
+     },
+     "status": "finished_successfully",
+     "end_turn": null,
+     "weight": 1.0,
+     "metadata": {
+      "voice_mode_message": true
+     },
+     "recipient": "all",
+     "channel": null
+    },
+    "parent": "o-a2",
+    "children": [
+     "o-a3"
+    ]
+   },
+   "o-a3": {
+    "id": "o-a3",
+    "message": {
+     "id": "o-a3",
+     "author": {
+      "role": "assistant",
+      "name": null,
+      "metadata": {}
+     },
+     "create_time": 1761003201.0,
+     "update_time": null,
+     "content": {
+      "content_type": "multimodal_text",
+      "parts": [
+       {
+        "content_type": "audio_transcription",
+        "text": "The captain.",
+        "direction": "out",
+        "decoding_id": null
+       },
+       {
+        "content_type": "audio_asset_pointer",
+        "asset_pointer": "sediment://file_00000000ffff61f7",
+        "size_bytes": 5,
+        "format": "wav",
+        "metadata": {
+         "start": 0.0,
+         "end": 1.0
+        }
+       }
+      ]
+     },
+     "status": "finished_successfully",
+     "end_turn": true,
+     "weight": 1.0,
+     "metadata": {
+      "voice_mode_message": true
+     },
+     "recipient": "all",
+     "channel": null
+    },
+    "parent": "o-u3",
+    "children": []
+   }
+  },
+  "moderation_results": [],
+  "current_node": "o-a3",
+  "plugin_ids": null,
+  "conversation_id": "6900aaaa-0000-8000-8000-000000000004",
+  "conversation_template_id": null,
+  "gizmo_id": null,
+  "gizmo_type": null,
+  "is_archived": true,
+  "is_starred": null,
+  "safe_urls": [],
+  "blocked_urls": [],
+  "default_model_slug": null,
+  "conversation_origin": null,
+  "voice": null,
+  "async_status": null,
+  "disabled_tool_ids": [],
+  "id": "6900aaaa-0000-8000-8000-000000000004"
+ },
+ {
+  "title": null,
+  "id": "6900aaaa-0000-8000-8000-000000000005",
+  "update_time": "not a time",
+  "mapping": {
+   "x-u1": {
+    "message": {
+     "author": {
+      "role": "user"
+     },
+     "content": {
+      "content_type": "text",
+      "parts": [
+       "Still here?",
+       null,
+       7
+      ]
+     },
+     "metadata": null
+    },
+    "children": [
+     "x-new",
+     "x-nowhere"
+    ]
+   },
+   "x-new": {
+    "parent": "x-u1",
+    "message": {
+     "author": {
+      "role": "assistant"
+     },
+     "content": {
+      "content_type": "hologram",
+      "beams": 3,
+      "text": "Shown as light."
+     }
+    }
+   },
+   "x-empty": {
+    "parent": "x-new",
+    "message": {
+     "author": {
+      "role": "assistant"
+     },
+     "content": null
+    }
+   },
+   "x-u2": {
+    "parent": "x-empty",
+    "message": {
+     "author": {
+      "role": "user"
+     },
+     "content": {
+      "content_type": "hologram",
+      "beams": 4
+     }
+    }
+   },
+   "x-judge": {
+    "parent": "x-u2",
+    "message": {
+     "author": {
+      "role": "judge"
+     },
+     "content": {
+      "content_type": "text",
+      "parts": [
+       "never seen"
+      ]
+     }
+    }
+   },
+   "x-a2": {
+    "parent": "x-judge",
+    "message": {
+     "author": {
+      "role": "assistant"
+     },
+     "content": {
+      "content_type": "text",
+      "parts": [
+       "All of it."
+      ]
+     },
+     "weight": null
+    }
+   },
+   "x-null": null
+  }
+ },
+ {
+  "title": "Nothing in it",
+  "id": "6900aaaa-0000-8000-8000-000000000006",
+  "mapping": null
+ }
+]

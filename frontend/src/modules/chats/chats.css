@@ -1,0 +1,79 @@
+.chat-row {
+  position: relative;
+}
+/* The menu lies on the end of the row, which makes room for it. */
+.chat-row > .icon-button {
+  position: absolute;
+  top: 3px;
+  right: 3px;
+  opacity: 0;
+}
+.chat-row:hover > .icon-button,
+.chat-row > .icon-button:focus-visible,
+.chat-row > .icon-button[aria-expanded='true'] {
+  opacity: 1;
+}
+.chat-row:is(:hover, :focus-within) > .side-row,
+.chat-row:has([aria-expanded='true']) > .side-row {
+  padding-right: 36px;
+}
+@media (pointer: coarse) {
+  .chat-row > .icon-button {
+    opacity: 1;
+  }
+  .chat-row > .side-row {
+    padding-right: 44px;
+  }
+}
+.side-row.quiet {
+  color: var(--muted);
+}
+.mark {
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--accent);
+}
+.mark.busy {
+  animation: breathe 1.2s ease-in-out infinite;
+}
+.mark.waits {
+  background: var(--warn);
+}
+@media (prefers-reduced-motion: reduce) {
+  .mark.busy {
+    animation: none;
+  }
+}
+@media (forced-colors: active) {
+  .mark {
+    background: CanvasText;
+    forced-color-adjust: none;
+  }
+}
+.chats-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 40px;
+}
+.chats-head > .row-end {
+  padding-bottom: var(--space-2);
+}
+.check {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+}
+.row-words.plain {
+  color: inherit;
+  text-decoration: none;
+}
+.row-words.plain:hover {
+  text-decoration: underline;
+}
+.button.more {
+  margin-top: var(--space-4);
+}

@@ -1,80 +1,131 @@
+"""Where file contents live: a folder on this computer, or S3 when hosted.
+
+Contents are stored under their own hash, so copies of a file (a branched chat, the same picture
+twice) take no extra room. A stored file is therefore shared: delete it only when no row names it.
+"""
+
+import asyncio
+import hashlib
 import os
-import logging
+import secrets
+import time
+from pathlib import Path
+from typing import Protocol
 
-import boto3
-from botocore.exceptions import ClientError
-
+from app import paths
 from app.config import settings
 
-logger = logging.getLogger(__name__)
 
-LOCAL_UPLOAD_DIR = "uploads"
-os.makedirs(LOCAL_UPLOAD_DIR, exist_ok=True)
+class Storage(Protocol):
+    async def put(self, user_id: str, data: bytes) -> str:
+        """Store and return the path to find it by."""
+        ...
 
+    async def get(self, path: str) -> bytes: ...
 
-def _get_s3_client():
-    """Get an S3 client. Uses IAM role credentials in ECS (no keys needed)."""
-    return boto3.client("s3", region_name=settings.aws_default_region)
+    async def holds(self, path: str) -> bool: ...
 
+    async def delete(self, path: str) -> None:
+        """Deleting something that is not there is fine."""
+        ...
 
-def save_file(file_content: bytes, file_key: str) -> str:
-    """
-    Save a file. Returns the path/key for later retrieval.
-
-    In production (S3_BUCKET_NAME set): uploads to S3.
-    In development (no bucket): saves to local filesystem.
-    """
-    if settings.s3_bucket_name:
-        s3 = _get_s3_client()
-        s3.put_object(
-            Bucket=settings.s3_bucket_name,
-            Key=file_key,
-            Body=file_content,
-        )
-        logger.info(f"Uploaded to S3: {file_key}")
-        return file_key
-    else:
-        local_path = os.path.join(LOCAL_UPLOAD_DIR, file_key)
-        os.makedirs(os.path.dirname(local_path), exist_ok=True)
-        with open(local_path, "wb") as f:
-            f.write(file_content)
-        logger.info(f"Saved locally: {local_path}")
-        return local_path
+    async def older_than(self, seconds: float) -> list[str]:
+        """Everything that was stored so long ago, also what was left half written."""
+        ...
 
 
-def load_file(file_key: str) -> bytes:
-    """
-    Load a file by its key/path.
+class FolderStorage:
+    def __init__(self, folder: Path):
+        self.folder = paths.private_dir(folder)
 
-    Automatically detects S3 vs local based on config.
-    """
-    if settings.s3_bucket_name:
-        s3 = _get_s3_client()
-        response = s3.get_object(
-            Bucket=settings.s3_bucket_name,
-            Key=file_key,
-        )
-        return response["Body"].read()
-    else:
-        with open(os.path.join(LOCAL_UPLOAD_DIR, file_key), "rb") as f:
-            return f.read()
+    def locate(self, path: str) -> Path:
+        file = (self.folder / path).resolve()
+        if not file.is_relative_to(self.folder.resolve()):
+            raise ValueError(f"{path!r} is outside the files folder")
+        return file
+
+    async def put(self, user_id: str, data: bytes) -> str:
+        return await asyncio.to_thread(self._write, data)
+
+    async def get(self, path: str) -> bytes:
+        return await asyncio.to_thread(self.locate(path).read_bytes)
+
+    async def holds(self, path: str) -> bool:
+        return await asyncio.to_thread(self.locate(path).exists)
+
+    async def delete(self, path: str) -> None:
+        await asyncio.to_thread(self.locate(path).unlink, missing_ok=True)
+
+    async def older_than(self, seconds: float) -> list[str]:
+        return await asyncio.to_thread(self._older_than, time.time() - seconds)
+
+    def _older_than(self, moment: float) -> list[str]:
+        return [
+            f"{folder.name}/{file.name}"
+            for folder in os.scandir(self.folder)
+            if folder.is_dir()
+            for file in os.scandir(folder)
+            if file.stat().st_mtime < moment
+        ]
+
+    def _write(self, data: bytes) -> str:
+        digest = hashlib.sha256(data).hexdigest()
+        path = f"{digest[:2]}/{digest}"
+        file = self.locate(path)
+        if not file.exists() or file.stat().st_size != len(data):
+            paths.private_dir(file.parent)
+            draft = paths.private_file(file.with_name(f"{digest}.{secrets.token_hex(4)}"))
+            try:
+                with draft.open("wb") as contents:
+                    contents.write(data)
+                    contents.flush()
+                    os.fsync(contents.fileno())  # else a power cut can leave half a file under the real name
+                os.replace(draft, file)
+            except BaseException:  # a full disk is not helped by half a file
+                draft.unlink(missing_ok=True)
+                raise
+        return path
 
 
-def get_local_path(file_key: str) -> str:
-    """
-    Get a local file path for processing.
+class S3Storage:
+    def __init__(self, bucket: str, region: str):
+        import boto3
 
-    For S3: downloads to a temp location and returns that path.
-    For local: returns the path directly.
+        self.bucket = bucket
+        self.client = boto3.client("s3", region_name=region)
 
-    The caller should clean up the temp file after processing.
-    """
-    if settings.s3_bucket_name:
-        import tempfile
-        content = load_file(file_key)
-        tmp = tempfile.NamedTemporaryFile(delete=False, suffix=".pdf")
-        tmp.write(content)
-        tmp.close()
-        return tmp.name
-    else:
-        return os.path.join(LOCAL_UPLOAD_DIR, file_key)
+    async def put(self, user_id: str, data: bytes) -> str:
+        path = f"{user_id}/{hashlib.sha256(data).hexdigest()}"
+        await asyncio.to_thread(self.client.put_object, Bucket=self.bucket, Key=path, Body=data)
+        return path
+
+    async def get(self, path: str) -> bytes:
+        return await asyncio.to_thread(self._read, path)
+
+    async def holds(self, path: str) -> bool:
+        return await asyncio.to_thread(self._is_there, path)
+
+    async def delete(self, path: str) -> None:
+        await asyncio.to_thread(self.client.delete_object, Bucket=self.bucket, Key=path)
+
+    async def older_than(self, seconds: float) -> list[str]:
+        return []  # looking through a whole bucket every hour costs more than a few lost files
+
+    def _is_there(self, path: str) -> bool:
+        try:
+            self.client.get_object(Bucket=self.bucket, Key=path)["Body"].close()
+        except self.client.exceptions.NoSuchKey:
+            return False
+        return True
+
+    def _read(self, path: str) -> bytes:
+        try:
+            return self.client.get_object(Bucket=self.bucket, Key=path)["Body"].read()
+        except self.client.exceptions.NoSuchKey as error:
+            raise FileNotFoundError(path) from error
+
+
+def make_storage(data_dir: Path) -> Storage:
+    if settings.hosted and settings.s3_bucket_name:
+        return S3Storage(settings.s3_bucket_name, settings.aws_default_region)
+    return FolderStorage(data_dir / "files")

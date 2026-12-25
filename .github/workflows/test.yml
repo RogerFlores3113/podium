@@ -6,10 +6,29 @@ on:
   push:
     branches-ignore: [main]
 
+permissions:
+  contents: read
+
 jobs:
   backend:
-    name: Backend (pytest)
+    name: Backend
     runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    services:
+      # Podium keeps its data in SQLite, and hosted in Postgres. Every test of the database runs on both.
+      postgres:
+        image: pgvector/pgvector:pg16
+        env:
+          POSTGRES_USER: assistant
+          POSTGRES_PASSWORD: assistant_dev
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U assistant"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
 
     steps:
       - uses: actions/checkout@v4
@@ -20,33 +39,134 @@ jobs:
           version: "latest"
 
       - name: Install dependencies
-        run: uv sync --extra dev
+        run: uv sync --frozen --all-extras
 
-      - name: Run tests
+      - name: Lint
+        run: |
+          uv run --no-sync ruff check app scripts tests
+          uv run --no-sync ruff format --check app scripts tests
+
+      - name: Check that the interface knows the current API
+        run: |
+          uv run --no-sync python -c "import json; from app.main import create_app; print(json.dumps(create_app().openapi()))" \
+            | node frontend/scripts/types.mjs | diff - frontend/src/api/schema.ts
+
+      - name: Test
         env:
-          DATABASE_URL: postgresql+asyncpg://user:pass@localhost/test
-          OPENAI_API_KEY: sk-test-key
-          GUEST_JWT_SECRET: test-secret-for-ci-only-exactly-32bytes
-        run: uv run pytest tests/ -v
+          PODIUM_TEST_POSTGRES: postgresql+asyncpg://assistant:assistant_dev@localhost:5432/postgres
+        run: uv run --no-sync pytest -n auto -q
 
   frontend:
-    name: Frontend (vitest)
+    name: Frontend
     runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    defaults:
+      run:
+        working-directory: frontend
 
     steps:
       - uses: actions/checkout@v4
 
-      - name: Setup Node
+      - name: Set up Node
         uses: actions/setup-node@v4
         with:
-          node-version: "20"
+          node-version: "24"
           cache: "npm"
           cache-dependency-path: frontend/package-lock.json
 
       - name: Install dependencies
-        working-directory: frontend
         run: npm ci
 
-      - name: Run tests
-        working-directory: frontend
+      - name: Compile and lint
+        run: npm run check
+
+      - name: Test
         run: npm test
+
+      - name: Build
+        run: npm run build
+
+  browser:
+    name: Browser
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    services:
+      # For the tests of hosted Podium. All others keep their data in a folder of their own.
+      postgres:
+        image: pgvector/pgvector:pg16
+        env:
+          POSTGRES_USER: assistant
+          POSTGRES_PASSWORD: assistant_dev
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U assistant"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
+    defaults:
+      run:
+        working-directory: frontend
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: astral-sh/setup-uv@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: "npm"
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install dependencies
+        run: |
+          uv sync --frozen --all-extras
+          npm ci
+          npx playwright install --with-deps chromium
+
+      - name: Build
+        run: npm run build
+
+      - name: Test
+        env:
+          PODIUM_TEST_POSTGRES: postgresql+asyncpg://assistant:assistant_dev@localhost:5432/postgres
+        run: npm run e2e
+
+      - name: Keep what a failed test has seen
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: browser-tests
+          path: frontend/playwright-report
+          retention-days: 7
+
+  package:
+    name: Package
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: astral-sh/setup-uv@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+
+      - name: Build
+        run: uv build
+
+      - name: Install
+        run: uv tool install --managed-python --python 3.13 dist/*.whl
+
+      - name: Start it as somebody who has nothing else of Podium
+        working-directory: /
+        run: |
+          podium --no-browser &
+          curl --silent --fail --retry 20 --retry-connrefused --retry-delay 1 http://127.0.0.1:7635/api/health
+          curl --silent --fail http://127.0.0.1:7635/ | grep --quiet '<div id="root">'

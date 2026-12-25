@@ -1,23 +1,35 @@
-FROM python:3.12-slim
+# Podium in a container. On your own computer it runs without one, see README.md.
 
-WORKDIR /app
+FROM node:24-slim AS interface
+WORKDIR /podium/frontend
+COPY frontend/package.json frontend/package-lock.json ./
+RUN npm ci --no-audit --no-fund
+COPY frontend/ ./
+RUN npm run build
 
-# Install system deps (curl for health check)
-RUN apt-get update && apt-get install -y --no-install-recommends curl && rm -rf /var/lib/apt/lists/*
+FROM debian:trixie-slim AS base
+RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates && rm -rf /var/lib/apt/lists/*
 
-# Install uv
-COPY --from=ghcr.io/astral-sh/uv:latest /uv /uvx /bin/
-
-# Copy dependency files first (cache layer)
-COPY pyproject.toml uv.lock ./
-
-# Install dependencies
-RUN uv sync --frozen --no-dev
-
-# Copy app code
+FROM base AS package
+COPY --from=ghcr.io/astral-sh/uv:0.11 /uv /usr/local/bin/
+# The Python that uv brings has a newer SQLite than Debian. See has_wal_fault in app/cli.py.
+ENV UV_PYTHON=3.13 UV_PYTHON_PREFERENCE=only-managed UV_PYTHON_INSTALL_DIR=/opt/python
+ENV UV_COMPILE_BYTECODE=1 UV_LINK_MODE=copy
+WORKDIR /podium
+COPY pyproject.toml uv.lock README.md ./
+COPY scripts/ scripts/
+RUN uv sync --frozen --no-dev --no-install-project --extra hosted
 COPY app/ app/
-COPY alembic/ alembic/
-COPY alembic.ini .
+COPY --from=interface /podium/app/web app/web
+RUN uv sync --frozen --no-dev --no-editable --extra hosted
 
-# Run migrations then start server (DB must be healthy before compose starts this container)
-CMD ["sh", "-c", "uv run alembic upgrade head && exec uv run uvicorn app.main:app --host 0.0.0.0 --port 8000"]
+FROM base
+COPY --from=package /opt/python /opt/python
+COPY --from=package /podium/.venv /podium/.venv
+ENV PATH=/podium/.venv/bin:$PATH PODIUM_DATA_DIR=/data
+RUN useradd --home-dir /data podium && install -d -o podium -g podium -m 700 /data
+USER podium
+VOLUME /data
+EXPOSE 7635
+# Needs PODIUM_PASSWORD, because others can reach it. Hosted Podium has another command, see infra/ecs.tf.
+CMD ["podium", "--no-browser", "--host", "0.0.0.0"]

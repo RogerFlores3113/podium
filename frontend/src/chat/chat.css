@@ -1,0 +1,656 @@
+.chat {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+}
+.bar-title {
+  font-size: var(--fs-sm);
+  font-weight: 550;
+  padding-left: var(--space-1);
+}
+.chat-lost,
+.chat-loading {
+  flex: 1;
+  width: min(100%, var(--column));
+  margin: 0 auto;
+  padding: var(--space-6) var(--space-5);
+}
+.chat-loading {
+  color: var(--muted);
+  font-size: var(--fs-sm);
+  animation: appear 0s 400ms both; /* most chats are there before anyone could read it */
+}
+@keyframes appear {
+  from {
+    visibility: hidden;
+  }
+}
+
+/* A new chat has its message box in the middle. */
+.chat[data-phase='new']::after {
+  content: '';
+  flex: 1.35;
+}
+.welcome {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  padding: 0 var(--space-5) var(--space-5);
+  text-align: center;
+}
+.welcome h1 {
+  font-size: var(--fs-title);
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  text-wrap: balance;
+}
+.chat[data-phase='new'] .composer-text {
+  min-height: 3.2em;
+}
+
+/* ---- the messages ---- */
+
+.transcript {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+}
+.transcript-scroll {
+  height: 100%;
+  overflow-y: auto;
+  overflow-x: clip;
+  container-type: size; /* the last question and its reply fill it, see .pair.asked */
+}
+.column {
+  width: min(100%, var(--column) + 2 * var(--space-5));
+  margin: 0 auto;
+  padding: var(--space-4) var(--space-5) var(--space-6);
+}
+/* What was just sent can go to the top, however short the reply is. */
+.pair.asked:last-child {
+  min-height: calc(100cqh - 12px - var(--space-6));
+}
+.message {
+  position: relative;
+  padding: 1px 0;
+}
+.question {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  margin-bottom: var(--space-2);
+}
+.reply {
+  margin-bottom: var(--space-5);
+}
+/* Messages far away from the window cost nothing until someone scrolls there. */
+@supports (overflow-anchor: auto) {
+  .message:not(.live) {
+    content-visibility: auto;
+    contain-intrinsic-size: auto 480px;
+  }
+  .question:not(.live) {
+    contain-intrinsic-size: auto 90px;
+  }
+  /* What is not drawn is cut off at the edge, so there is some room for focus rings. */
+  .message {
+    margin-inline: -8px;
+    padding-inline: 8px;
+  }
+}
+.message.marked::before {
+  content: '';
+  position: absolute;
+  inset: -4px 0;
+  z-index: -1;
+  border-radius: var(--radius);
+  background: var(--mark);
+  opacity: 0.55;
+}
+.bubble {
+  max-width: min(80%, 36rem);
+  padding: 10px 16px;
+  border-radius: var(--radius-lg);
+  background: var(--surface-2);
+  font-size: var(--fs-chat);
+  line-height: 1.6;
+}
+.bubble-text {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  unicode-bidi: plaintext; /* every line in the direction of its own first word */
+}
+.bubble-text.folded {
+  max-height: 14.4em;
+  overflow: hidden;
+  mask-image: linear-gradient(black 60%, transparent);
+}
+.bubble-more {
+  margin-top: var(--space-1);
+  color: var(--muted);
+  font-size: var(--fs-sm);
+}
+.bubble-more:hover {
+  color: var(--text);
+}
+.edit {
+  width: 100%;
+  padding: var(--space-2);
+  border: 1px solid var(--accent);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+}
+.edit-end {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--space-2);
+}
+
+/* ---- under a message ---- */
+
+.message-end {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: var(--control-h-sm);
+  margin-top: var(--space-1);
+  color: var(--muted);
+  transition: opacity var(--ease);
+}
+.reply .message-end {
+  margin-left: -6px;
+}
+.message-actions {
+  display: flex;
+  align-items: center;
+}
+.message-note {
+  font-size: var(--fs-xs);
+}
+.versions {
+  padding: 0 2px;
+  font-size: var(--fs-xs);
+  font-variant-numeric: tabular-nums;
+}
+/* Only the newest reply keeps its buttons in view. The others show them where the mouse or the focus is. */
+@media (hover: hover) {
+  .message-end {
+    opacity: 0;
+  }
+  .message:hover .message-end,
+  .message:focus-within .message-end,
+  .message-end:has([aria-expanded='true']),
+  .pair:last-child .reply .message-end {
+    opacity: 1;
+  }
+}
+
+/* ---- what happened on the way ---- */
+
+.steps {
+  margin: 0 0 var(--space-3);
+}
+.fold {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  min-height: 26px;
+  color: var(--muted);
+  font-size: var(--fs-sm);
+  border-radius: var(--radius-xs);
+}
+button.fold:hover {
+  color: var(--text);
+}
+.fold-title {
+  flex: none;
+  max-width: 100%;
+}
+.fold-note {
+  min-width: 0;
+}
+.fold-note::before {
+  content: '· ';
+}
+.fold .icon {
+  transition: transform var(--ease);
+}
+.fold[aria-expanded='true'] .icon {
+  transform: rotate(90deg);
+}
+.fold-body {
+  margin: var(--space-1) 0 var(--space-3) 6px;
+  padding-left: var(--space-4);
+  border-left: 1px solid var(--line);
+}
+.steps.live > .fold > .fold-title {
+  animation: glow 1.8s ease-in-out infinite;
+}
+/* By colour: words that fade cannot be read all the time. */
+@keyframes glow {
+  50% {
+    color: var(--text);
+  }
+}
+@keyframes breathe {
+  50% {
+    opacity: 0.55;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .steps.live > .fold > .fold-title,
+  .pulse {
+    animation: none;
+  }
+}
+.pulse {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--accent);
+  animation: breathe 1.2s ease-in-out infinite;
+}
+.waits > :not(.pulse) {
+  animation: appear 0s 1500ms both;
+}
+.thoughts {
+  color: var(--muted);
+  --fs-chat: var(--fs-sm);
+}
+.tool {
+  display: grid;
+  gap: var(--space-2);
+  padding: var(--space-1) 0;
+  font-size: var(--fs-sm);
+}
+.tool-name {
+  margin-bottom: var(--space-1);
+  color: var(--muted);
+  font-size: var(--fs-xs);
+}
+.tool-text pre {
+  max-height: 320px;
+  margin: 0;
+  padding: var(--space-2) var(--space-3);
+  overflow: auto;
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+  font: 400 var(--fs-xs) / 1.6 var(--mono);
+}
+.tool-text .code-box {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.links {
+  margin: 0;
+  padding: var(--space-1) 0 var(--space-1) 1.6em;
+  font-size: var(--fs-sm);
+}
+.notice {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0 0 var(--space-2);
+  color: var(--muted);
+  font-size: var(--fs-sm);
+}
+.quoted {
+  max-width: 100%;
+  max-height: 9em;
+  margin: 0;
+  padding-left: var(--space-3);
+  overflow: auto;
+  border-left: 3px solid var(--line);
+  color: var(--muted);
+  font-size: var(--fs-sm);
+  white-space: pre-wrap;
+  unicode-bidi: plaintext;
+}
+
+/* ---- pieces: files, quotes, skills ---- */
+
+.pieces {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: var(--space-2);
+  margin: 0 0 var(--space-2);
+  padding: 0;
+  list-style: none;
+}
+.question .pieces {
+  justify-content: flex-end;
+}
+.chip {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  max-width: 280px;
+  min-height: var(--control-h-sm);
+  padding: 4px 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  font-size: var(--fs-sm);
+}
+button.chip:hover {
+  border-color: var(--button-line);
+}
+.chip.bad {
+  max-width: 100%;
+  border-color: var(--bad);
+}
+.chip .muted {
+  flex: none;
+  max-width: 180px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--fs-xs);
+}
+.chip.bad .cut {
+  flex: none;
+  max-width: 180px;
+}
+.chip.bad .muted {
+  flex: 1;
+  max-width: none;
+  white-space: normal;
+  color: var(--bad);
+}
+.chip img {
+  width: 28px;
+  height: 28px;
+  margin-left: -4px;
+  border-radius: 5px;
+  object-fit: cover;
+}
+.chip .icon-button {
+  margin-right: -6px;
+}
+.picture {
+  position: relative;
+  min-width: 96px; /* room for its buttons */
+  max-width: min(100%, 420px);
+}
+.picture > button {
+  display: block;
+}
+.question .picture > button {
+  margin-left: auto;
+}
+.picture img {
+  display: block;
+  min-width: 64px;
+  max-width: 100%;
+  min-height: 48px;
+  max-height: 320px;
+  border-radius: var(--radius);
+  object-fit: cover; /* a very long one is cut, instead of becoming a line */
+}
+.picture-actions {
+  display: flex;
+}
+.picture .picture-actions {
+  position: absolute;
+  top: min(6px, 100% - 62px); /* never on the middle of a small one, which opens it */
+  right: 6px;
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  box-shadow: var(--shadow);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity var(--ease);
+}
+.picture:hover .picture-actions,
+.picture .picture-actions:focus-within {
+  opacity: 1;
+  pointer-events: auto;
+}
+/* A tap opens the picture, and there the same buttons stand beside its name. */
+@media (hover: none) {
+  .picture .picture-actions {
+    display: none;
+  }
+}
+
+/* ---- the message box ---- */
+
+.dock {
+  flex: none;
+  width: min(100%, var(--column) + 2 * var(--space-5));
+  margin: 0 auto;
+  padding: 0 var(--space-5) var(--space-4);
+}
+.dock > .problem {
+  margin-bottom: var(--space-2);
+}
+.composer {
+  position: relative;
+  anchor-name: --message-box;
+  padding: var(--space-2);
+  border: 1px solid var(--input-line);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+  box-shadow: var(--shadow);
+  transition: border-color var(--ease);
+}
+.composer:has(.composer-text:focus) {
+  border-color: var(--accent);
+}
+.composer.temporary {
+  border-style: dashed;
+}
+.composer-text {
+  display: block;
+  width: 100%;
+  max-height: 40dvh;
+  padding: 8px 10px 10px;
+  border: 0;
+  background: none;
+  font-size: var(--fs-chat);
+  line-height: 1.55;
+  resize: none;
+  field-sizing: content;
+  unicode-bidi: plaintext;
+}
+.composer-text:focus {
+  outline: none;
+}
+/* Below 16px, phones zoom in when the field gets the focus. */
+@media (pointer: coarse) {
+  .composer-text,
+  .input {
+    font-size: max(16px, var(--fs-chat));
+  }
+}
+.composer-bar {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+.composer-bar > .grow {
+  flex: 1;
+}
+.round {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 32px;
+  height: 32px;
+  margin-left: var(--space-1);
+  border-radius: 50%;
+}
+@media (pointer: coarse) {
+  .round {
+    width: 40px;
+    height: 40px;
+  }
+}
+.round.send {
+  background: var(--fill);
+  color: var(--fill-text);
+}
+.round.send:disabled {
+  background: var(--surface-2);
+  color: var(--muted);
+}
+.round.stop {
+  background: var(--surface-2);
+}
+.round.stop > span {
+  width: 11px;
+  height: 11px;
+  border-radius: 3px;
+  background: var(--text);
+}
+@media (forced-colors: active) {
+  .pulse,
+  .round.stop > span {
+    background: CanvasText;
+    forced-color-adjust: none;
+  }
+}
+.round:hover:not(:disabled) {
+  filter: brightness(0.96);
+}
+.composer .pieces {
+  padding: 4px 4px 0;
+}
+.pick {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  height: 32px;
+  padding: 0 10px;
+  border-radius: var(--radius-sm);
+  font-size: var(--fs-sm);
+}
+.pick:hover,
+.pick[aria-expanded='true'] {
+  background: var(--hover);
+}
+.pick .icon {
+  color: var(--muted);
+}
+
+.waiting {
+  margin: 0 0 var(--space-1);
+  padding: 0 2px 4px;
+  border-bottom: 1px solid var(--line);
+  list-style: none;
+  font-size: var(--fs-sm);
+}
+.waiting li {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: 34px;
+  padding-left: var(--space-2);
+}
+.waiting .cut {
+  flex: 1;
+}
+.asking {
+  margin: 0 0 var(--space-2);
+  padding: var(--space-2) var(--space-2) var(--space-3);
+  border-bottom: 1px solid var(--line);
+  font-size: var(--fs-sm);
+}
+.asking-why {
+  margin-top: var(--space-1);
+  color: var(--muted);
+}
+.asking-sent {
+  margin: var(--space-2) 0;
+}
+.asking-sent pre {
+  max-height: 30dvh;
+}
+.asking-end {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+.asking kbd {
+  color: inherit;
+}
+@media (pointer: coarse) {
+  .asking kbd {
+    display: none;
+  }
+}
+.slash {
+  position: absolute;
+  inset: auto 0 calc(100% + 6px);
+  z-index: 1;
+  max-height: 40dvh;
+  padding: 6px;
+  overflow: auto;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--surface);
+  box-shadow: var(--shadow-high);
+  font-size: var(--fs-sm);
+}
+.to-end {
+  position: absolute;
+  inset: auto 0 var(--space-3);
+  display: grid;
+  justify-items: center;
+  pointer-events: none;
+}
+.to-end .icon-button {
+  border: 1px solid var(--line);
+  border-radius: 50%;
+  background: var(--surface);
+  box-shadow: var(--shadow);
+  pointer-events: auto;
+}
+.drop {
+  position: absolute;
+  inset: var(--space-2);
+  z-index: 2;
+  display: grid;
+  place-items: center;
+  border: 2px dashed var(--accent);
+  border-radius: var(--radius-lg);
+  background: color-mix(in oklab, var(--bg) 88%, transparent);
+  font-weight: 550;
+  pointer-events: none;
+}
+@media (max-width: 760px) {
+  .column,
+  .dock {
+    padding-inline: var(--space-3);
+  }
+  .dock {
+    padding-bottom: max(var(--space-2), env(safe-area-inset-bottom));
+  }
+  .bubble {
+    max-width: 88%;
+  }
+}
+/* With all its buttons the bar leaves no room for the name of the model here. */
+@media (max-width: 340px) {
+  .dock {
+    padding-inline: var(--space-2);
+  }
+  .composer {
+    padding: var(--space-1);
+  }
+  .composer-bar {
+    --control-h: 36px;
+    gap: 0;
+  }
+  .round {
+    width: 36px;
+    height: 36px;
+  }
+}

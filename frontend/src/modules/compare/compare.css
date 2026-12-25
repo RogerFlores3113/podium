@@ -1,0 +1,33 @@
+/* Wider than the column of the chat, as far as there is room. */
+.compare {
+  --wide: min(100cqi - 2 * var(--space-5), var(--count) * 30rem);
+  display: grid;
+  grid-template-columns: repeat(var(--count), minmax(min(300px, 86cqi), 1fr));
+  gap: var(--space-5);
+  width: var(--wide);
+  margin-left: calc((100% - var(--wide)) / 2);
+  padding-inline: 8px; /* messages reach this far out of their column */
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scroll-snap-type: x proximity;
+  scroll-padding-inline: 8px;
+}
+.compare-one {
+  min-width: 0;
+  scroll-snap-align: start;
+}
+.compare-one > header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  min-height: var(--control-h);
+  padding-bottom: var(--space-2);
+  border-bottom: 1px solid var(--line);
+}
+.compare-one[aria-current='true'] > header {
+  border-color: var(--accent);
+}
+.compare-one > header > :last-child {
+  flex: none;
+}

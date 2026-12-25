@@ -1,0 +1,9 @@
+[
+ {
+  "conversations_memory": "**Work context**\n\nRuns a small bakery.\n\n**Personal context**\n\nLives near a river.\n\nHas two cats.",
+  "project_memories": {
+   "7a7a7a7a-0000-4000-8000-00000000b001": "**Purpose & context**\n\nPlans the weekly bread."
+  },
+  "account_uuid": "0f0f0f0f-0000-4000-8000-00000000acc0"
+ }
+]

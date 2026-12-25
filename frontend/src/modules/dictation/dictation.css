@@ -1,0 +1,46 @@
+.dictation,
+.dictation div {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-2);
+}
+.dictation {
+  min-height: 38px;
+  margin-bottom: var(--space-1);
+  padding: 0 0 var(--space-2) var(--space-2);
+  border-bottom: 1px solid var(--line);
+  font-size: var(--fs-sm);
+}
+.dictation p {
+  flex: 1 1 12rem;
+  color: var(--muted);
+}
+.dictation .failed {
+  color: var(--bad);
+}
+.dictation .starting {
+  animation: appear 0s 400ms both; /* the browser only asks the first time */
+}
+.dictation .clock {
+  min-width: 4ch;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+.wave {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  justify-content: space-between;
+  min-width: 0;
+  height: 24px;
+  overflow: hidden;
+}
+.wave i {
+  width: 2px;
+  height: 100%;
+  border-radius: 1px;
+  background: var(--accent);
+  scale: 1 0.08;
+}

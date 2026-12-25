@@ -1,17 +1,16 @@
 name: Deploy to AWS
 
+# Only by hand, because the AWS setup is paused. See docs/PAUSED.md.
 on:
-  push:
-    branches: [main]
-  workflow_dispatch: # Allow manual triggers
+  workflow_dispatch:
 
-env:
-  AWS_REGION: ${{ secrets.AWS_REGION }}
+permissions:
+  contents: read
 
 jobs:
   deploy:
     runs-on: ubuntu-latest
-    
+
     steps:
       - name: Checkout code
         uses: actions/checkout@v4
@@ -27,40 +26,23 @@ jobs:
         id: login-ecr
         uses: aws-actions/amazon-ecr-login@v2
 
-      - name: Build, tag, and push image
+      - name: Build and push the image
         env:
-          ECR_REGISTRY: ${{ steps.login-ecr.outputs.registry }}
-          IMAGE_TAG: ${{ github.sha }}
+          IMAGE: ${{ steps.login-ecr.outputs.registry }}/${{ secrets.ECR_REPOSITORY }}
         run: |
-          docker build -t $ECR_REGISTRY/${{ secrets.ECR_REPOSITORY }}:$IMAGE_TAG .
-          docker build -t $ECR_REGISTRY/${{ secrets.ECR_REPOSITORY }}:latest .
-          docker push $ECR_REGISTRY/${{ secrets.ECR_REPOSITORY }}:$IMAGE_TAG
-          docker push $ECR_REGISTRY/${{ secrets.ECR_REPOSITORY }}:latest
+          docker build -t "$IMAGE:${{ github.sha }}" -t "$IMAGE:latest" .
+          docker push "$IMAGE:${{ github.sha }}"
+          docker push "$IMAGE:latest"
 
-      - name: Deploy App Service
+      - name: Start the new version
         run: |
           aws ecs update-service \
             --cluster ${{ secrets.ECS_CLUSTER }} \
             --service ${{ secrets.ECS_SERVICE_APP }} \
             --force-new-deployment
 
-      - name: Deploy Worker Service
-        run: |
-          aws ecs update-service \
-            --cluster ${{ secrets.ECS_CLUSTER }} \
-            --service ${{ secrets.ECS_SERVICE_WORKER }} \
-            --force-new-deployment
-
-      - name: Wait for App deployment
+      - name: Wait until it runs
         run: |
           aws ecs wait services-stable \
             --cluster ${{ secrets.ECS_CLUSTER }} \
             --services ${{ secrets.ECS_SERVICE_APP }}
-          echo "App deployment complete"
-
-      - name: Wait for Worker deployment
-        run: |
-          aws ecs wait services-stable \
-            --cluster ${{ secrets.ECS_CLUSTER }} \
-            --services ${{ secrets.ECS_SERVICE_WORKER }}
-          echo "Worker deployment complete"

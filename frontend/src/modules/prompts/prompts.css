@@ -1,0 +1,6 @@
+/* Most of what goes into a place is short. The field grows with a longer text. */
+.prompt-places textarea.input {
+  min-height: var(--control-h);
+  max-height: 40vh;
+  field-sizing: content;
+}

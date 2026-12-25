@@ -1,0 +1,268 @@
+.prose {
+  font-size: var(--fs-chat);
+  line-height: 1.65;
+  overflow-wrap: anywhere;
+}
+/* Every paragraph is set in the direction of its own first word. */
+.prose :is(p, li, h3, h4, h5, h6) {
+  unicode-bidi: plaintext;
+  text-align: start;
+}
+.code,
+.math {
+  direction: ltr;
+}
+.prose :is(code, .math) {
+  unicode-bidi: isolate;
+}
+.prose > *,
+.prose blockquote > *,
+.prose li > :is(p, ul, ol, .code, blockquote, .table, .math.block) {
+  margin: 0 0 1em;
+}
+.prose > :last-child,
+.prose blockquote > :last-child {
+  margin-bottom: 0;
+}
+.prose :is(h3, h4, h5, h6) {
+  margin: 1.7em 0 0.5em;
+  font-size: 1em;
+  font-weight: 650;
+  line-height: 1.35;
+  letter-spacing: -0.01em;
+  text-wrap: balance;
+}
+.prose .h1 {
+  font-size: 1.36em;
+}
+.prose .h2 {
+  font-size: 1.2em;
+}
+.prose .h3 {
+  font-size: 1.08em;
+}
+.prose > :is(h3, h4, h5, h6):first-child {
+  margin-top: 0;
+}
+.prose :is(ul, ol) {
+  padding-inline-start: 1.6em;
+}
+.prose li {
+  margin: 0.3em 0;
+}
+.prose li > :is(p, ul, ol, .code, blockquote, .table):last-child {
+  margin-bottom: 0.3em;
+}
+.prose li > :is(ul, ol) {
+  margin: 0.3em 0;
+}
+.prose li::marker {
+  color: var(--muted);
+}
+.prose li.task {
+  list-style: none;
+}
+/* The box stands beside the words, so they keep the side of the whole list. */
+.prose li.task,
+.prose li.task > p {
+  unicode-bidi: normal;
+}
+.prose li.task > input,
+.prose li.task > p > input {
+  margin-block: 0;
+  margin-inline: -1.5em 0.55em;
+  accent-color: var(--accent);
+  vertical-align: -0.1em;
+}
+.prose blockquote {
+  padding-inline-start: 1em;
+  border-inline-start: 3px solid var(--line);
+  color: var(--muted);
+}
+.prose hr {
+  height: 1px;
+  margin: 1.8em 0;
+  border: 0;
+  background: var(--line);
+}
+.prose img {
+  max-width: 100%;
+  border-radius: var(--radius);
+}
+.prose code {
+  padding: 0.12em 0.35em;
+  border-radius: var(--radius-xs);
+  background: var(--surface-2);
+  font: 500 0.87em var(--mono);
+  font-variant-ligatures: none;
+}
+.prose a.cite {
+  display: inline-block;
+  min-width: 1.6em;
+  margin: 0 0.1em;
+  padding: 0 0.4em;
+  border-radius: var(--radius-pill);
+  background: var(--surface-2);
+  font-size: 0.75em;
+  line-height: 1.6;
+  text-align: center;
+  text-decoration: none;
+  vertical-align: 0.15em;
+}
+.prose .table {
+  overflow-x: auto;
+}
+.prose table {
+  min-width: 100%;
+  border-collapse: collapse;
+  font-size: 0.92em;
+  line-height: 1.5;
+  overflow-wrap: normal;
+}
+.prose th {
+  padding-block: 0.55em;
+  padding-inline-end: 1.3em;
+  border-bottom: 1px solid var(--button-line);
+  color: var(--muted);
+  font-weight: 600;
+  text-align: start;
+  vertical-align: bottom;
+}
+.prose td {
+  padding-block: 0.6em;
+  padding-inline-end: 1.3em;
+  border-bottom: 1px solid var(--line);
+  font-variant-numeric: tabular-nums;
+  vertical-align: top;
+}
+.prose :is(th, td):last-child {
+  padding-inline-end: 0;
+}
+
+.math.block {
+  display: block;
+  overflow: auto hidden;
+  padding: 0.2em 0;
+}
+/* What is copied and quoted, out of sight. */
+.math-text {
+  font-size: 0;
+}
+.math-drawn {
+  user-select: none;
+}
+.math .katex {
+  font-size: 1.12em;
+}
+.math .katex-display {
+  margin: 0;
+}
+.prose .math.source {
+  background: none;
+  color: var(--muted);
+}
+.prose .math.block.source {
+  white-space: pre-wrap;
+}
+
+/* ---- code ---- */
+
+.code {
+  overflow: clip; /* not hidden: the head has to stick to the top of the page */
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+/* In a place with a frame of its own. */
+.code.bare {
+  margin: 0;
+  border: 0;
+  background: none;
+}
+.code-head {
+  position: sticky;
+  top: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  user-select: none;
+  min-height: calc(var(--control-h-sm) + 8px);
+  padding: 0 6px 0 14px;
+  background: var(--surface);
+  color: var(--muted);
+  font-size: var(--fs-xs);
+}
+.code-actions {
+  display: flex;
+}
+.code pre,
+pre.plain {
+  margin: 0;
+  padding: 2px 14px 14px;
+  overflow: auto hidden;
+  overflow-wrap: normal;
+  font: 400 var(--fs-sm) / 1.65 var(--mono);
+  font-variant-ligatures: none;
+  tab-size: 2;
+}
+.code pre code {
+  padding: 0;
+  background: none;
+  font: inherit;
+}
+.code-box {
+  display: block;
+  white-space: pre;
+}
+.code-keyword,
+.code-built_in,
+.code-selector-tag,
+.code-selector-class,
+.code-selector-id,
+.code-template-tag,
+.code-meta,
+.code-doctag,
+.code-section {
+  color: var(--code-key);
+}
+.code-string,
+.code-regexp,
+.code-char,
+.code-addition,
+.code-link {
+  color: var(--code-text);
+}
+.code-number,
+.code-literal,
+.code-symbol,
+.code-bullet,
+.code-deletion {
+  color: var(--code-number);
+}
+.code-title,
+.code-name,
+.code-type,
+.code-attr,
+.code-attribute,
+.code-property,
+.code-variable,
+.code-template-variable,
+.code-tag {
+  color: var(--code-name);
+}
+.code-comment,
+.code-quote {
+  color: var(--code-comment);
+}
+.code-emphasis {
+  font-style: italic;
+}
+.code-strong {
+  font-weight: 650;
+}
+.code-addition {
+  background: color-mix(in oklab, var(--ok-bg) 70%, transparent);
+}
+.code-deletion {
+  background: color-mix(in oklab, var(--bad-bg) 70%, transparent);
+}

@@ -1,0 +1,46 @@
+[
+ {
+  "uuid": "7a7a7a7a-0000-4000-8000-00000000b001",
+  "name": "Baking",
+  "description": "Bread and rolls",
+  "is_private": true,
+  "is_starter_project": false,
+  "prompt_template": "Use grams. Keep it short.",
+  "created_at": "2025-11-02T09:00:00.123456Z",
+  "updated_at": "2025-11-02T09:01:00.123456Z",
+  "creator": {
+   "uuid": "0f0f0f0f-0000-4000-8000-00000000acc0",
+   "full_name": "A Person"
+  },
+  "docs": [
+   {
+    "uuid": "7a7a7a7a-0000-4000-8000-00000000d001",
+    "filename": "flours.md",
+    "content": "# Flours\n\nRye, spelt",
+    "created_at": "2025-11-02T09:00:00.123456Z"
+   }
+  ]
+ },
+ {
+  "uuid": "7a7a7a7a-0000-4000-8000-00000000b002",
+  "name": "How to use Claude",
+  "description": "An example project",
+  "is_private": false,
+  "is_starter_project": true,
+  "prompt_template": "",
+  "created_at": "2025-11-02T09:00:00.123456Z",
+  "updated_at": "2025-11-02T09:00:00.123456Z",
+  "creator": {
+   "uuid": "0f0f0f0f-0000-4000-8000-00000000acc0",
+   "full_name": "A Person"
+  },
+  "docs": [
+   {
+    "uuid": "7a7a7a7a-0000-4000-8000-00000000d002",
+    "filename": "guide.txt",
+    "content": "Hello",
+    "created_at": "2025-11-02T09:00:00.123456Z"
+   }
+  ]
+ }
+]
